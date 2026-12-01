@@ -89,8 +89,8 @@ begin
       display_rst_no => display_rst_no,
       display_cs_no  => display_cs_no,
       display_dc_no  => display_dc_no,
-      display_scl_io => display_sda_io,
-      display_sda_io => display_scl_io
+      display_scl_io => display_scl_io,
+      display_sda_io => display_sda_io
     );
 
 end architecture behavioral;
