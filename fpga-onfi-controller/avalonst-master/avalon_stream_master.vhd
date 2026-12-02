@@ -8,9 +8,7 @@ use ieee.std_logic_unsigned.all;
 -- FIFO заголовков выдаёт корректные заголовки, FIFO ошибок — заголовки
 -- пакетов с ошибками. FIFO данных содержит только корректную нагрузку.
 -- Все FIFO работают в режиме show-ahead. Слово видно до запроса чтения.
---
--- Арифметика и сравнения std_logic_vector выполняются стандартными
--- операторами из ieee.std_logic_unsigned, типы берутся из std_logic_arith.
+
 entity avalon_stream_master is
     port (
         -- Сброс действует асинхронно при нуле.
@@ -104,8 +102,7 @@ architecture rtl of avalon_stream_master is
     signal eop_reg   : std_logic;
     signal empty_reg : std_logic_vector(2 downto 0);
 
-    -- Общие условия чтения и рукопожатия. Остальные проверки записаны
-    -- непосредственно в процессах, чтобы не плодить одноразовые сигналы.
+    -- Общие условия чтения и рукопожатия
     signal header_read_cmb : std_logic;
     signal data_read_cmb   : std_logic;
     signal output_free_cmb : std_logic;
@@ -114,7 +111,6 @@ architecture rtl of avalon_stream_master is
     alias header_length_cmb : std_logic_vector(9 downto 0) is header_data_cmb(33 downto 24);
 
     -- Число 64-битных слов для длины в байтах: (length + 7) / 8.
-    -- Сложение и деление на 8 (сдвиг) выполняет std_logic_unsigned.
     function length_to_words(length_bytes : std_logic_vector(9 downto 0))
         return std_logic_vector is
         variable sum_val      : std_logic_vector(10 downto 0);
@@ -170,7 +166,6 @@ architecture rtl of avalon_stream_master is
     end function mask_last_byte;
 
 begin
-    -- Соединяем внутренние сигналы с выходами модуля.
     -- Читаем только ту очередь заголовков, из которой взят текущий пакет.
     hdr_fifo_rd_en_o     <= header_read_cmb and not from_error_fifo_reg;
     err_fifo_rd_en_o     <= header_read_cmb and from_error_fifo_reg and
@@ -184,7 +179,6 @@ begin
     AvlSTM_Empty_o         <= empty_reg;
 
     -- Флаги full сохранены в интерфейсе. Они нужны стороне записи FIFO.
-    -- Полную очередь можно читать, поэтому full не блокирует чтение.
 
     -- Данные выбранной очереди заголовков. Это мультиплексор, а не условие:
     -- результат нужен сразу в процессах захвата WORD 0 и WORD 1.
@@ -211,8 +205,6 @@ begin
         else '0';
 
     -- Процесс 1. Конечный автомат.
-    -- Здесь присваивается только state_MASTER_STATE: так RTL Viewer
-    -- распознаёт блок как конечный автомат. Остальные регистры — в процессах 2.x и 3.x.
     process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
@@ -221,8 +213,7 @@ begin
             case state_MASTER_STATE is
                 when IDLE_MASTER_STATE =>
                     -- Ждём два слова заголовка в любой из трёх очередей.
-                    -- Приоритет: корректные, затем ошибки от slave,
-                    -- затем ошибки от FSM.
+                    -- Приоритет: корректные, затем ошибки от slave, затем ошибки от FSM.
                     if hdr_fifo_empty_i = '0' and
                        hdr_fifo_count_i >= HEADER_WORDS_MIN_C then
                         state_MASTER_STATE <= READ_HEADERS_MASTER_STATE;
@@ -236,8 +227,7 @@ begin
 
                 when READ_HEADERS_MASTER_STATE =>
                     if header_read_cmb = '1' and hdr_word_cnt = "01" then
-                        -- Для пакета из FIFO ошибок нагрузку не читаем и не ждём:
-                        -- отправляем только его заголовок.
+                        -- Для пакета из FIFO ошибок отправляем только его заголовок.
                         if from_error_fifo_reg = '1' or
                            payload_words_cnt = 0 then
                             state_MASTER_STATE <= SEND_WORD_0_MASTER_STATE;
@@ -343,7 +333,7 @@ begin
     end process;
 
 
-    -- Процесс 2.4. Сохранение WORD 1. Слово передаётся без изменений.
+    -- Процесс 2.4. Сохранение WORD 1.
     process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
@@ -425,9 +415,6 @@ begin
                 end if;
             end if;
 
-            -- Каждый if ниже присваивает только одну переменную или один сигнал.
-            -- Исходное слово загружается один раз, чтобы маскирование всегда
-            -- работало с определённым значением.
             masked_data_val := data_fifo_data_i;
 
             -- FIRST_MASK из WORD 1 [23:16] действует на первый байт.
