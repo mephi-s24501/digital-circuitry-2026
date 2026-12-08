@@ -82,4 +82,4 @@ repos:
         name: VHDL style (check only)
         entry: bash scripts/lint-vhdl.sh
         exclude: '^fpga-onfi-controller/[^/]+/(ip|vendor)/'
-        stages: [manual]
+        stages: [pre-commit, manual]
