@@ -212,7 +212,7 @@ begin
         elsif rising_edge(clk_i) then
             case state_MASTER_STATE is
                 when IDLE_MASTER_STATE =>
-					 -- Выбор и приоритет очереди задаются в процессе 2.2.
+                    -- Выбор и приоритет очереди задаются в процессе 2.2.
                     if hdr_fifo_count_i >= HEADER_WORDS_MIN_C or
                        err_fifo_count_i >= HEADER_WORDS_MIN_C or
                        fsm_err_fifo_count_i >= HEADER_WORDS_MIN_C then
@@ -221,7 +221,7 @@ begin
 
                 when READ_HEADERS_MASTER_STATE =>
                     if header_read_cmb = '1' and hdr_word_cnt = "01" then
-						  -- Для пакета из FIFO ошибок отправляем только его заголовок.
+                        -- Для пакета из FIFO ошибок отправляем только его заголовок.
                         if from_error_fifo_reg = '1' or
                            payload_words_cnt = 0 then
                             state_MASTER_STATE <= SEND_WORD_0_MASTER_STATE;
