@@ -86,94 +86,94 @@ architecture behavior of avalon_stream_master_tester is
         x"8877665544332211", x"00FFEEDDCCBBAA99"
     );
 
-    signal clk_internal : std_logic := '0';
-    signal reset_n_reg  : std_logic := '0';
-    signal ready_reg    : std_logic := '0';
-    signal finished     : std_logic := '0';
+    signal clk_internal_s : std_logic := '0';
+    signal reset_n_reg_s  : std_logic := '0';
+    signal ready_reg_s    : std_logic := '0';
+    signal finished_s     : std_logic := '0';
 
-    signal header_index : natural range 0 to HEADER_WORDS_C'length := 0;
-    signal header_limit : natural range 0 to HEADER_WORDS_C'length := 0;
-    signal error_index  : natural range 0 to ERROR_WORDS_C'length := 0;
-    signal error_limit  : natural range 0 to ERROR_WORDS_C'length := 0;
-    signal fsm_error_index : natural range 0 to FSM_ERROR_WORDS_C'length := 0;
-    signal fsm_error_limit : natural range 0 to FSM_ERROR_WORDS_C'length := 0;
-    signal data_index   : natural range 0 to DATA_WORDS_C'length := 0;
-    signal data_limit   : natural range 0 to DATA_WORDS_C'length := 0;
+    signal header_index_s : natural range 0 to HEADER_WORDS_C'length := 0;
+    signal header_limit_s : natural range 0 to HEADER_WORDS_C'length := 0;
+    signal error_index_s  : natural range 0 to ERROR_WORDS_C'length := 0;
+    signal error_limit_s  : natural range 0 to ERROR_WORDS_C'length := 0;
+    signal fsm_error_index_s : natural range 0 to FSM_ERROR_WORDS_C'length := 0;
+    signal fsm_error_limit_s : natural range 0 to FSM_ERROR_WORDS_C'length := 0;
+    signal data_index_s   : natural range 0 to DATA_WORDS_C'length := 0;
+    signal data_limit_s   : natural range 0 to DATA_WORDS_C'length := 0;
 
 begin
 
-    clk_internal <= not clk_internal after CLK_PERIOD_C / 2 when finished = '0' else '0';
+    clk_internal_s <= not clk_internal_s after CLK_PERIOD_C / 2 when finished_s = '0' else '0';
 
-    clk_o      <= clk_internal;
-    rst_no    <= reset_n_reg;
-    st_ready_o <= ready_reg;
+    clk_o      <= clk_internal_s;
+    rst_no    <= reset_n_reg_s;
+    st_ready_o <= ready_reg_s;
 
     -- Моделирование FIFO заголовков, ошибок и данных.
-    hdr_fifo_data_o <= HEADER_WORDS_C(header_index)
-        when header_index < header_limit else (others => '0');
+    hdr_fifo_data_o <= HEADER_WORDS_C(header_index_s)
+        when header_index_s < header_limit_s else (others => '0');
 
-    hdr_fifo_empty_o <= '1' when header_index >= header_limit else '0';
-    hdr_fifo_full_o  <= '1' when header_limit = header_index + 4 else '0';
-    hdr_fifo_count_o <= to_unsigned(header_limit - header_index, 11)
-        when header_index < header_limit else (others => '0');
+    hdr_fifo_empty_o <= '1' when header_index_s >= header_limit_s else '0';
+    hdr_fifo_full_o  <= '1' when header_limit_s = header_index_s + 4 else '0';
+    hdr_fifo_count_o <= to_unsigned(header_limit_s - header_index_s, 11)
+        when header_index_s < header_limit_s else (others => '0');
 
-    err_fifo_data_o <= ERROR_WORDS_C(error_index)
-        when error_index < error_limit else (others => '0');
+    err_fifo_data_o <= ERROR_WORDS_C(error_index_s)
+        when error_index_s < error_limit_s else (others => '0');
 
-    err_fifo_empty_o <= '1' when error_index >= error_limit else '0';
-    err_fifo_full_o  <= '1' when error_limit = error_index + 4 else '0';
-    err_fifo_count_o <= to_unsigned(error_limit - error_index, 11)
-        when error_index < error_limit else (others => '0');
+    err_fifo_empty_o <= '1' when error_index_s >= error_limit_s else '0';
+    err_fifo_full_o  <= '1' when error_limit_s = error_index_s + 4 else '0';
+    err_fifo_count_o <= to_unsigned(error_limit_s - error_index_s, 11)
+        when error_index_s < error_limit_s else (others => '0');
 
-    fsm_err_fifo_data_o <= FSM_ERROR_WORDS_C(fsm_error_index)
-        when fsm_error_index < fsm_error_limit else (others => '0');
+    fsm_err_fifo_data_o <= FSM_ERROR_WORDS_C(fsm_error_index_s)
+        when fsm_error_index_s < fsm_error_limit_s else (others => '0');
 
-    fsm_err_fifo_empty_o <= '1' when fsm_error_index >= fsm_error_limit else '0';
-    fsm_err_fifo_full_o  <= '1' when fsm_error_limit = fsm_error_index + 4 else '0';
-    fsm_err_fifo_count_o <= to_unsigned(fsm_error_limit - fsm_error_index, 11)
-        when fsm_error_index < fsm_error_limit else (others => '0');
+    fsm_err_fifo_empty_o <= '1' when fsm_error_index_s >= fsm_error_limit_s else '0';
+    fsm_err_fifo_full_o  <= '1' when fsm_error_limit_s = fsm_error_index_s + 4 else '0';
+    fsm_err_fifo_count_o <= to_unsigned(fsm_error_limit_s - fsm_error_index_s, 11)
+        when fsm_error_index_s < fsm_error_limit_s else (others => '0');
 
-    data_fifo_data_o <= DATA_WORDS_C(data_index)
-        when data_index < data_limit else (others => '0');
+    data_fifo_data_o <= DATA_WORDS_C(data_index_s)
+        when data_index_s < data_limit_s else (others => '0');
 
-    data_fifo_empty_o <= '1' when data_index >= data_limit else '0';
-    data_fifo_full_o  <= '1' when data_limit = data_index + 3 else '0';
-    data_fifo_count_o <= to_unsigned(data_limit - data_index, 11)
-        when data_index < data_limit else (others => '0');
+    data_fifo_empty_o <= '1' when data_index_s >= data_limit_s else '0';
+    data_fifo_full_o  <= '1' when data_limit_s = data_index_s + 3 else '0';
+    data_fifo_count_o <= to_unsigned(data_limit_s - data_index_s, 11)
+        when data_index_s < data_limit_s else (others => '0');
 
     -- Чтение данных из FIFO.
-    fifo_process: process(clk_internal)
+    fifo_process: process(clk_internal_s)
     begin
-        if rising_edge(clk_internal) then
-            if reset_n_reg = '0' then
-                header_index    <= 0;
-                error_index     <= 0;
-                fsm_error_index <= 0;
-                data_index      <= 0;
+        if rising_edge(clk_internal_s) then
+            if reset_n_reg_s = '0' then
+                header_index_s    <= 0;
+                error_index_s     <= 0;
+                fsm_error_index_s <= 0;
+                data_index_s      <= 0;
             else
                 if hdr_fifo_rd_en_i = '1' then
-                    assert header_index < header_limit
+                    assert header_index_s < header_limit_s
                         report "Read from an empty header FIFO" severity failure;
-                    header_index <= header_index + 1;
+                    header_index_s <= header_index_s + 1;
                 end if;
                 if err_fifo_rd_en_i = '1' then
-                    assert error_index < error_limit
+                    assert error_index_s < error_limit_s
                         report "Read from an empty error FIFO" severity failure;
-                    error_index <= error_index + 1;
+                    error_index_s <= error_index_s + 1;
                 end if;
                 if fsm_err_fifo_rd_en_i = '1' then
-                    assert fsm_error_index < fsm_error_limit
+                    assert fsm_error_index_s < fsm_error_limit_s
                         report "Read from an empty FSM error FIFO" severity failure;
-                    fsm_error_index <= fsm_error_index + 1;
+                    fsm_error_index_s <= fsm_error_index_s + 1;
                 end if;
                 if data_fifo_rd_en_i = '1' then
-                    assert data_index < data_limit
+                    assert data_index_s < data_limit_s
                         report "Read from an empty data FIFO" severity failure;
-                    data_index <= data_index + 1;
+                    data_index_s <= data_index_s + 1;
                 end if;
             end if;
         end if;
-    end process;
+    end process fifo_process;
 
     -- Проверка переданного слова.
 
@@ -186,8 +186,8 @@ begin
         ) is
         begin
             for cycle in 1 to 20 loop
-                wait until rising_edge(clk_internal);
-                if st_valid_i = '1' and ready_reg = '1' then
+                wait until rising_edge(clk_internal_s);
+                if st_valid_i = '1' and ready_reg_s = '1' then
                     assert st_data_i = expected_data
                         report "Unexpected Avalon-ST word" severity failure;
                     assert st_sop_i = expected_sop and st_eop_i = expected_eop
@@ -210,7 +210,7 @@ begin
         ) is
         begin
             for cycle in 1 to 3 loop
-                wait until rising_edge(clk_internal);
+                wait until rising_edge(clk_internal_s);
                 assert st_valid_i = '1' and st_data_i = expected_data and
                        st_sop_i = expected_sop and st_eop_i = expected_eop and
                        unsigned(st_empty_i) = expected_empty
@@ -223,68 +223,68 @@ begin
         wait for 2 * CLK_PERIOD_C;
         assert st_valid_i = '0'
             report "Incorrect state after reset" severity failure;
-        reset_n_reg <= '1';
+        reset_n_reg_s <= '1';
 
         -- ТЕСТ 1: Пакет без данных и остановка передачи.
-        header_limit <= 1;
+        header_limit_s <= 1;
         for cycle in 1 to 4 loop
-            wait until rising_edge(clk_internal);
+            wait until rising_edge(clk_internal_s);
 
             assert st_valid_i = '0'
                 report "Packet started before WORD 1 was available" severity failure;
         end loop;
 
-        wait until falling_edge(clk_internal);
-        header_limit <= 2;
+        wait until falling_edge(clk_internal_s);
+        header_limit_s <= 2;
 
         wait until st_valid_i = '1' for 100 ns;
 
         check_hold(HEADER_WORDS_C(0), '1', '0', 0);
 
-        wait until falling_edge(clk_internal);
-        ready_reg <= '1';
+        wait until falling_edge(clk_internal_s);
+        ready_reg_s <= '1';
 
         expect_word(HEADER_WORDS_C(0), '1', '0', 0);
 
-        wait until falling_edge(clk_internal);
-        ready_reg <= '0';
+        wait until falling_edge(clk_internal_s);
+        ready_reg_s <= '0';
 
         check_hold(STATUS_OK_C, '0', '1', 0);
 
-        wait until falling_edge(clk_internal);
-        ready_reg <= '1';
+        wait until falling_edge(clk_internal_s);
+        ready_reg_s <= '1';
 
         expect_word(STATUS_OK_C, '0', '1', 0);
 
-        wait until falling_edge(clk_internal);
+        wait until falling_edge(clk_internal_s);
 
-        assert data_index = 0
+        assert data_index_s = 0
             report "Zero-length packet read payload" severity failure;
 
         -- ТЕСТ 2: Задержка данных и применение масок.
-        header_limit <= 6;
-        data_limit   <= 1;
+        header_limit_s <= 6;
+        data_limit_s   <= 1;
         for cycle in 1 to 6 loop
-            wait until rising_edge(clk_internal);
+            wait until rising_edge(clk_internal_s);
 
             assert st_valid_i = '0' and data_fifo_rd_en_i = '0'
                 report "Packet started before its payload was available" severity failure;
         end loop;
 
-        wait until falling_edge(clk_internal);
-        data_limit <= 3;
+        wait until falling_edge(clk_internal_s);
+        data_limit_s <= 3;
 
         expect_word(HEADER_WORDS_C(2), '1', '0', 0);
         expect_word(HEADER_WORDS_C(3), '0', '0', 0);
         expect_word(x"080706050403A21F", '0', '0', 0);
 
-        wait until falling_edge(clk_internal);
-        ready_reg <= '0';
+        wait until falling_edge(clk_internal_s);
+        ready_reg_s <= '0';
 
         check_hold(x"17161514131211F8", '0', '1', 7);
 
-        wait until falling_edge(clk_internal);
-        ready_reg <= '1';
+        wait until falling_edge(clk_internal_s);
+        ready_reg_s <= '1';
 
         expect_word(x"17161514131211F8", '0', '1', 7);
 
@@ -293,9 +293,9 @@ begin
         expect_word(x"0000000000000030", '0', '1', 7);
 
         -- ТЕСТ 3: Пакеты разной длины.
-        wait until falling_edge(clk_internal);
-        header_limit <= 10;
-        data_limit   <= 5;
+        wait until falling_edge(clk_internal_s);
+        header_limit_s <= 10;
+        data_limit_s   <= 5;
 
         expect_word(HEADER_WORDS_C(6), '1', '0', 0);
         expect_word(HEADER_WORDS_C(7), '0', '0', 0);
@@ -305,9 +305,9 @@ begin
         expect_word(STATUS_OK_C, '0', '0', 0);
         expect_word(DATA_WORDS_C(4), '0', '1', 0);
 
-        wait until falling_edge(clk_internal);
-        header_limit <= 12;
-        data_limit   <= 7;
+        wait until falling_edge(clk_internal_s);
+        header_limit_s <= 12;
+        data_limit_s   <= 7;
 
         expect_word(HEADER_WORDS_C(10), '1', '0', 0);
         expect_word(STATUS_OK_C, '0', '0', 0);
@@ -315,37 +315,37 @@ begin
         expect_word(DATA_WORDS_C(6), '0', '1', 0);
 
         -- ТЕСТ 4: Приоритет очередей, ERROR_CODE и ошибки от FSM.
-        wait until falling_edge(clk_internal);
-        header_limit    <= 14;
-        error_limit     <= 2;
-        fsm_error_limit <= 2;
+        wait until falling_edge(clk_internal_s);
+        header_limit_s    <= 14;
+        error_limit_s     <= 2;
+        fsm_error_limit_s <= 2;
 
         -- Все три очереди готовы: первым идёт корректный заголовок.
         -- ERROR_CODE=0xA5 и reserved-бит передаются без изменений.
         expect_word(HEADER_WORDS_C(12), '1', '0', 0);
         expect_word(HEADER_WORDS_C(13), '0', '1', 0);
 
-        wait until falling_edge(clk_internal);
+        wait until falling_edge(clk_internal_s);
 
         -- Затем ошибка от slave: payload не читается.
         expect_word(ERROR_WORDS_C(0), '1', '0', 0);
         expect_word(ERROR_WORDS_C(1), '0', '1', 0);
 
-        wait until falling_edge(clk_internal);
+        wait until falling_edge(clk_internal_s);
 
         -- Последней идёт ошибка от FSM: payload тоже не читается.
         expect_word(FSM_ERROR_WORDS_C(0), '1', '0', 0);
         expect_word(FSM_ERROR_WORDS_C(1), '0', '1', 0);
 
-        wait until falling_edge(clk_internal);
+        wait until falling_edge(clk_internal_s);
 
-        assert data_index = 7
+        assert data_index_s = 7
             report "Payload of an error packet was read" severity failure;
 
         -- ТЕСТ 5: Проверка количества пустых байтов.
         for test_index in EXTRA_LENGTH_C'range loop
-            header_limit <= 16 + 2 * test_index;
-            data_limit   <= 8 + test_index;
+            header_limit_s <= 16 + 2 * test_index;
+            data_limit_s   <= 8 + test_index;
 
             expect_word(HEADER_WORDS_C(14 + 2 * test_index), '1', '0', 0);
             expect_word(STATUS_OK_C, '0', '0', 0);
@@ -357,52 +357,52 @@ begin
                 8 - EXTRA_LENGTH_C(test_index)
             );
 
-            wait until falling_edge(clk_internal);
+            wait until falling_edge(clk_internal_s);
         end loop;
 
         -- ТЕСТ 6: Сброс во время передачи.
-        header_limit <= 26;
-        data_limit   <= 14;
+        header_limit_s <= 26;
+        data_limit_s   <= 14;
 
         expect_word(HEADER_WORDS_C(24), '1', '0', 0);
         expect_word(STATUS_OK_C, '0', '0', 0);
 
-        wait until falling_edge(clk_internal);
-        ready_reg <= '0';
+        wait until falling_edge(clk_internal_s);
+        ready_reg_s <= '0';
 
         check_hold(DATA_WORDS_C(12), '0', '0', 0);
 
-        wait until falling_edge(clk_internal);
+        wait until falling_edge(clk_internal_s);
 
-        reset_n_reg  <= '0';
-        header_limit <= 0;
-        error_limit  <= 0;
-        fsm_error_limit <= 0;
-        data_limit   <= 0;
+        reset_n_reg_s  <= '0';
+        header_limit_s <= 0;
+        error_limit_s  <= 0;
+        fsm_error_limit_s <= 0;
+        data_limit_s   <= 0;
 
-        wait until falling_edge(clk_internal);
+        wait until falling_edge(clk_internal_s);
 
         assert st_valid_i = '0'
             report "Reset did not clear the active packet" severity failure;
 
-        reset_n_reg <= '1';
-        ready_reg   <= '1';
-        header_limit <= 2;
+        reset_n_reg_s <= '1';
+        ready_reg_s   <= '1';
+        header_limit_s <= 2;
 
         expect_word(HEADER_WORDS_C(0), '1', '0', 0);
         expect_word(STATUS_OK_C, '0', '1', 0);
 
         for cycle in 1 to 3 loop
-            wait until rising_edge(clk_internal);
+            wait until rising_edge(clk_internal_s);
 
-            assert st_valid_i = '0' and data_index = 0
+            assert st_valid_i = '0' and data_index_s = 0
                 report "Extra transfer after the last packet" severity failure;
         end loop;
 
         report "All Avalon-ST Master tests passed" severity note;
 
-        finished <= '1';
+        finished_s <= '1';
         wait;
-    end process;
+    end process stimulus_process;
 
 end architecture behavior;
