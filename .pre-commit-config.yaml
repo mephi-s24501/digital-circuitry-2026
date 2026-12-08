@@ -80,6 +80,6 @@ repos:
     hooks:
       - id: vsg
         name: VHDL style (check only)
-        entry: vsg --all_phases --jobs=1 --configuration config/vsg.yaml --filename
+        entry: bash scripts/lint-vhdl.sh
         exclude: '^fpga-onfi-controller/[^/]+/(ip|vendor)/'
         stages: [manual]
