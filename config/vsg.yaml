@@ -1,51 +1,229 @@
+# Configuration conventions:
+# - Keep global and group settings at the top.
+# - Follow the rule category order in the official VSG documentation.
+# - Sort rules numerically within each category.
+# - Separate categories with a single blank line, without headings.
+# - Add a short English comment to each rule, starting with a verb.
+# - Use two spaces before inline comments.
+# - Place the disable parameter first in each rule.
+# - Use two-space indentation and inline short lists.
+#
+# Docs: https://vhdl-style-guide.readthedocs.io/en/latest/
+
 rule:
   global:
+    # Indentation policy:
+    # - Use 2 spaces per indentation level.
+    # - Accept consistent 4-space indentation in CI for backward compatibility.
+    # - Allow flexible alignment of multiline expressions and arguments.
     disable: true
     indent_size: 2
     indent_style: spaces
 
   group:
-    case::keyword:
+    case::keyword:  # Enforce lowercase keywords
       disable: false
       case: lower
-    case::label:
+    case::label:  # Enforce lowercase labels
       disable: false
       case: lower
 
-  # Generic naming
-  generic_007:
+  architecture_001:  # Enforce architecture declaration indentation
     disable: false
-    case: upper
-  generic_600:
+  architecture_007:  # Enforce architecture begin indentation
     disable: false
-    suffixes: ['_G']
+  architecture_008:  # Enforce architecture end indentation
+    disable: false
+  architecture_600:  # Match generic reference case to declarations
+    disable: false
+  architecture_601:  # Match port reference case to declarations
+    disable: false
 
-  # Constant naming
-  constant_004:
+  case_001:  # Enforce case statement indentation
+    disable: false
+
+  concurrent_001:  # Enforce concurrent signal assignment indentation
+    disable: false
+
+  constant_001:  # Enforce constant declaration indentation
+    disable: false
+  constant_004:  # Enforce uppercase constant names
     disable: false
     case: upper
-  constant_600:
+  constant_013:  # Match constant reference case to declarations
+    disable: false
+  constant_600:  # Enforce constant name suffixes
     disable: false
     suffixes: ['_C']
 
-  # Port direction suffixes
-  port_605:
+  entity_001:  # Enforce entity declaration indentation
+    disable: false
+  entity_009:  # Enforce entity end indentation
+    disable: false
+
+  generate_001:  # Enforce generate statement indentation
+    disable: false
+  generate_006:  # Enforce generate begin indentation
+    disable: false
+  generate_007:  # Enforce generate end indentation
+    disable: false
+
+  generic_002:  # Enforce generic clause indentation
+    disable: false
+  generic_004:  # Enforce generic declaration indentation
+    disable: false
+  generic_007:  # Enforce uppercase generic names
+    disable: false
+    case: upper
+  generic_008:  # Enforce generic closing parenthesis indentation
+    disable: false
+  generic_600:  # Enforce generic name suffixes
+    disable: false
+    suffixes: ['_G']
+
+  generic_map_008:  # Require named generic associations
+    disable: false
+  generic_map_300:  # Enforce generic map indentation
+    disable: false
+  generic_map_301:  # Enforce generic association indentation
+    disable: false
+  generic_map_302:  # Enforce generic map closing parenthesis indentation
+    disable: false
+
+  if_001:  # Enforce if indentation
+    disable: false
+  if_012:  # Enforce elsif indentation
+    disable: false
+  if_013:  # Enforce else indentation
+    disable: false
+  if_014:  # Enforce end if indentation
+    disable: false
+
+  instantiation_300:  # Enforce instantiation indentation
+    disable: false
+
+  iteration_scheme_300:  # Enforce while loop indentation
+    disable: false
+  iteration_scheme_301:  # Enforce for loop indentation
+    disable: false
+
+  length_001:  # Warn on lines longer than 120 characters
+    disable: false
+    severity: Warning
+    length: 120
+
+  loop_statement_300:  # Enforce loop keyword indentation
+    disable: false
+  loop_statement_301:  # Enforce loop label indentation
+    disable: false
+  loop_statement_302:  # Enforce end loop indentation
+    disable: false
+
+  package_001:  # Enforce package declaration indentation
+    disable: false
+  package_015:  # Enforce package end indentation
+    disable: false
+
+  package_body_300:  # Enforce package body declaration indentation
+    disable: false
+  package_body_301:  # Enforce package body end indentation
+    disable: false
+
+  port_002:  # Enforce port clause indentation
+    disable: false
+  port_004:  # Enforce port declaration indentation
+    disable: false
+  port_010:  # Enforce lowercase port names
+    disable: false
+    case: lower
+  port_013:  # Require one port declaration per line
+    disable: false
+  port_015:  # Enforce port closing parenthesis indentation
+    disable: false
+  port_023:  # Require explicit port directions
+    disable: false
+  port_026:  # Require one identifier per port declaration
+    disable: false
+  port_605:  # Enforce input port suffixes
     disable: false
     suffixes: ['_i', '_ni']
-  port_606:
+  port_606:  # Enforce output port suffixes
     disable: false
     suffixes: ['_o', '_no']
-  port_607:
+  port_607:  # Enforce bidirectional port suffixes
     disable: false
     suffixes: ['_io', '_nio']
 
-  # Named associations
-  generic_map_008:
+  port_map_008:  # Require named port associations
     disable: false
-  port_map_008:
+  port_map_009:  # Require one port association per line
+    disable: false
+  port_map_300:  # Enforce port map indentation
+    disable: false
+  port_map_301:  # Enforce port association indentation
+    disable: false
+  port_map_302:  # Enforce port map closing parenthesis indentation
     disable: false
 
-  # Maximum line length
-  length_001:
+  process_001:  # Enforce process declaration indentation
     disable: false
-    length: 120
+  process_003:  # Enforce process begin indentation
+    disable: false
+  process_006:  # Enforce process end indentation
+    disable: false
+  process_016:  # Require process labels
+    disable: false
+  process_018:  # Require closing process labels
+    disable: false
+    action: add
+  process_029:  # Require rising_edge or falling_edge functions
+    disable: false
+    clock: edge
+
+  sequential_001:  # Enforce sequential signal assignment indentation
+    disable: false
+
+  signal_001:  # Enforce signal declaration indentation
+    disable: false
+  signal_004:  # Enforce lowercase signal names
+    disable: false
+    case: lower
+  signal_014:  # Match signal reference case to declarations
+    disable: false
+  signal_015:  # Require one identifier per signal declaration
+    disable: false
+    consecutive: 1
+  signal_600:  # Enforce signal name suffixes
+    disable: false
+    suffixes: ['_s', '_ns', '_r', '_nr']
+
+  subtype_001:  # Enforce subtype declaration indentation
+    disable: false
+
+  type_001:  # Enforce type declaration indentation
+    disable: false
+  type_004:  # Enforce lowercase type names
+    disable: false
+    case: lower
+
+  variable_001:  # Enforce variable declaration indentation
+    disable: false
+  variable_004:  # Enforce lowercase variable names
+    disable: false
+    case: lower
+  variable_011:  # Match variable reference case to declarations
+    disable: false
+  variable_015:  # Require one identifier per variable declaration
+    disable: false
+    consecutive: 1
+  variable_600:  # Enforce variable name suffixes
+    disable: false
+    suffixes: ['_v']
+
+  variable_assignment_001:  # Enforce variable assignment indentation
+    disable: false
+
+  whitespace_001:  # Disallow trailing whitespace
+    disable: false
+  whitespace_002:  # Disallow tabs within line content
+    disable: false
