@@ -2,6 +2,7 @@ library ieee;
   use ieee.std_logic_1164.all;
   use ieee.std_logic_arith.all;
   use ieee.std_logic_unsigned.all;
+  use work.Onfi_Pkg.all;
   use work.Command_Display_Pkg.all;
 
 -- Renders the 10x4 character area of a 128x64 SSD1306 from the rolling framebuffer.
@@ -21,9 +22,9 @@ entity Display_Driver is
     INPUT_CLOCK_HZ_G : positive := 50_000_000;
     I2C_CLOCK_HZ_G   : positive := 300_000;
 
-    -- Reset timings. Probably leave default.
-    RESET_LOW_MS_G  : positive := 1;
-    RESET_WAIT_MS_G : positive := 100
+    -- RES# low pulse. The SSD1306 needs only 3 us; init follows immediately
+    -- after the pin goes high, so there is no post-reset wait.
+    RESET_LOW_US_G : positive := 5
   );
   port (
     clk_i  : in std_logic;
@@ -68,79 +69,37 @@ architecture rtl of Display_Driver is
   constant DATA_LEN_C : natural := 1 + GDDRAM_PAGES_C * GDDRAM_COLS_C;
   constant TX_IDX_W_C : natural := clog2(DATA_LEN_C);
 
-  constant RESET_LOW_CYCLES_C   : natural := (INPUT_CLOCK_HZ_G / 1000) * RESET_LOW_MS_G;
-  constant RESET_WAIT_CYCLES_C  : natural := (INPUT_CLOCK_HZ_G / 1000) * RESET_WAIT_MS_G;
-  constant RESET_TOTAL_CYCLES_C : natural := RESET_LOW_CYCLES_C + RESET_WAIT_CYCLES_C;
+  constant RESET_LOW_CYCLES_C : natural := (INPUT_CLOCK_HZ_G / 1_000_000) * RESET_LOW_US_G;
+  constant RESET_CNT_W_C      : natural := clog2(RESET_LOW_CYCLES_C);
 
-  constant RESET_CNT_W_C : natural := clog2(RESET_TOTAL_CYCLES_C);
-
-  constant RESET_TOTAL_LAST_C : std_logic_vector(RESET_CNT_W_C - 1 downto 0) := conv_std_logic_vector(RESET_TOTAL_CYCLES_C - 1, RESET_CNT_W_C);
-
-  constant RESET_LOW_LEVEL_C : std_logic_vector(RESET_CNT_W_C - 1 downto 0) := conv_std_logic_vector(RESET_LOW_CYCLES_C, RESET_CNT_W_C);
-
-  type byte_t is array(natural range <>) of std_logic_vector(7 downto 0);
+  constant RESET_LOW_LAST_C : std_logic_vector(RESET_CNT_W_C - 1 downto 0)
+    := conv_std_logic_vector(RESET_LOW_CYCLES_C - 1, RESET_CNT_W_C);
 
   -- 0x00: control byte, Co=0 / D/C#=0 -> command bytes follow.
   -- The final 21h/22h set the 128-column, 8-page window used by the data
   -- stream; AFh is last so the panel turns on after the window is configured.
-  constant INIT_CMDS_C : byte_t :=
+  constant INIT_CMDS_C : byte_array_t :=
   (
-    x"00",
-    x"AE",
-    x"D5",
-    x"80",
-    x"A8",
-    x"3F",
-    x"D3",
-    x"00",
-    x"40",
-    x"8D",
-    x"14",
-    x"20",
-    x"00",
-    x"A1",
-    x"C8",
-    x"DA",
-    x"12",
-    x"81",
-    x"CF",
-    x"D9",
-    x"F1",
-    x"DB",
-    x"40",
-    x"A4",
-    x"A6",
-    x"21",
-    x"00",
-    x"7F",
-    x"22",
-    x"00",
-    x"07",
-    x"AF"
-  );
-
-  type main_state_t is (
-    ST_INIT_OLED,
-    ST_WAIT
+    x"00", x"AE", x"D5", x"80", x"A8", x"3F", x"D3", x"00",
+    x"40", x"8D", x"14", x"20", x"00", x"A1", x"C8", x"DA",
+    x"12", x"81", x"CF", x"D9", x"F1", x"DB", x"40", x"A4",
+    x"A6", x"21", x"00", x"7F", x"22", x"00", x"07", x"AF"
   );
 
   type tx_kind_t is (TX_KIND_SETUP, TX_KIND_DATA);
   type tx_state_t is (TX_IDLE, TX_ACTIVE, TX_STOP);
 
-  constant BTN_PGUP_C : natural := 2;
-  constant BTN_PGDN_C : natural := 1;
-  constant BTN_DRAW_C : natural := 0;
-
-  signal main_state_s : main_state_t;
   signal tx_state_s   : tx_state_t;
 
+  -- Cycles left until reset is done
   signal reset_cnt_s : std_logic_vector(RESET_CNT_W_C - 1 downto 0);
 
-  signal tx_start_s  : std_logic;
-  signal tx_kind_s   : tx_kind_t;
-  signal tx_len_s    : std_logic_vector(TX_IDX_W_C - 1 downto 0);
-  signal tx_idx_s    : std_logic_vector(TX_IDX_W_C - 1 downto 0);
-  signal init_done_s : std_logic;
+  signal tx_start_s     : std_logic;
+  signal tx_kind_s      : tx_kind_t;
+  signal tx_len_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+  signal tx_idx_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+  signal init_done_s    : std_logic;
+  signal can_start_tx_s : boolean;
 
   signal i2c_ena_s     : std_logic;
   signal i2c_data_wr_s : std_logic_vector(7 downto 0);
@@ -148,57 +107,64 @@ architecture rtl of Display_Driver is
   signal i2c_ack_s     : std_logic;
   signal i2c_ack_d_s   : std_logic;
   signal ack_skip_s    : std_logic;
+  signal ack_rise_s    : std_logic;
 
   signal view_ptr_s  : std_logic_vector(FB_PTR_W_C - 1 downto 0);
   signal draw_ptr_s  : std_logic_vector(FB_PTR_W_C - 1 downto 0);
   signal live_s      : std_logic;
   signal dirty_s     : std_logic;
   signal dirty_clr_s : std_logic;
-  signal busy_d_s    : std_logic;
+  signal framebuf_busy_d_s    : std_logic;
 
   signal glyph_s   : glyph_t;
   signal rd_addr_s : std_logic_vector(7 downto 0);
 
-  -- buttons sync chain
-  signal btn_in_s   : std_logic_vector(2 downto 0);
-  signal btn_meta_s : std_logic_vector(2 downto 0);
-  signal btn_sync_s : std_logic_vector(2 downto 0);
-  signal btn_d_s    : std_logic_vector(2 downto 0);
+  signal pgup_sync_s   : std_logic_vector(3 downto 0);
+  signal pgdown_sync_s : std_logic_vector(3 downto 0);
+  signal draw_sync_s   : std_logic_vector(3 downto 0);
 
-  function prev_page(p : std_logic_vector) return std_logic_vector is
+  function prev_page_ptr(p : std_logic_vector) return std_logic_vector is
   begin
     if (p = 0) then
       return conv_std_logic_vector(DISPLAY_FRAMEBUFFER_LEN_C - 1, p'length);
     else
       return p - 1;
     end if;
-  end function prev_page;
+  end function prev_page_ptr;
 
-  function next_page(p : std_logic_vector) return std_logic_vector is
+  function next_page_ptr(p : std_logic_vector) return std_logic_vector is
   begin
     if (p = DISPLAY_FRAMEBUFFER_LEN_C - 1) then
       return conv_std_logic_vector(0, p'length);
     else
       return p + 1;
     end if;
-  end function next_page;
+  end function next_page_ptr;
 
 begin
 
-  display_cs_no <= '0'; -- I2C mode: CS# tied low
-  display_dc_no <= '0'; -- I2C mode: D/C# is SA0, 0 selects 0111100
+  assert I2C_CLOCK_HZ_G <= 400_000
+    report "SSD1306 doesn't allow i2c clock rate greater than 400 kHz"
+    severity warning;
+
+  assert RESET_LOW_US_G >= 3
+    report "SSD1306 requires waiting for 3 us after reset pulse"
+    severity warning;
 
   assert CELL_H_C = PAGES_PER_ROW_C * GDDRAM_PAGE_H_C
     report "CELL_H_C must be a multiple of the 8-pixel GDDRAM page height"
     severity failure;
 
-  display_rst_no <= '0' when main_state_s = ST_INIT_OLED and
-                             reset_cnt_s < RESET_LOW_LEVEL_C else
+  display_cs_no  <= '0'; -- I2C mode: CS# tied low
+  display_dc_no  <= '0'; -- I2C mode: D/C# is SA0, 0 selects 0111100
+  display_rst_no <= '0' when reset_cnt_s /= 0 else
                     '1';
 
   framebuf_addr_o <= rd_addr_s;
 
-  btn_in_s <= pgup_ni & pgdown_ni & draw_ni;
+  ack_rise_s     <= i2c_ack_s and not i2c_ack_d_s and not ack_skip_s;
+  can_start_tx_s <= reset_cnt_s = 0 and tx_state_s = TX_IDLE and tx_start_s = '0';
+
 
   u_i2c : entity work.i2c_master_flow_mmode(behavior)
     generic map (
@@ -223,72 +189,51 @@ begin
       mode       => "00"
     );
 
-  -- Power-up reset/init sequencer and transaction starter.
-  main_fsm : process (clk_i, rst_ni) is
-  begin
-    if (rst_ni = '0') then
-      main_state_s <= ST_INIT_OLED;
-    elsif rising_edge(clk_i) then
-      case main_state_s is
-
-        when ST_INIT_OLED =>
-          if (reset_cnt_s = RESET_TOTAL_LAST_C) then
-            main_state_s <= ST_WAIT;
-          end if;
-
-        when ST_WAIT =>
-          null;
-
-      end case;
-    end if;
-  end process main_fsm;
-
   main_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      reset_cnt_s <= (others => '0');
-      init_done_s <= '0';
+      reset_cnt_s <= RESET_LOW_LAST_C;
       draw_ptr_s  <= (others => '0');
       tx_start_s  <= '0';
       tx_kind_s   <= TX_KIND_SETUP;
       tx_len_s    <= (others => '0');
+      init_done_s <= '0';
       dirty_clr_s <= '0';
     elsif rising_edge(clk_i) then
 
-      if (main_state_s = ST_INIT_OLED and reset_cnt_s = RESET_TOTAL_LAST_C) then
-        reset_cnt_s <= (others => '0');
-      elsif (main_state_s = ST_INIT_OLED) then
-        reset_cnt_s <= reset_cnt_s + 1;
+      if (reset_cnt_s /= 0) then
+        reset_cnt_s <= reset_cnt_s - 1;
       end if;
 
-      if (main_state_s = ST_WAIT and tx_start_s = '0'
-          and tx_state_s = TX_IDLE and init_done_s = '0') then
-        init_done_s <= '1';
-        tx_kind_s   <= TX_KIND_SETUP;
-        tx_len_s    <= conv_std_logic_vector(INIT_CMDS_C'length, TX_IDX_W_C);
-      elsif (main_state_s = ST_WAIT and tx_start_s = '0'
-             and tx_state_s = TX_IDLE and init_done_s = '1'
-             and dirty_s = '1' and framebuf_busy_i = '0') then
-        tx_kind_s <= TX_KIND_DATA;
-        tx_len_s  <= conv_std_logic_vector(DATA_LEN_C, TX_IDX_W_C);
+      if (can_start_tx_s) then
+        if (init_done_s = '0') then
+          tx_kind_s <= TX_KIND_SETUP;
+          tx_len_s  <= conv_std_logic_vector(INIT_CMDS_C'length, TX_IDX_W_C);
+        elsif (dirty_s = '1' and framebuf_busy_i = '0') then
+          tx_kind_s <= TX_KIND_DATA;
+          tx_len_s  <= conv_std_logic_vector(DATA_LEN_C, TX_IDX_W_C);
+        end if;
       end if;
 
-      if (main_state_s = ST_WAIT and tx_start_s = '0' and tx_state_s = TX_IDLE and
-          init_done_s = '1' and dirty_s = '1' and framebuf_busy_i = '0') then
+      if (init_done_s = '1' and can_start_tx_s and dirty_s = '1' and framebuf_busy_i = '0') then
         draw_ptr_s <= view_ptr_s;
       end if;
 
       -- tx_start_s is still high from the previous edge, so this also keeps a
       -- second transaction from starting before the engine has left TX_IDLE.
       tx_start_s <= '0';
-      if (main_state_s = ST_WAIT and tx_start_s = '0' and tx_state_s = TX_IDLE and
+      if (can_start_tx_s and
           (init_done_s = '0' or (dirty_s = '1' and framebuf_busy_i = '0'))) then
         tx_start_s <= '1';
       end if;
 
+      if (can_start_tx_s and init_done_s = '0') then
+        init_done_s <= '1';
+      end if;
+
       dirty_clr_s <= '0';
-      if (main_state_s = ST_WAIT and tx_start_s = '0' and tx_state_s = TX_IDLE and
-          init_done_s = '1' and dirty_s = '1' and framebuf_busy_i = '0') then
+      if (init_done_s = '1' and
+          can_start_tx_s and dirty_s = '1' and framebuf_busy_i = '0') then
         dirty_clr_s <= '1';
       end if;
     end if;
@@ -308,10 +253,8 @@ begin
           end if;
 
         when TX_ACTIVE =>
-          if (i2c_ack_s = '1' and i2c_ack_d_s = '0') then
-            if (tx_idx_s = tx_len_s - 1) then
-              tx_state_s <= TX_STOP;
-            end if;
+          if (ack_rise_s = '1' and tx_idx_s = tx_len_s - 1) then
+            tx_state_s <= TX_STOP;
           end if;
 
         when TX_STOP =>
@@ -335,9 +278,9 @@ begin
       idx   : std_logic_vector(TX_IDX_W_C - 1 downto 0);
       glyph : glyph_t
     ) return std_logic_vector is
-      variable page_v : natural;
-      variable col_v  : natural;
-      variable dx_v   : integer;
+      variable page_v : natural range 0 to GDDRAM_PAGES_C - 1;
+      variable col_v  : natural range 0 to GDDRAM_COLS_C - 1;
+      variable dx_v   : integer range -X_MARGIN_C to GDDRAM_COLS_C - X_MARGIN_C - 1;
       variable gx_v   : natural range 0 to CELL_W_C - 1;
       variable gy_v   : natural range 0 to CELL_H_C - 1;
       variable byte_v : std_logic_vector(7 downto 0) := (others => '0');
@@ -368,12 +311,12 @@ begin
     -- commands scroll in at the top.  Bytes that fall outside the text area
     -- map to address 0 and are discarded by data_byte.
     function glyph_addr(
-      idx  : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+      idx     : std_logic_vector(TX_IDX_W_C - 1 downto 0);
       fb_view : std_logic_vector(FB_PTR_W_C - 1 downto 0)
     ) return std_logic_vector is
-      variable page_v : natural;
-      variable col_v  : natural;
-      variable dx_v   : integer;
+      variable page_v : natural range 0 to GDDRAM_PAGES_C - 1;
+      variable col_v  : natural range 0 to GDDRAM_COLS_C - 1;
+      variable dx_v   : integer range -X_MARGIN_C to GDDRAM_COLS_C - X_MARGIN_C - 1;
       variable ch_v   : natural range 0 to DISPLAY_COLS_C - 1;
       variable gx_v   : natural range 0 to CELL_W_C - 1;
       variable row_v  : natural range 0 to GDDRAM_PAGES_C / PAGES_PER_ROW_C - 1;
@@ -391,7 +334,7 @@ begin
         if (gx_v < GLYPH_WIDTH_C) then
           row_v := page_v / PAGES_PER_ROW_C;
           if (row_v < DISPLAY_ROWS_C) then
-            sel_v := prev_page(fb_view);
+            sel_v := prev_page_ptr(fb_view);
           else
             sel_v := fb_view;
           end if;
@@ -409,12 +352,12 @@ begin
       idx   : std_logic_vector(TX_IDX_W_C - 1 downto 0);
       glyph : glyph_t
     ) return std_logic_vector is
-      variable i : natural;
+      variable idx_v : natural range 0 to DATA_LEN_C - 1;
     begin
       if (kind = TX_KIND_SETUP) then
-        i := conv_integer(idx);
-        if (i < INIT_CMDS_C'length) then
-          return INIT_CMDS_C(i);
+        idx_v := conv_integer(idx);
+        if (idx_v < INIT_CMDS_C'length) then
+          return INIT_CMDS_C(idx_v);
         else
           return x"00";
         end if;
@@ -441,44 +384,44 @@ begin
       -- The first ACK of a transaction acknowledges the slave address, not
       -- a payload byte.  Skipping it keeps the byte counter aligned with
       -- tx_len_s, so the final payload byte is not dropped.
-      if (tx_state_s = TX_IDLE and tx_start_s = '1') then
+      -- ack_rise_s is masked with ack_skip_s, so must not use former to
+      -- reset ack_skip_s.
+      if (tx_start_s = '1') then
         ack_skip_s <= '1';
       elsif (tx_state_s = TX_ACTIVE and i2c_ack_s = '1' and i2c_ack_d_s = '0') then
         ack_skip_s <= '0';
       end if;
 
-      if (tx_state_s = TX_IDLE and tx_start_s = '1') then
+      if (tx_start_s = '1') then
         tx_idx_s <= (others => '0');
-      elsif (tx_state_s = TX_ACTIVE and i2c_ack_s = '1' and i2c_ack_d_s = '0' and
-             ack_skip_s = '0' and tx_idx_s /= tx_len_s - 1) then
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and
+             tx_idx_s /= tx_len_s - 1) then
         tx_idx_s <= tx_idx_s + 1;
       end if;
 
-      if (tx_state_s = TX_IDLE and tx_start_s = '1') then
+      if (tx_start_s = '1') then
         i2c_ena_s <= '1';
-      elsif (tx_state_s = TX_ACTIVE and i2c_ack_s = '1' and i2c_ack_d_s = '0' and
-             ack_skip_s = '0' and tx_idx_s = tx_len_s - 1) then
+      elsif (tx_state_s = TX_STOP) then
         i2c_ena_s <= '0';
       end if;
 
-      if (tx_state_s = TX_IDLE and tx_start_s = '1') then
+      if (tx_start_s = '1') then
         i2c_data_wr_s <= tx_byte(tx_kind_s,
                                  conv_std_logic_vector(0, TX_IDX_W_C),
                                  glyph_s);
-      elsif (tx_state_s = TX_ACTIVE and i2c_ack_s = '1' and i2c_ack_d_s = '0' and
-             ack_skip_s = '0' and tx_idx_s /= tx_len_s - 1) then
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and
+             tx_idx_s /= tx_len_s - 1) then
         i2c_data_wr_s <= tx_byte(tx_kind_s, tx_idx_s + 1, glyph_s);
       end if;
 
       -- Fetch the glyph for the byte after the one just presented; the RAM
       -- latency is far shorter than the ACK interval.  The first data glyph
       -- is fetched while the control byte goes out.
-      if (tx_state_s = TX_IDLE and tx_start_s = '1' and
-          tx_kind_s = TX_KIND_DATA) then
+      if (tx_start_s = '1' and tx_kind_s = TX_KIND_DATA) then
         rd_addr_s <= glyph_addr(conv_std_logic_vector(0, TX_IDX_W_C),
                                 draw_ptr_s);
-      elsif (tx_state_s = TX_ACTIVE and i2c_ack_s = '1' and i2c_ack_d_s = '0' and
-             ack_skip_s = '0' and tx_idx_s /= tx_len_s - 1 and
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and
+             tx_idx_s /= tx_len_s - 1 and
              tx_kind_s = TX_KIND_DATA and tx_idx_s + 1 < DATA_LEN_C - 1) then
         rd_addr_s <= glyph_addr(tx_idx_s + 1, draw_ptr_s);
       end if;
@@ -487,57 +430,66 @@ begin
 
   -- View selection and redraw request.
   control : process (clk_i, rst_ni) is
+
+    function pressed(sync_vector : std_logic_vector) return boolean is
+    begin
+      return sync_vector(0) = '0' and sync_vector(1) = '1';
+    end;
+
   begin
+
     if (rst_ni = '0') then
-      view_ptr_s <= conv_std_logic_vector(DISPLAY_FRAMEBUFFER_LEN_C - 1, FB_PTR_W_C);
-      live_s     <= '1';
-      dirty_s    <= '1';
-      busy_d_s   <= '0';
 
-      btn_meta_s <= (others => '1');
-      btn_sync_s <= (others => '1');
-      btn_d_s    <= (others => '1');
+      view_ptr_s        <= conv_std_logic_vector(DISPLAY_FRAMEBUFFER_LEN_C - 1, FB_PTR_W_C);
+      live_s            <= '1';
+      dirty_s           <= '1';
+      framebuf_busy_d_s <= '0';
+
+      pgup_sync_s   <= (others => '1');
+      pgdown_sync_s <= (others => '1');
+      draw_sync_s   <= (others => '1');
+
     elsif rising_edge(clk_i) then
-      busy_d_s <= framebuf_busy_i;
 
-      btn_meta_s <= btn_in_s;
-      btn_sync_s <= btn_meta_s;
-      btn_d_s    <= btn_sync_s;
+      framebuf_busy_d_s <= framebuf_busy_i;
 
-      if (btn_sync_s(BTN_PGUP_C) = '0' and btn_d_s(BTN_PGUP_C) = '1') then
-        view_ptr_s <= prev_page(view_ptr_s);
-      elsif (btn_sync_s(BTN_PGDN_C) = '0' and btn_d_s(BTN_PGDN_C) = '1' and
-             view_ptr_s /= framebuf_ptr_i) then
-        view_ptr_s <= next_page(view_ptr_s);
-      elsif (btn_sync_s(BTN_DRAW_C) = '0' and btn_d_s(BTN_DRAW_C) = '1') then
+      pgup_sync_s   <= pgup_sync_s(pgup_sync_s'high - 1 downto 0)     & pgup_ni;
+      pgdown_sync_s <= pgdown_sync_s(pgdown_sync_s'high - 1 downto 0) & pgdown_ni;
+      draw_sync_s   <= draw_sync_s(draw_sync_s'high - 1 downto 0)     & draw_ni;
+
+      if pressed(pgup_sync_s) then
+        view_ptr_s <= prev_page_ptr(view_ptr_s);
+        dirty_s <= '1';
+      elsif pressed(pgdown_sync_s) then
+        view_ptr_s <= next_page_ptr(view_ptr_s);
+        dirty_s <= '1';
+      elsif pressed(draw_sync_s) then
         view_ptr_s <= framebuf_ptr_i;
-      elsif (framebuf_busy_i = '0' and busy_d_s = '1' and live_s = '1') then
+        dirty_s <= '1';
+      elsif (framebuf_busy_i = '0' and framebuf_busy_d_s = '1' and live_s = '1') then
         view_ptr_s <= framebuf_ptr_i;
-      end if;
-
-      if (btn_sync_s(BTN_PGUP_C) = '0' and btn_d_s(BTN_PGUP_C) = '1') then
-        live_s <= '0';
-      elsif (btn_sync_s(BTN_PGDN_C) = '0' and btn_d_s(BTN_PGDN_C) = '1') and
-            view_ptr_s /= framebuf_ptr_i then
-        if (next_page(view_ptr_s) = framebuf_ptr_i) then
-          live_s <= '1';
-        end if;
-      elsif (btn_sync_s(BTN_DRAW_C) = '0' and btn_d_s(BTN_DRAW_C) = '1') then
-        live_s <= '1';
-      end if;
-
-      -- Button and page-complete events win over a clear request from the
-      -- main process in the same clock, so a new view is not lost.
-      if (btn_sync_s(BTN_PGUP_C) = '0' and btn_d_s(BTN_PGUP_C) = '1') or
-         (btn_sync_s(BTN_PGDN_C) = '0' and btn_d_s(BTN_PGDN_C) = '1' and
-          view_ptr_s /= framebuf_ptr_i) or
-         (btn_sync_s(BTN_DRAW_C) = '0' and btn_d_s(BTN_DRAW_C) = '1') or
-         (framebuf_busy_i = '0' and busy_d_s = '1' and live_s = '1') then
         dirty_s <= '1';
       elsif (dirty_clr_s = '1') then
         dirty_s <= '0';
       end if;
+
+      if pressed(pgup_sync_s) then
+        live_s <= '0';
+      elsif (pressed(pgdown_sync_s) and next_page_ptr(view_ptr_s) = framebuf_ptr_i) then
+        live_s <= '1';
+      elsif pressed(draw_sync_s) then
+        live_s <= '1';
+      end if;
+
+      if (pressed(pgup_sync_s) or pressed(pgdown_sync_s) or pressed(draw_sync_s) or
+          boolean(framebuf_busy_i = '0' and framebuf_busy_d_s = '1' and live_s = '1')) then
+        dirty_s <= '1';
+      elsif (dirty_clr_s = '1') then
+        dirty_s <= '0';
+      end if;
+
     end if;
+
   end process control;
 
 end architecture rtl;
