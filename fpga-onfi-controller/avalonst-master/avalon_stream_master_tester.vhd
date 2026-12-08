@@ -87,9 +87,9 @@ architecture behavior of avalon_stream_master_tester is
     );
 
     signal clk_internal_s : std_logic := '0';
-    signal reset_n_reg_s  : std_logic := '0';
-    signal ready_reg_s    : std_logic := '0';
-    signal finished_s     : std_logic := '0';
+    signal reset_n_r  : std_logic := '0';
+    signal ready_r    : std_logic := '0';
+    signal finished_r     : std_logic := '0';
 
     signal header_index_s : natural range 0 to HEADER_WORDS_C'length := 0;
     signal header_limit_s : natural range 0 to HEADER_WORDS_C'length := 0;
@@ -102,11 +102,11 @@ architecture behavior of avalon_stream_master_tester is
 
 begin
 
-    clk_internal_s <= not clk_internal_s after CLK_PERIOD_C / 2 when finished_s = '0' else '0';
+    clk_internal_s <= not clk_internal_s after CLK_PERIOD_C / 2 when finished_r = '0' else '0';
 
     clk_o      <= clk_internal_s;
-    rst_no    <= reset_n_reg_s;
-    st_ready_o <= ready_reg_s;
+    rst_no    <= reset_n_r;
+    st_ready_o <= ready_r;
 
     -- Моделирование FIFO заголовков, ошибок и данных.
     hdr_fifo_data_o <= HEADER_WORDS_C(header_index_s)
@@ -145,7 +145,7 @@ begin
     fifo_process: process(clk_internal_s)
     begin
         if rising_edge(clk_internal_s) then
-            if reset_n_reg_s = '0' then
+            if reset_n_r = '0' then
                 header_index_s    <= 0;
                 error_index_s     <= 0;
                 fsm_error_index_s <= 0;
@@ -187,7 +187,7 @@ begin
         begin
             for cycle in 1 to 20 loop
                 wait until rising_edge(clk_internal_s);
-                if st_valid_i = '1' and ready_reg_s = '1' then
+                if st_valid_i = '1' and ready_r = '1' then
                     assert st_data_i = expected_data
                         report "Unexpected Avalon-ST word" severity failure;
                     assert st_sop_i = expected_sop and st_eop_i = expected_eop
@@ -223,7 +223,7 @@ begin
         wait for 2 * CLK_PERIOD_C;
         assert st_valid_i = '0'
             report "Incorrect state after reset" severity failure;
-        reset_n_reg_s <= '1';
+        reset_n_r <= '1';
 
         -- ТЕСТ 1: Пакет без данных и остановка передачи.
         header_limit_s <= 1;
@@ -242,17 +242,17 @@ begin
         check_hold(HEADER_WORDS_C(0), '1', '0', 0);
 
         wait until falling_edge(clk_internal_s);
-        ready_reg_s <= '1';
+        ready_r <= '1';
 
         expect_word(HEADER_WORDS_C(0), '1', '0', 0);
 
         wait until falling_edge(clk_internal_s);
-        ready_reg_s <= '0';
+        ready_r <= '0';
 
         check_hold(STATUS_OK_C, '0', '1', 0);
 
         wait until falling_edge(clk_internal_s);
-        ready_reg_s <= '1';
+        ready_r <= '1';
 
         expect_word(STATUS_OK_C, '0', '1', 0);
 
@@ -279,12 +279,12 @@ begin
         expect_word(x"080706050403A21F", '0', '0', 0);
 
         wait until falling_edge(clk_internal_s);
-        ready_reg_s <= '0';
+        ready_r <= '0';
 
         check_hold(x"17161514131211F8", '0', '1', 7);
 
         wait until falling_edge(clk_internal_s);
-        ready_reg_s <= '1';
+        ready_r <= '1';
 
         expect_word(x"17161514131211F8", '0', '1', 7);
 
@@ -368,13 +368,13 @@ begin
         expect_word(STATUS_OK_C, '0', '0', 0);
 
         wait until falling_edge(clk_internal_s);
-        ready_reg_s <= '0';
+        ready_r <= '0';
 
         check_hold(DATA_WORDS_C(12), '0', '0', 0);
 
         wait until falling_edge(clk_internal_s);
 
-        reset_n_reg_s  <= '0';
+        reset_n_r  <= '0';
         header_limit_s <= 0;
         error_limit_s  <= 0;
         fsm_error_limit_s <= 0;
@@ -385,8 +385,8 @@ begin
         assert st_valid_i = '0'
             report "Reset did not clear the active packet" severity failure;
 
-        reset_n_reg_s <= '1';
-        ready_reg_s   <= '1';
+        reset_n_r <= '1';
+        ready_r   <= '1';
         header_limit_s <= 2;
 
         expect_word(HEADER_WORDS_C(0), '1', '0', 0);
@@ -401,7 +401,7 @@ begin
 
         report "All Avalon-ST Master tests passed" severity note;
 
-        finished_s <= '1';
+        finished_r <= '1';
         wait;
     end process stimulus_process;
 

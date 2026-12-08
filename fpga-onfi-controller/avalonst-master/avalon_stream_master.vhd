@@ -67,40 +67,40 @@ architecture rtl of avalon_stream_master is
         SEND_DATA_MASTER_STATE,
         FINISH_PACKET_MASTER_STATE
     );
-    signal state_master_state_s : state_type;
+    signal state_master_state_r : state_type;
 
     -- Для чтения заголовка нужны оба слова: WORD 0 и WORD 1.
     constant HEADER_WORDS_MIN_C : std_logic_vector(10 downto 0) := "00000000010";
 
     -- Сохраняем заголовок и сведения о текущем ответе.
-    signal word_0_reg_s         : std_logic_vector(63 downto 0);
-    signal word_1_reg_s         : std_logic_vector(63 downto 0);
-    alias word_1_first_mask   : std_logic_vector(7 downto 0) is word_1_reg_s(23 downto 16);
-    alias word_1_last_mask    : std_logic_vector(7 downto 0) is word_1_reg_s(31 downto 24);
-    signal payload_words_cnt_s  : std_logic_vector(7 downto 0);
+    signal word_0_r         : std_logic_vector(63 downto 0);
+    signal word_1_r         : std_logic_vector(63 downto 0);
+    alias word_1_first_mask   : std_logic_vector(7 downto 0) is word_1_r(23 downto 16);
+    alias word_1_last_mask    : std_logic_vector(7 downto 0) is word_1_r(31 downto 24);
+    signal payload_words_cnt_r  : std_logic_vector(7 downto 0);
     -- Этот счётчик уменьшается после каждого чтения данных из FIFO.
-    signal words_left_cnt_s     : std_logic_vector(7 downto 0);
+    signal words_left_cnt_r     : std_logic_vector(7 downto 0);
     -- Номер читаемого слова заголовка: 0 — WORD 0, 1 — WORD 1.
-    signal hdr_word_cnt_s       : std_logic_vector(1 downto 0);
+    signal hdr_word_cnt_r       : std_logic_vector(1 downto 0);
     -- Место последнего полезного байта: 0 — [7:0], 7 — [63:56].
-    signal last_byte_lane_reg_s : std_logic_vector(2 downto 0);
+    signal last_byte_lane_r : std_logic_vector(2 downto 0);
     -- Источник текущего заголовка:
     -- 00 — FIFO корректных заголовков, 01 — FIFO ошибок от slave,
     -- 11 — FIFO ошибок от FSM. Бит 0 означает ошибку, бит 1 — источник FSM.
     constant HEADER_SRC_OK_C        : std_logic_vector(1 downto 0) := "00";
     constant HEADER_SRC_SLAVE_ERR_C : std_logic_vector(1 downto 0) := "01";
     constant HEADER_SRC_FSM_ERR_C   : std_logic_vector(1 downto 0) := "11";
-    signal header_src_reg_s : std_logic_vector(1 downto 0);
+    signal header_src_r : std_logic_vector(1 downto 0);
     -- Эти имена используются в FSM и на временных диаграммах.
-    alias from_error_fifo_reg     : std_logic is header_src_reg_s(0);
-    alias from_fsm_error_fifo_reg : std_logic is header_src_reg_s(1);
+    alias from_error_fifo_reg     : std_logic is header_src_r(0);
+    alias from_fsm_error_fifo_reg : std_logic is header_src_r(1);
 
     -- Одно слово и его признаки хранятся здесь до приёма получателем.
-    signal data_reg_s  : std_logic_vector(63 downto 0);
-    signal valid_reg_s : std_logic;
-    signal sop_reg_s   : std_logic;
-    signal eop_reg_s   : std_logic;
-    signal empty_reg_s : std_logic_vector(2 downto 0);
+    signal data_r  : std_logic_vector(63 downto 0);
+    signal valid_r : std_logic;
+    signal sop_r   : std_logic;
+    signal eop_r   : std_logic;
+    signal empty_r : std_logic_vector(2 downto 0);
 
     -- Общие условия чтения и рукопожатия
     signal header_read_cmb_s : std_logic;
@@ -172,11 +172,11 @@ begin
                             not from_fsm_error_fifo_reg;
     fsm_err_fifo_rd_en_o <= header_read_cmb_s and from_fsm_error_fifo_reg;
     data_fifo_rd_en_o    <= data_read_cmb_s;
-    avlstm_dout_o          <= data_reg_s;
-    avlstm_valid_o         <= valid_reg_s;
-    avlstm_sop_o           <= sop_reg_s;
-    avlstm_eop_o           <= eop_reg_s;
-    avlstm_empty_o         <= empty_reg_s;
+    avlstm_dout_o          <= data_r;
+    avlstm_valid_o         <= valid_r;
+    avlstm_sop_o           <= sop_r;
+    avlstm_eop_o           <= eop_r;
+    avlstm_empty_o         <= empty_r;
 
     -- Флаги full сохранены в интерфейсе. Они нужны стороне записи FIFO.
 
@@ -188,7 +188,7 @@ begin
 
     -- Читаем заголовок, когда выбранная очередь не пуста.
     header_read_cmb_s <= '1'
-        when state_master_state_s = READ_HEADERS_MASTER_STATE and
+        when state_master_state_r = READ_HEADERS_MASTER_STATE and
              ((from_fsm_error_fifo_reg = '1' and fsm_err_fifo_empty_i = '0') or
               (from_fsm_error_fifo_reg = '0' and from_error_fifo_reg = '1' and
                err_fifo_empty_i = '0') or
@@ -196,11 +196,11 @@ begin
         else '0';
 
     -- Регистр можно заполнить, когда он пуст или старое слово примут.
-    output_free_cmb_s <= not valid_reg_s or avlstm_ready_i;
+    output_free_cmb_s <= not valid_r or avlstm_ready_i;
 
     -- Читаем данные, только если сейчас их выдаём и можем сохранить слово.
     data_read_cmb_s <= '1'
-        when state_master_state_s = SEND_DATA_MASTER_STATE and
+        when state_master_state_r = SEND_DATA_MASTER_STATE and
              data_fifo_empty_i = '0' and output_free_cmb_s = '1'
         else '0';
 
@@ -208,25 +208,25 @@ begin
     fsm_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            state_master_state_s <= IDLE_MASTER_STATE;
+            state_master_state_r <= IDLE_MASTER_STATE;
         elsif rising_edge(clk_i) then
-            case state_master_state_s is
+            case state_master_state_r is
                 when IDLE_MASTER_STATE =>
                     -- Выбор и приоритет очереди задаются в процессе 2.2.
                     if hdr_fifo_count_i >= HEADER_WORDS_MIN_C or
                        err_fifo_count_i >= HEADER_WORDS_MIN_C or
                        fsm_err_fifo_count_i >= HEADER_WORDS_MIN_C then
-                        state_master_state_s <= READ_HEADERS_MASTER_STATE;
+                        state_master_state_r <= READ_HEADERS_MASTER_STATE;
                     end if;
 
                 when READ_HEADERS_MASTER_STATE =>
-                    if header_read_cmb_s = '1' and hdr_word_cnt_s = "01" then
+                    if header_read_cmb_s = '1' and hdr_word_cnt_r = "01" then
                         -- Для пакета из FIFO ошибок отправляем только его заголовок.
                         if from_error_fifo_reg = '1' or
-                           payload_words_cnt_s = 0 then
-                            state_master_state_s <= SEND_WORD_0_MASTER_STATE;
+                           payload_words_cnt_r = 0 then
+                            state_master_state_r <= SEND_WORD_0_MASTER_STATE;
                         else
-                            state_master_state_s <= WAIT_DATA_MASTER_STATE;
+                            state_master_state_r <= WAIT_DATA_MASTER_STATE;
                         end if;
                     end if;
 
@@ -234,35 +234,35 @@ begin
                     -- count может включать слова следующего ответа, поэтому
                     -- сравниваем через >=. Ждём всю нагрузку текущего пакета.
                     if data_fifo_empty_i = '0' and
-                       data_fifo_count_i >= ("000" & payload_words_cnt_s) then
-                        state_master_state_s <= SEND_WORD_0_MASTER_STATE;
+                       data_fifo_count_i >= ("000" & payload_words_cnt_r) then
+                        state_master_state_r <= SEND_WORD_0_MASTER_STATE;
                     end if;
 
                 when SEND_WORD_0_MASTER_STATE =>
                     if output_free_cmb_s = '1' then
-                        state_master_state_s <= SEND_WORD_1_MASTER_STATE;
+                        state_master_state_r <= SEND_WORD_1_MASTER_STATE;
                     end if;
 
                 when SEND_WORD_1_MASTER_STATE =>
                     if output_free_cmb_s = '1' then
                         if from_error_fifo_reg = '1' or
-                           payload_words_cnt_s = 0 then
-                            state_master_state_s <= FINISH_PACKET_MASTER_STATE;
+                           payload_words_cnt_r = 0 then
+                            state_master_state_r <= FINISH_PACKET_MASTER_STATE;
                         else
-                            state_master_state_s <= SEND_DATA_MASTER_STATE;
+                            state_master_state_r <= SEND_DATA_MASTER_STATE;
                         end if;
                     end if;
 
                 when SEND_DATA_MASTER_STATE =>
                     -- Последнее слово забирается из FIFO в выходной регистр.
-                    if data_read_cmb_s = '1' and words_left_cnt_s = "00000001" then
-                        state_master_state_s <= FINISH_PACKET_MASTER_STATE;
+                    if data_read_cmb_s = '1' and words_left_cnt_r = "00000001" then
+                        state_master_state_r <= FINISH_PACKET_MASTER_STATE;
                     end if;
 
                 when FINISH_PACKET_MASTER_STATE =>
                     -- Ждём, пока получатель заберёт последнее слово.
-                    if valid_reg_s = '1' and avlstm_ready_i = '1' then
-                        state_master_state_s <= IDLE_MASTER_STATE;
+                    if valid_r = '1' and avlstm_ready_i = '1' then
+                        state_master_state_r <= IDLE_MASTER_STATE;
                     end if;
             end case;
         end if;
@@ -273,14 +273,14 @@ begin
     header_word_index_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            hdr_word_cnt_s <= (others => '0');
+            hdr_word_cnt_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_s = READ_HEADERS_MASTER_STATE and
+            if state_master_state_r = READ_HEADERS_MASTER_STATE and
                header_read_cmb_s = '1' then
-                if hdr_word_cnt_s = "00" then
-                    hdr_word_cnt_s <= "01";
+                if hdr_word_cnt_r = "00" then
+                    hdr_word_cnt_r <= "01";
                 else
-                    hdr_word_cnt_s <= "00";
+                    hdr_word_cnt_r <= "00";
                 end if;
             end if;
         end if;
@@ -291,15 +291,15 @@ begin
     header_source_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            header_src_reg_s <= HEADER_SRC_OK_C;
+            header_src_r <= HEADER_SRC_OK_C;
         elsif rising_edge(clk_i) then
-            if state_master_state_s = IDLE_MASTER_STATE then
+            if state_master_state_r = IDLE_MASTER_STATE then
                 if hdr_fifo_count_i >= HEADER_WORDS_MIN_C then
-                    header_src_reg_s <= HEADER_SRC_OK_C;
+                    header_src_r <= HEADER_SRC_OK_C;
                 elsif err_fifo_count_i >= HEADER_WORDS_MIN_C then
-                    header_src_reg_s <= HEADER_SRC_SLAVE_ERR_C;
+                    header_src_r <= HEADER_SRC_SLAVE_ERR_C;
                 elsif fsm_err_fifo_count_i >= HEADER_WORDS_MIN_C then
-                    header_src_reg_s <= HEADER_SRC_FSM_ERR_C;
+                    header_src_r <= HEADER_SRC_FSM_ERR_C;
                 end if;
             end if;
         end if;
@@ -310,11 +310,11 @@ begin
     word_0_capture_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            word_0_reg_s <= (others => '0');
+            word_0_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_s = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_s = "00" and header_read_cmb_s = '1' then
-                word_0_reg_s <= header_data_cmb_s;
+            if state_master_state_r = READ_HEADERS_MASTER_STATE and
+               hdr_word_cnt_r = "00" and header_read_cmb_s = '1' then
+                word_0_r <= header_data_cmb_s;
             end if;
         end if;
     end process word_0_capture_process;
@@ -324,11 +324,11 @@ begin
     word_1_capture_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            word_1_reg_s <= (others => '0');
+            word_1_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_s = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_s = "01" and header_read_cmb_s = '1' then
-                word_1_reg_s <= header_data_cmb_s;
+            if state_master_state_r = READ_HEADERS_MASTER_STATE and
+               hdr_word_cnt_r = "01" and header_read_cmb_s = '1' then
+                word_1_r <= header_data_cmb_s;
             end if;
         end if;
     end process word_1_capture_process;
@@ -338,12 +338,12 @@ begin
     payload_length_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            payload_words_cnt_s <= (others => '0');
+            payload_words_cnt_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_s = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_s = "00" and header_read_cmb_s = '1' then
+            if state_master_state_r = READ_HEADERS_MASTER_STATE and
+               hdr_word_cnt_r = "00" and header_read_cmb_s = '1' then
                 -- Длина в WORD 0 задана в байтах и лежит в [33:24].
-                payload_words_cnt_s <= length_to_words(header_length_cmb);
+                payload_words_cnt_r <= length_to_words(header_length_cmb);
             end if;
         end if;
     end process payload_length_process;
@@ -353,14 +353,14 @@ begin
     payload_remaining_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            words_left_cnt_s <= (others => '0');
+            words_left_cnt_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_s = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_s = "00" and header_read_cmb_s = '1' then
-                words_left_cnt_s <= length_to_words(header_length_cmb);
-            elsif state_master_state_s = SEND_DATA_MASTER_STATE then
+            if state_master_state_r = READ_HEADERS_MASTER_STATE and
+               hdr_word_cnt_r = "00" and header_read_cmb_s = '1' then
+                words_left_cnt_r <= length_to_words(header_length_cmb);
+            elsif state_master_state_r = SEND_DATA_MASTER_STATE then
                 if data_read_cmb_s = '1' then
-                    words_left_cnt_s <= words_left_cnt_s - 1;
+                    words_left_cnt_r <= words_left_cnt_r - 1;
                 end if;
             end if;
         end if;
@@ -371,14 +371,14 @@ begin
     last_byte_lane_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            last_byte_lane_reg_s <= (others => '0');
+            last_byte_lane_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_s = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_s = "00" and header_read_cmb_s = '1' then
+            if state_master_state_r = READ_HEADERS_MASTER_STATE and
+               hdr_word_cnt_r = "00" and header_read_cmb_s = '1' then
                 if header_length_cmb /= 0 then
-                    last_byte_lane_reg_s <= last_byte_lane(header_length_cmb);
+                    last_byte_lane_r <= last_byte_lane(header_length_cmb);
                 else
-                    last_byte_lane_reg_s <= (others => '0');
+                    last_byte_lane_r <= (others => '0');
                 end if;
             end if;
         end if;
@@ -390,60 +390,60 @@ begin
         variable masked_data_v : std_logic_vector(63 downto 0);
     begin
         if rst_ni = '0' then
-            data_reg_s <= (others => '0');
+            data_r <= (others => '0');
         elsif rising_edge(clk_i) then
             -- WORD 0 и WORD 1 передаются без масок.
             if output_free_cmb_s = '1' then
-                if state_master_state_s = SEND_WORD_0_MASTER_STATE then
-                    data_reg_s <= word_0_reg_s;
+                if state_master_state_r = SEND_WORD_0_MASTER_STATE then
+                    data_r <= word_0_r;
 
-                elsif state_master_state_s = SEND_WORD_1_MASTER_STATE then
-                    data_reg_s <= word_1_reg_s;
+                elsif state_master_state_r = SEND_WORD_1_MASTER_STATE then
+                    data_r <= word_1_r;
                 end if;
             end if;
 
             masked_data_v := data_fifo_data_i;
 
             -- FIRST_MASK из WORD 1 [23:16] действует на первый байт.
-            if words_left_cnt_s = payload_words_cnt_s then
+            if words_left_cnt_r = payload_words_cnt_r then
                 masked_data_v(7 downto 0) :=
                     masked_data_v(7 downto 0) and word_1_first_mask;
             end if;
 
             -- LAST_MASK из WORD 1 [31:24] действует на последний полезный байт.
-            if words_left_cnt_s = "00000001" then
+            if words_left_cnt_r = "00000001" then
                 masked_data_v := mask_last_byte(
                     masked_data_v,
-                    last_byte_lane_reg_s,
+                    last_byte_lane_r,
                     word_1_last_mask
                 );
             end if;
 
             if data_read_cmb_s = '1' then
-                data_reg_s <= masked_data_v;
+                data_r <= masked_data_v;
             end if;
         end if;
     end process output_data_process;
 
 
-    -- Процесс 3.2. Управление сигналом valid_reg_s.
+    -- Процесс 3.2. Управление сигналом valid_r.
     output_valid_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            valid_reg_s <= '0';
+            valid_r <= '0';
         elsif rising_edge(clk_i) then
             if output_free_cmb_s = '1' then
-                valid_reg_s <= '0';
+                valid_r <= '0';
 
-                if state_master_state_s = SEND_WORD_0_MASTER_STATE then
-                    valid_reg_s <= '1';
+                if state_master_state_r = SEND_WORD_0_MASTER_STATE then
+                    valid_r <= '1';
 
-                elsif state_master_state_s = SEND_WORD_1_MASTER_STATE then
-                    valid_reg_s <= '1';
+                elsif state_master_state_r = SEND_WORD_1_MASTER_STATE then
+                    valid_r <= '1';
 
-                elsif state_master_state_s = SEND_DATA_MASTER_STATE then
+                elsif state_master_state_r = SEND_DATA_MASTER_STATE then
                     if data_read_cmb_s = '1' then
-                        valid_reg_s <= '1';
+                        valid_r <= '1';
                     end if;
                 end if;
             end if;
@@ -451,42 +451,42 @@ begin
     end process output_valid_process;
 
 
-    -- Процесс 3.3. Управление сигналом sop_reg_s.
+    -- Процесс 3.3. Управление сигналом sop_r.
     output_sop_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            sop_reg_s <= '0';
+            sop_r <= '0';
         elsif rising_edge(clk_i) then
             if output_free_cmb_s = '1' then
-                sop_reg_s <= '0';
+                sop_r <= '0';
 
-                if state_master_state_s = SEND_WORD_0_MASTER_STATE then
-                    sop_reg_s <= '1';
+                if state_master_state_r = SEND_WORD_0_MASTER_STATE then
+                    sop_r <= '1';
                 end if;
             end if;
         end if;
     end process output_sop_process;
 
 
-    -- Процесс 3.4. Управление сигналом eop_reg_s.
+    -- Процесс 3.4. Управление сигналом eop_r.
     output_eop_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            eop_reg_s <= '0';
+            eop_r <= '0';
         elsif rising_edge(clk_i) then
             if output_free_cmb_s = '1' then
-                eop_reg_s <= '0';
+                eop_r <= '0';
 
-                if state_master_state_s = SEND_WORD_1_MASTER_STATE then
-                    if payload_words_cnt_s = 0 or
+                if state_master_state_r = SEND_WORD_1_MASTER_STATE then
+                    if payload_words_cnt_r = 0 or
                        from_error_fifo_reg = '1' then
-                        eop_reg_s <= '1';
+                        eop_r <= '1';
                     end if;
 
-                elsif state_master_state_s = SEND_DATA_MASTER_STATE then
+                elsif state_master_state_r = SEND_DATA_MASTER_STATE then
                     if data_read_cmb_s = '1' then
-                        if words_left_cnt_s = "00000001" then
-                            eop_reg_s <= '1';
+                        if words_left_cnt_r = "00000001" then
+                            eop_r <= '1';
                         end if;
                     end if;
                 end if;
@@ -495,19 +495,19 @@ begin
     end process output_eop_process;
 
 
-    -- Процесс 3.5. Управление количеством пустых байтов empty_reg_s.
+    -- Процесс 3.5. Управление количеством пустых байтов empty_r.
     output_empty_process: process(clk_i, rst_ni)
     begin
         if rst_ni = '0' then
-            empty_reg_s <= (others => '0');
+            empty_r <= (others => '0');
         elsif rising_edge(clk_i) then
             if output_free_cmb_s = '1' then
-                empty_reg_s <= (others => '0');
+                empty_r <= (others => '0');
 
-                if state_master_state_s = SEND_DATA_MASTER_STATE then
+                if state_master_state_r = SEND_DATA_MASTER_STATE then
                     if data_read_cmb_s = '1' then
-                        if words_left_cnt_s = "00000001" then
-                            empty_reg_s <= not last_byte_lane_reg_s;
+                        if words_left_cnt_r = "00000001" then
+                            empty_r <= not last_byte_lane_r;
                         end if;
                     end if;
                 end if;
