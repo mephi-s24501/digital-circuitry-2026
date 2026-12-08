@@ -5,11 +5,14 @@ use ieee.numeric_std.all;
 entity async_fifo_tester is
   generic (
     data_width_g    : positive := 8;
-    address_width_g : positive := 2
+    address_width_g : positive := 2;
+    wr_period       : time := 20 ns;
+    rd_period       : time := 8 ns
   );
   port (
     wr_clk, rd_clk       : out std_logic := '0';
     nRst                 : out std_logic;
+    done                 : out boolean := false;
     wr_req, rd_req       : out std_logic;
     write_data           : out std_logic_vector(data_width_g - 1 downto 0);
     dout                 : in  std_logic_vector(data_width_g - 1 downto 0);
@@ -19,8 +22,6 @@ entity async_fifo_tester is
 end entity;
 
 architecture test of async_fifo_tester is
-  constant wr_period : time := 10 ns;
-  constant rd_period : time := 14 ns;
   constant settle    : time := 100 ps;
   constant depth     : positive := 2 ** address_width_g;
   subtype word_t is std_logic_vector(data_width_g - 1 downto 0);
@@ -104,7 +105,11 @@ begin
     write_data <= word(2);
     wr_req <= '1', '0' after wr_period;
     rd_req <= '1', '0' after rd_period;
-    wait for rd_period;
+    if wr_period > rd_period then
+      wait for wr_period;
+    else
+      wait for rd_period;
+    end if;
     wait_for_sync(rd_clk);
     assert rd_empty = '0' and unsigned(rd_usedw) = 1 and dout = word(2)
       report "Overlapping read and write lost the replacement word" severity failure;
@@ -152,8 +157,8 @@ begin
     assert rd_empty = '1' and unsigned(rd_usedw) = 0
       report "Stale word survived reset" severity failure;
     report "PASS reset of a nonempty FIFO and restart";
-    report "All FIFO tests passed";
-    std.env.finish;
+    report "PASS FIFO wr_period=" & time'image(wr_period) & " rd_period=" & time'image(rd_period);
+    done <= true;
     wait;
   end process;
 end architecture;
