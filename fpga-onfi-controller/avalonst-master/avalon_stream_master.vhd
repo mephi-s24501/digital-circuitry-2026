@@ -212,22 +212,16 @@ begin
         elsif rising_edge(clk_i) then
             case state_MASTER_STATE is
                 when IDLE_MASTER_STATE =>
-                    -- Ждём два слова заголовка в любой из трёх очередей.
-                    -- Приоритет: корректные, затем ошибки от slave, затем ошибки от FSM.
-                    if hdr_fifo_empty_i = '0' and
-                       hdr_fifo_count_i >= HEADER_WORDS_MIN_C then
-                        state_MASTER_STATE <= READ_HEADERS_MASTER_STATE;
-                    elsif err_fifo_empty_i = '0' and
-                          err_fifo_count_i >= HEADER_WORDS_MIN_C then
-                        state_MASTER_STATE <= READ_HEADERS_MASTER_STATE;
-                    elsif fsm_err_fifo_empty_i = '0' and
-                          fsm_err_fifo_count_i >= HEADER_WORDS_MIN_C then
+					 -- Выбор и приоритет очереди задаются в процессе 2.2.
+                    if hdr_fifo_count_i >= HEADER_WORDS_MIN_C or
+                       err_fifo_count_i >= HEADER_WORDS_MIN_C or
+                       fsm_err_fifo_count_i >= HEADER_WORDS_MIN_C then
                         state_MASTER_STATE <= READ_HEADERS_MASTER_STATE;
                     end if;
 
                 when READ_HEADERS_MASTER_STATE =>
                     if header_read_cmb = '1' and hdr_word_cnt = "01" then
-                        -- Для пакета из FIFO ошибок отправляем только его заголовок.
+						  -- Для пакета из FIFO ошибок отправляем только его заголовок.
                         if from_error_fifo_reg = '1' or
                            payload_words_cnt = 0 then
                             state_MASTER_STATE <= SEND_WORD_0_MASTER_STATE;
@@ -281,13 +275,9 @@ begin
         if rst_ni = '0' then
             hdr_word_cnt <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_MASTER_STATE = IDLE_MASTER_STATE then
-                hdr_word_cnt <= (others => '0');
-
-            elsif state_MASTER_STATE = READ_HEADERS_MASTER_STATE and
-                  header_read_cmb = '1' then
+            if state_MASTER_STATE = READ_HEADERS_MASTER_STATE and
+               header_read_cmb = '1' then
                 if hdr_word_cnt = "00" then
-                    -- Прочитано WORD 0, следующим тактом читаем WORD 1.
                     hdr_word_cnt <= "01";
                 else
                     hdr_word_cnt <= "00";
@@ -304,14 +294,11 @@ begin
             header_src_reg <= HEADER_SRC_OK_C;
         elsif rising_edge(clk_i) then
             if state_MASTER_STATE = IDLE_MASTER_STATE then
-                if hdr_fifo_empty_i = '0' and
-                   hdr_fifo_count_i >= HEADER_WORDS_MIN_C then
+                if hdr_fifo_count_i >= HEADER_WORDS_MIN_C then
                     header_src_reg <= HEADER_SRC_OK_C;
-                elsif err_fifo_empty_i = '0' and
-                      err_fifo_count_i >= HEADER_WORDS_MIN_C then
+                elsif err_fifo_count_i >= HEADER_WORDS_MIN_C then
                     header_src_reg <= HEADER_SRC_SLAVE_ERR_C;
-                elsif fsm_err_fifo_empty_i = '0' and
-                      fsm_err_fifo_count_i >= HEADER_WORDS_MIN_C then
+                elsif fsm_err_fifo_count_i >= HEADER_WORDS_MIN_C then
                     header_src_reg <= HEADER_SRC_FSM_ERR_C;
                 end if;
             end if;
