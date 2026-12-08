@@ -10,14 +10,18 @@ entity async_fifo_tester is
     RD_PERIOD_G     : time := 8 ns
   );
   port (
-    wr_clk_o, rd_clk_o     : out std_logic := '0';
-    nRst_no                : out std_logic;
-    done_o                 : out boolean := false;
-    wr_req_o, rd_req_o     : out std_logic;
-    write_data_o           : out std_logic_vector(DATA_WIDTH_G - 1 downto 0);
-    dout_i                 : in  std_logic_vector(DATA_WIDTH_G - 1 downto 0);
-    wr_full_i, rd_empty_i  : in  std_logic;
-    wr_usedw_i, rd_usedw_i : in  std_logic_vector(ADDRESS_WIDTH_G downto 0)
+    wr_clk_o     : out std_logic := '0';
+    rd_clk_o     : out std_logic := '0';
+    nrst_no      : out std_logic;
+    done_o       : out boolean := false;
+    wr_req_o     : out std_logic;
+    rd_req_o     : out std_logic;
+    write_data_o : out std_logic_vector(DATA_WIDTH_G - 1 downto 0);
+    dout_i       : in  std_logic_vector(DATA_WIDTH_G - 1 downto 0);
+    wr_full_i    : in  std_logic;
+    rd_empty_i   : in  std_logic;
+    wr_usedw_i   : in  std_logic_vector(ADDRESS_WIDTH_G downto 0);
+    rd_usedw_i   : in  std_logic_vector(ADDRESS_WIDTH_G downto 0)
   );
 end entity;
 
@@ -67,12 +71,12 @@ begin
 
     procedure reset_fifo is
     begin
-      nRst_no <= '0';
+      nrst_no <= '0';
       wait for SETTLE_C;
       assert wr_full_i = '1' and rd_empty_i = '1' and
              unsigned(wr_usedw_i) = 0 and unsigned(rd_usedw_i) = 0 and dout_i = word(0)
         report "Reset failed to clear the FIFO interface" severity failure;
-      nRst_no <= '1';
+      nrst_no <= '1';
       wait until rising_edge(wr_clk_o);
       wait for SETTLE_C;
       assert wr_full_i = '0' and unsigned(wr_usedw_i) = 0
@@ -160,5 +164,5 @@ begin
     report "PASS FIFO wr_period=" & time'image(WR_PERIOD_G) & " rd_period=" & time'image(RD_PERIOD_G);
     done_o <= true;
     wait;
-  end process;
+  end process stimulus;
 end architecture;
