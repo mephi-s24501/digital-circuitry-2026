@@ -4,6 +4,7 @@ library ieee;
   use ieee.std_logic_unsigned.all;
   use std.env.all;
   use std.textio.all;
+  use work.Onfi_Pkg.all;
   use work.Command_Display_Pkg.all;
   use work.Tb_Utils_Pkg.all;
 
@@ -104,7 +105,7 @@ begin
               ONFI_READ, x"1111", x"0012");
 
     send_page(clk_s, load_o, cmd_o, row_o, col_o, busy_i,
-              ONFI_PAGE_PROGM, x"2222", x"1234");
+              ONFI_PAGE_PROGRAM, x"2222", x"1234");
 
     display_rst_no <= '1';
     wait_cycles(clk_s, 2);
@@ -228,7 +229,7 @@ begin
 
   watchdog : process is
   begin
-    wait for 200 ms;
+    wait for 20 ms;
     assert false
       report "Tb_Display_Driver: timeout waiting for the image frame"
       severity failure;
