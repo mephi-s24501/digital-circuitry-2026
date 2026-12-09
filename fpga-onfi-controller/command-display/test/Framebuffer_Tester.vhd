@@ -4,6 +4,7 @@ library ieee;
   use ieee.std_logic_unsigned.all;
   use std.env.all;
   use std.textio.all;
+  use work.Onfi_Pkg.all;
   use work.Command_Display_Pkg.all;
   use work.Tb_Utils_Pkg.all;
 
@@ -96,7 +97,7 @@ begin
     check_ptr(ptr_i, 0, "first page");
 
     send_page(clk_s, load_o, cmd_o, row_o, col_o, busy_i,
-              ONFI_PAGE_PROGM, x"0012", x"0034");
+              ONFI_PAGE_PROGRAM, x"0012", x"0034");
     check_ptr(ptr_i, 1, "second page");
 
     send_page(clk_s, load_o, cmd_o, row_o, col_o, busy_i,

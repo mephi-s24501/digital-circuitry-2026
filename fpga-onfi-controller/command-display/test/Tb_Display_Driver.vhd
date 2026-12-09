@@ -4,6 +4,7 @@ library ieee;
   use ieee.std_logic_unsigned.all;
   use std.env.all;
   use std.textio.all;
+  use work.Onfi_Pkg.all;
   use work.Command_Display_Pkg.all;
   use work.Tb_Utils_Pkg.all;
 
@@ -22,8 +23,11 @@ end entity Tb_Display_Driver;
 architecture sim of Tb_Display_Driver is
 
   constant CLK_PERIOD_C   : time     := 20 ns;
-  constant I2C_CLOCK_HZ_C : positive := 1_000_000;
-  constant RESET_MS_C     : positive := 1;
+
+  -- This is an unrealistic clock rate for I2C,
+  -- but it makes the testing faster, so why not? (10 MHz breaks it tho)
+  constant I2C_CLOCK_HZ_C : positive := 5_000_000;
+  constant RESET_US_C     : positive := 1;
 
   signal clk_s          : std_logic := '0';
   signal fb_rst_ns      : std_logic := '0';
@@ -73,8 +77,7 @@ begin
     generic map (
       INPUT_CLOCK_HZ_G => 50_000_000,
       I2C_CLOCK_HZ_G   => I2C_CLOCK_HZ_C,
-      RESET_LOW_MS_G   => RESET_MS_C,
-      RESET_WAIT_MS_G  => RESET_MS_C
+      RESET_LOW_US_G   => RESET_US_C
     )
     port map (
       clk_i  => clk_s,

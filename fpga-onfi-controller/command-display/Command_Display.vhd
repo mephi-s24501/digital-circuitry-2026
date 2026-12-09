@@ -1,30 +1,17 @@
 library ieee;
   use ieee.std_logic_1164.all;
+  use work.Onfi_Pkg.all;
   use work.Command_Display_Pkg.all;
 
 entity Command_Display is
   generic (
-    ONFI_DQ_SIZE_G   : positive := 8;
     INPUT_CLOCK_HZ_G : positive := 50_000_000;
     I2C_CLOCK_HZ_G   : positive := 300_000
   );
   port (
-    onfi_dq_io : inout std_logic_vector(ONFI_DQ_SIZE_G - 1 downto 0);
-    onfi_dqs_i : in    std_logic;
-    onfi_re_ni : in    std_logic;
-    onfi_we_ni : in    std_logic;
-    onfi_cle_i : in    std_logic;
-    onfi_ale_i : in    std_logic;
-    onfi_rb_no : out   std_logic;
-
     ctrl_pgup_ni   : in std_logic;
     ctrl_pgdown_ni : in std_logic;
     ctrl_draw_ni   : in std_logic;
-
-    load_i : in std_logic;
-    row_i  : in std_logic_vector(15 downto 0);
-    col_i  : in std_logic_vector(15 downto 0);
-    cmd_i  : in onfi_command_t;
 
     display_rst_no  : out   std_logic; -- Reset #
     display_cs_no   : out   std_logic; -- Chip Select #
@@ -39,26 +26,31 @@ entity Command_Display is
 end entity Command_Display;
 
 architecture behavioral of Command_Display is
+  signal load_s : std_logic;
+  signal row_s  : std_logic_vector(15 downto 0);
+  signal col_s  : std_logic_vector(15 downto 0);
+  signal cmd_s  : onfi_command_t;
+
+  signal display_sda_s : std_logic;
+
   signal framebuf_ptr_s  : std_logic_vector(clog2(DISPLAY_FRAMEBUFFER_LEN_C) - 1 downto 0);
   signal framebuf_busy_s : std_logic;
   signal framebuf_addr_s : std_logic_vector(7 downto 0);
   signal framebuf_data_s : std_logic_vector(FONT_DATA_WIDTH_C - 1 downto 0);
 begin
-  assert ONFI_DQ_SIZE_G = 8 or ONFI_DQ_SIZE_G = 16
-    report "ONFI_DQ_SIZE_G can only be 8 or 16 as per ONFI spec"
-    severity error;
 
-  display_sdai_io <= display_sda_io;
+  display_sda_io <= display_sda_s;
+  display_sdai_io <= display_sda_s;
 
   u_framebuffer : entity work.Framebuffer
     port map (
       clk_i  => clk_i,
       rst_ni => rst_ni,
 
-      load_i => load_i,
-      row_i  => row_i,
-      col_i  => col_i,
-      cmd_i  => cmd_i,
+      load_i => load_s,
+      row_i  => row_s,
+      col_i  => col_s,
+      cmd_i  => cmd_s,
 
       busy_o         => framebuf_busy_s,
       framebuf_ptr_o => framebuf_ptr_s,
@@ -90,7 +82,7 @@ begin
       display_cs_no  => display_cs_no,
       display_dc_no  => display_dc_no,
       display_scl_io => display_scl_io,
-      display_sda_io => display_sda_io
+      display_sda_io => display_sda_s
     );
 
 end architecture behavioral;
