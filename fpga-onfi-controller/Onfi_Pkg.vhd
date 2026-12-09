@@ -78,8 +78,8 @@ package Onfi_Pkg is
   end record;
 
   subtype header_vector_t is std_logic_vector(63 downto 0);
-  function fsm_header_in_to_vector(h : fsm_header_in_t) return header_vector_t;
-  function fsm_header_out_to_vector(h : fsm_header_out_t) return header_vector_t;
+  function fsm_header_to_vector(h : fsm_header_in_t) return header_vector_t;
+  function fsm_header_to_vector(h : fsm_header_out_t) return header_vector_t;
   function fsm_header_to_command(h : fsm_header_in_t) return onfi_command_t;
   function vector_to_fsm_header_in(v : header_vector_t) return fsm_header_in_t;
   function vector_to_fsm_header_out(v : header_vector_t) return fsm_header_out_t;
@@ -252,7 +252,7 @@ package body Onfi_Pkg is
     end case;
   end function;
 
-  function fsm_header_in_to_vector(h : fsm_header_in_t) return header_vector_t is
+  function fsm_header_to_vector(h : fsm_header_in_t) return header_vector_t is
     variable vector_v : header_vector_t := (others => '0');
   begin
     vector_v(15 downto 0)  := h.id;
@@ -265,7 +265,7 @@ package body Onfi_Pkg is
     return vector_v;
   end function;
 
-  function fsm_header_out_to_vector(h : fsm_header_out_t) return header_vector_t is
+  function fsm_header_to_vector(h : fsm_header_out_t) return header_vector_t is
     variable vector_v : header_vector_t := (others => '0');
   begin
     vector_v(15 downto 0)  := h.id;
