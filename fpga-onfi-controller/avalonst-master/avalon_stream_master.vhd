@@ -44,13 +44,12 @@ entity avalon_stream_master is
         data_fifo_rd_en_o : out std_logic;
 
         -- Слово принимается на фронте такта, когда Valid и Ready равны 1.
-        -- SOP и EOP отмечают границы пакета. Empty считает пустые байтовые места.
+        -- SOP и EOP отмечают границы пакета.
         avlstm_dout_o  : out std_logic_vector(63 downto 0);
         avlstm_valid_o : out std_logic;
         avlstm_ready_i : in  std_logic;
         avlstm_sop_o   : out std_logic;
-        avlstm_eop_o   : out std_logic;
-        avlstm_empty_o : out std_logic_vector(2 downto 0)
+        avlstm_eop_o   : out std_logic
     );
 end entity avalon_stream_master;
 
@@ -100,7 +99,6 @@ architecture rtl of avalon_stream_master is
     signal valid_r : std_logic;
     signal sop_r   : std_logic;
     signal eop_r   : std_logic;
-    signal empty_r : std_logic_vector(2 downto 0);
 
     -- Общие условия чтения и рукопожатия
     signal header_read_cmb_s : std_logic;
@@ -176,7 +174,6 @@ begin
     avlstm_valid_o         <= valid_r;
     avlstm_sop_o           <= sop_r;
     avlstm_eop_o           <= eop_r;
-    avlstm_empty_o         <= empty_r;
 
     -- Флаги full сохранены в интерфейсе. Они нужны стороне записи FIFO.
 
@@ -494,25 +491,5 @@ begin
         end if;
     end process output_eop_process;
 
-
-    -- Процесс 3.5. Управление количеством пустых байтов empty_r.
-    output_empty_process: process(clk_i, rst_ni)
-    begin
-        if rst_ni = '0' then
-            empty_r <= (others => '0');
-        elsif rising_edge(clk_i) then
-            if output_free_cmb_s = '1' then
-                empty_r <= (others => '0');
-
-                if state_master_state_r = SEND_DATA_MASTER_STATE then
-                    if data_read_cmb_s = '1' then
-                        if words_left_cnt_r = "00000001" then
-                            empty_r <= not last_byte_lane_r;
-                        end if;
-                    end if;
-                end if;
-            end if;
-        end if;
-    end process output_empty_process;
 
 end architecture rtl;
