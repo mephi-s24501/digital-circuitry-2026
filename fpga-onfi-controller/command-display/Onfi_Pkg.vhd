@@ -62,20 +62,22 @@ package Onfi_Pkg is
   -- ceil(log2(n))
   function clog2(n : natural) return natural;
 
-  -- Avalon request opcodes, distinct from physical NAND opcodes.
-  constant READ_C        : byte_t := x"01";
-  constant PROGRAM_C     : byte_t := x"02";
-  constant READ_ID_C     : byte_t := x"03";
-  constant ERASE_C       : byte_t := x"04";
-  constant READ_PARAM_C  : byte_t := x"05";
-  constant RESET_C       : byte_t := x"06";
-  constant READ_COLUMN_C : byte_t := x"07";
-  constant SET_FEATURE_C : byte_t := x"09";
-  constant GET_FEATURE_C : byte_t := x"0A";
+  -- Controller command opcodes.
+  constant READ_C            : byte_t := x"01";
+  constant PAGE_PROGRAM_C    : byte_t := x"02";
+  constant READ_ID_C         : byte_t := x"03";
+  constant BLOCK_ERASE_C     : byte_t := x"04";
+  constant READ_PARAM_PAGE_C : byte_t := x"05";
+  constant RESET_C           : byte_t := x"06";
+  constant READ_COLUMN_C     : byte_t := x"07";
+  constant WRITE_COLUMN_C    : byte_t := x"08";
+  constant SET_FEATURE_C     : byte_t := x"09";
+  constant GET_FEATURE_C     : byte_t := x"0A";
 
+  -- Controller interface types.
   subtype avlst_word_t is std_logic_vector(63 downto 0);
-  subtype avlst_id_t is std_logic_vector(15 downto 0);
-  subtype avlst_address_t is std_logic_vector(31 downto 0);
+  subtype request_id_t is std_logic_vector(15 downto 0);
+  subtype nand_address_t is std_logic_vector(31 downto 0);
 
 end package Onfi_Pkg;
 
