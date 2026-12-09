@@ -10,15 +10,10 @@ VCOM_FLAGS ?= -2008 -quiet
 VSIM_FLAGS ?= -c -quiet
 
 SOURCES := $(abspath                       \
-  ../ip/Onfi_DQ_DDR.vhd                    \
-  ../ip/Onfi_DQS_DDR.vhd                   \
   ../ip/Font_Memory.vhd                    \
   ../ip/Framebuffer_Memory.vhd             \
   ../ip/i2c_master_flow_mmode_behavior.vhd \
-  ../Onfi_Pkg.vhd                          \
-  ../Onfi_Receiver_Pkg.vhd                 \
   ../Command_Display_Pkg.vhd               \
-  ../Onfi_Receiver.vhd                     \
   ../Framebuffer.vhd                       \
   ../Display_Driver.vhd                    \
   ./Tb_Utils_Pkg.vhd                       \
@@ -26,13 +21,11 @@ SOURCES := $(abspath                       \
   ./Tb_Framebuffer.vhd                     \
   ./Display_Driver_Tester.vhd              \
   ./Tb_Display_Driver.vhd                  \
-  ./Onfi_Receiver_Tester.vhd               \
-  ./Tb_Onfi_Receiver.vhd                   \
 )
 
-.PHONY: all onfi test framebuffer display render clean snapshot snapshot-update snapshot-display snapshot-framebuffer
+.PHONY: all test framebuffer display render clean snapshot snapshot-update snapshot-display snapshot-framebuffer
 
-all: onfi snapshot render
+all: snapshot render
 test: all
 
 # check - Do a test on $(1), invoking $(2) on fail,
@@ -65,12 +58,6 @@ display: $(addprefix $(BUILD)/,$(DISPLAY_HEX))
 framebuffer: $(BUILD)/fb.hex
 render: $(BUILD)/fb.jpg $(addprefix $(BUILD)/,$(DISPLAY_HEX:.hex=.jpg))
 snapshot : snapshot-display snapshot-framebuffer
-
-onfi: $(STAMP)
-	rm -f $(BUILD)/transcript
-	$(call run_vsim,work.Tb_Onfi_Receiver)
-	@$(call check,onfi,exit 1,grep -q "Errors: 0" $(BUILD)/transcript)
-
 
 $(BUILD)/fb.hex: $(STAMP)
 	rm -f $@
