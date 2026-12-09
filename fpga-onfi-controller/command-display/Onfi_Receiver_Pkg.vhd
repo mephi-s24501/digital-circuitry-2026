@@ -1,5 +1,7 @@
 library ieee;
   use ieee.std_logic_1164.all;
+  use ieee.std_logic_arith.all;
+  use ieee.std_logic_unsigned.all;
   use work.Onfi_Pkg.all;
 
 package Onfi_Receiver_Pkg is
@@ -15,6 +17,13 @@ package Onfi_Receiver_Pkg is
     kind  : onfi_resp_kind_t;
     index : natural
   ) return byte_t;
+  function onfi_response_byte(
+    kind  : onfi_resp_kind_t;
+    index : std_logic_vector
+  ) return byte_t;
+
+  function response_kind_for(cmd : onfi_command_t) return onfi_resp_kind_t;
+  function response_len_for(cmd : onfi_command_t) return natural;
 
 end package Onfi_Receiver_Pkg;
 
@@ -121,5 +130,45 @@ package body Onfi_Receiver_Pkg is
       when others           => return x"00";
     end case;
   end function;
+
+  function onfi_response_byte(
+    kind  : onfi_resp_kind_t;
+    index : std_logic_vector
+  ) return byte_t is
+  begin
+    case kind is
+      when ONFI_RESP_STATUS => return "11100000";
+      when ONFI_RESP_PARAM  => return get_param_page_byte(conv_integer(index), ONFI_PARAM_PAGE_C);
+      when others           => return x"00";
+    end case;
+  end function;
+
+  function response_kind_for(cmd : onfi_command_t) return onfi_resp_kind_t is
+  begin
+    case cmd is
+      when ONFI_READ_STATUS | ONFI_READ_STATUS_ENHANCED =>
+        return ONFI_RESP_STATUS;
+      when ONFI_READ_PARAMETER_PAGE =>
+        return ONFI_RESP_PARAM;
+      when ONFI_READ | ONFI_READ_COPYBACK | ONFI_CHANGE_READ_COLUMN |
+           ONFI_READ_CACHE_RANDOM | ONFI_READ_CACHE_SEQUENTIAL | ONFI_READ_ID |
+           ONFI_READ_UNIQUE_ID | ONFI_GET_FEATURES =>
+        return ONFI_RESP_ZERO;
+      when others =>
+        return ONFI_RESP_NONE;
+    end case;
+  end function;
+
+  function response_len_for(cmd : onfi_command_t) return natural is
+  begin
+    case cmd is
+      when ONFI_READ_STATUS | ONFI_READ_STATUS_ENHANCED => return 1;
+      when ONFI_READ_ID                               => return 5;
+      when ONFI_READ_PARAMETER_PAGE                  => return 768;
+      when ONFI_GET_FEATURES                         => return 4;
+      when others                                    => return 0;
+    end case;
+  end function;
+
 
 end package body Onfi_Receiver_Pkg;
