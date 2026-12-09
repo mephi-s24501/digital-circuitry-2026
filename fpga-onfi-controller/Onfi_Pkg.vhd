@@ -1,7 +1,7 @@
 -- Onfi_Pkg.vhd: общие типы и функции
 --
 -- Релизы файла обладают обратной совместимостью, если не указано иначе.
--- Для предложения изменений файла: создать PR и тегнуть Вадима для ревью.
+-- Для предложения изменений файла: создать PR и тегнуть Вадима (@kotanys) для ревью.
 --
 -- История версий
 --  v1 :
@@ -14,6 +14,11 @@
 --     Вообще, стандарт предписывает отвечать на команду Read Parameter Page
 --     тремя копиями Parameter Page; остальные байты не определяются.
 --     Пусть и далее отправляются байты Parameter Page, это упрощает код.
+--  v4 :
+--   - Добавлен тип internal_id_t для внутреннего представления команд контроллера.
+--   - Добавлены функции преобразования между onfi_command_t и internal_id_t.
+--     В качестве идентификаторов используются коды только первого командного цикла
+--     поддерживаемых команд ONFI 2.0 (чего сейчас достаточно).
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -92,6 +97,11 @@ package Onfi_Pkg is
     vendor_specific     : byte_array_t(164 to 253);
     integrity_crc       : byte_array_t(254 to 255);
   end record;
+
+  -- Internal controller command encoding.
+  subtype internal_id_t is byte_t;
+  function command_to_internal_id(cmd : onfi_command_t) return internal_id_t;
+  function internal_id_to_command(id : internal_id_t) return onfi_command_t;
 
   -- Get i'th byte of pg.
   function get_param_page_byte(
@@ -303,6 +313,46 @@ package body Onfi_Pkg is
     else
       return op_to_command(h.cmd1);
     end if;
+  end function;
+
+  function command_to_internal_id(cmd : onfi_command_t) return internal_id_t is
+  begin
+    case cmd is
+      when ONFI_READ                => return x"00";
+      when ONFI_CHANGE_READ_COLUMN  => return x"05";
+      when ONFI_BLOCK_ERASE         => return x"60";
+      when ONFI_PAGE_PROGRAM        => return x"80";
+      when ONFI_CHANGE_WRITE_COLUMN => return x"85";
+      when ONFI_READ_ID             => return x"90";
+      when ONFI_READ_PARAMETER_PAGE => return x"EC";
+      when ONFI_GET_FEATURES        => return x"EE";
+      when ONFI_SET_FEATURES        => return x"EF";
+      when ONFI_RESET               => return x"FF";
+
+      when others =>
+        assert false
+          report "Unsupported controller command: " & onfi_command_t'image(cmd)
+          severity failure;
+
+        return x"01";
+    end case;
+  end function;
+
+  function internal_id_to_command(id : internal_id_t) return onfi_command_t is
+  begin
+    case id is
+      when x"00"  => return ONFI_READ;
+      when x"05"  => return ONFI_CHANGE_READ_COLUMN;
+      when x"60"  => return ONFI_BLOCK_ERASE;
+      when x"80"  => return ONFI_PAGE_PROGRAM;
+      when x"85"  => return ONFI_CHANGE_WRITE_COLUMN;
+      when x"90"  => return ONFI_READ_ID;
+      when x"EC"  => return ONFI_READ_PARAMETER_PAGE;
+      when x"EE"  => return ONFI_GET_FEATURES;
+      when x"EF"  => return ONFI_SET_FEATURES;
+      when x"FF"  => return ONFI_RESET;
+      when others => return ONFI_ERROR;
+    end case;
   end function;
 
 end package body Onfi_Pkg;
