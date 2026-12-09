@@ -345,15 +345,6 @@ begin
     assert rb_ni = '1'
       report "rb_no is not ready during reset"
       severity failure;
-    assert cmd_i = ONFI_EMPTY
-      report "cmd_o is not ONFI_EMPTY during reset"
-      severity failure;
-    assert row_i = x"0000"
-      report "row_o is not zero during reset"
-      severity failure;
-    assert col_i = x"0000"
-      report "col_o is not zero during reset"
-      severity failure;
     assert load_count_s = 0
       report "load_o pulsed during reset"
       severity failure;

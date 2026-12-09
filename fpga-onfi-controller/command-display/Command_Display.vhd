@@ -41,18 +41,18 @@ architecture behavioral of Command_Display is
   signal col_s  : std_logic_vector(15 downto 0);
   signal cmd_s  : onfi_command_t;
 
+  signal display_sda_s : std_logic;
+
   signal framebuf_ptr_s  : std_logic_vector(clog2(DISPLAY_FRAMEBUFFER_LEN_C) - 1 downto 0);
   signal framebuf_busy_s : std_logic;
   signal framebuf_addr_s : std_logic_vector(7 downto 0);
   signal framebuf_data_s : std_logic_vector(FONT_DATA_WIDTH_C - 1 downto 0);
 begin
 
-  display_sdai_io <= display_sda_io;
+  display_sda_io <= display_sda_s;
+  display_sdai_io <= display_sda_s;
 
   u_onfi : entity work.Onfi_Receiver
-    generic map (
-      ONFI_DQ_SIZE_G => ONFI_DQ_SIZE_G
-    )
     port map (
       dq_io  => onfi_dq_io,
       dqs_io => onfi_dqs_io,
@@ -112,7 +112,7 @@ begin
       display_cs_no  => display_cs_no,
       display_dc_no  => display_dc_no,
       display_scl_io => display_scl_io,
-      display_sda_io => display_sda_io
+      display_sda_io => display_sda_s
     );
 
 end architecture behavioral;
