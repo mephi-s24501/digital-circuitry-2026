@@ -1,0 +1,8 @@
+set_global_assignment -name FAMILY "Cyclone 10 LP"
+set_global_assignment -name DEVICE 10CL025YU256C8G
+set_global_assignment -name TOP_LEVEL_ENTITY onfi_fsm_control
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name VHDL_INPUT_VERSION VHDL_2008
+set_global_assignment -name VHDL_FILE rtl/Onfi_Pkg.vhd
+set_global_assignment -name VHDL_FILE rtl/onfi_fsm_control.vhd
+set_parameter -name RDATA_WAIT_CYCLES_G 8
