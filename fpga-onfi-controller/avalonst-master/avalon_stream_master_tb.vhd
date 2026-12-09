@@ -38,7 +38,6 @@ architecture behavior of avalon_stream_master_tb is
     signal st_ready_s  : std_logic;
     signal st_sop_s    : std_logic;
     signal st_eop_s    : std_logic;
-    signal st_empty_s  : std_logic_vector(2 downto 0);
 begin
     tester_inst : entity work.avalon_stream_master_tester
         port map (
@@ -68,8 +67,7 @@ begin
             st_valid_i        => st_valid_s,
             st_ready_o        => st_ready_s,
             st_sop_i          => st_sop_s,
-            st_eop_i          => st_eop_s,
-            st_empty_i        => st_empty_s
+            st_eop_i          => st_eop_s
         );
 
     dut_inst : entity work.avalon_stream_master
@@ -100,7 +98,6 @@ begin
             AvlSTM_Valid_o      => st_valid_s,
             AvlSTM_Ready_i      => st_ready_s,
             AvlSTM_SOP_o        => st_sop_s,
-            AvlSTM_EOP_o        => st_eop_s,
-            AvlSTM_Empty_o      => st_empty_s
+            AvlSTM_EOP_o        => st_eop_s
         );
 end architecture behavior;

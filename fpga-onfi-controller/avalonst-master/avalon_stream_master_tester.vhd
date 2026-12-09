@@ -35,8 +35,7 @@ entity avalon_stream_master_tester is
         st_valid_i        : in  std_logic;
         st_ready_o        : out std_logic;
         st_sop_i          : in  std_logic;
-        st_eop_i          : in  std_logic;
-        st_empty_i        : in  std_logic_vector(2 downto 0)
+        st_eop_i          : in  std_logic
     );
 end entity avalon_stream_master_tester;
 
@@ -181,8 +180,7 @@ begin
         procedure expect_word(
             expected_data  : std_logic_vector(63 downto 0);
             expected_sop   : std_logic;
-            expected_eop   : std_logic;
-            expected_empty : natural
+            expected_eop   : std_logic
         ) is
         begin
             for cycle in 1 to 20 loop
@@ -192,8 +190,6 @@ begin
                         report "Unexpected Avalon-ST word" severity failure;
                     assert st_sop_i = expected_sop and st_eop_i = expected_eop
                         report "Unexpected SOP or EOP" severity failure;
-                    assert unsigned(st_empty_i) = expected_empty
-                        report "Unexpected empty count" severity failure;
                     return;
                 end if;
             end loop;
@@ -205,15 +201,13 @@ begin
         procedure check_hold(
             expected_data  : std_logic_vector(63 downto 0);
             expected_sop   : std_logic;
-            expected_eop   : std_logic;
-            expected_empty : natural
+            expected_eop   : std_logic
         ) is
         begin
             for cycle in 1 to 3 loop
                 wait until rising_edge(clk_internal_s);
                 assert st_valid_i = '1' and st_data_i = expected_data and
-                       st_sop_i = expected_sop and st_eop_i = expected_eop and
-                       unsigned(st_empty_i) = expected_empty
+                       st_sop_i = expected_sop and st_eop_i = expected_eop
                     report "Output changed while ready was low" severity failure;
                 assert data_fifo_rd_en_i = '0'
                     report "Read from data FIFO while output was stalled" severity failure;
@@ -239,22 +233,22 @@ begin
 
         wait until st_valid_i = '1' for 100 ns;
 
-        check_hold(HEADER_WORDS_C(0), '1', '0', 0);
+        check_hold(HEADER_WORDS_C(0), '1', '0');
 
         wait until falling_edge(clk_internal_s);
         ready_r <= '1';
 
-        expect_word(HEADER_WORDS_C(0), '1', '0', 0);
+        expect_word(HEADER_WORDS_C(0), '1', '0');
 
         wait until falling_edge(clk_internal_s);
         ready_r <= '0';
 
-        check_hold(STATUS_OK_C, '0', '1', 0);
+        check_hold(STATUS_OK_C, '0', '1');
 
         wait until falling_edge(clk_internal_s);
         ready_r <= '1';
 
-        expect_word(STATUS_OK_C, '0', '1', 0);
+        expect_word(STATUS_OK_C, '0', '1');
 
         wait until falling_edge(clk_internal_s);
 
@@ -274,45 +268,45 @@ begin
         wait until falling_edge(clk_internal_s);
         data_limit_s <= 3;
 
-        expect_word(HEADER_WORDS_C(2), '1', '0', 0);
-        expect_word(HEADER_WORDS_C(3), '0', '0', 0);
-        expect_word(x"080706050403A21F", '0', '0', 0);
+        expect_word(HEADER_WORDS_C(2), '1', '0');
+        expect_word(HEADER_WORDS_C(3), '0', '0');
+        expect_word(x"080706050403A21F", '0', '0');
 
         wait until falling_edge(clk_internal_s);
         ready_r <= '0';
 
-        check_hold(x"17161514131211F8", '0', '1', 7);
+        check_hold(x"17161514131211F8", '0', '1');
 
         wait until falling_edge(clk_internal_s);
         ready_r <= '1';
 
-        expect_word(x"17161514131211F8", '0', '1', 7);
+        expect_word(x"17161514131211F8", '0', '1');
 
-        expect_word(HEADER_WORDS_C(4), '1', '0', 0);
-        expect_word(HEADER_WORDS_C(5), '0', '0', 0);
-        expect_word(x"0000000000000030", '0', '1', 7);
+        expect_word(HEADER_WORDS_C(4), '1', '0');
+        expect_word(HEADER_WORDS_C(5), '0', '0');
+        expect_word(x"0000000000000030", '0', '1');
 
         -- ТЕСТ 3: Пакеты разной длины.
         wait until falling_edge(clk_internal_s);
         header_limit_s <= 10;
         data_limit_s   <= 5;
 
-        expect_word(HEADER_WORDS_C(6), '1', '0', 0);
-        expect_word(HEADER_WORDS_C(7), '0', '0', 0);
-        expect_word(x"0000000E40302010", '0', '1', 3);
+        expect_word(HEADER_WORDS_C(6), '1', '0');
+        expect_word(HEADER_WORDS_C(7), '0', '0');
+        expect_word(x"0000000E40302010", '0', '1');
 
-        expect_word(HEADER_WORDS_C(8), '1', '0', 0);
-        expect_word(STATUS_OK_C, '0', '0', 0);
-        expect_word(DATA_WORDS_C(4), '0', '1', 0);
+        expect_word(HEADER_WORDS_C(8), '1', '0');
+        expect_word(STATUS_OK_C, '0', '0');
+        expect_word(DATA_WORDS_C(4), '0', '1');
 
         wait until falling_edge(clk_internal_s);
         header_limit_s <= 12;
         data_limit_s   <= 7;
 
-        expect_word(HEADER_WORDS_C(10), '1', '0', 0);
-        expect_word(STATUS_OK_C, '0', '0', 0);
-        expect_word(DATA_WORDS_C(5), '0', '0', 0);
-        expect_word(DATA_WORDS_C(6), '0', '1', 0);
+        expect_word(HEADER_WORDS_C(10), '1', '0');
+        expect_word(STATUS_OK_C, '0', '0');
+        expect_word(DATA_WORDS_C(5), '0', '0');
+        expect_word(DATA_WORDS_C(6), '0', '1');
 
         -- ТЕСТ 4: Приоритет очередей, ERROR_CODE и ошибки от FSM.
         wait until falling_edge(clk_internal_s);
@@ -322,39 +316,38 @@ begin
 
         -- Все три очереди готовы: первым идёт корректный заголовок.
         -- ERROR_CODE=0xA5 и reserved-бит передаются без изменений.
-        expect_word(HEADER_WORDS_C(12), '1', '0', 0);
-        expect_word(HEADER_WORDS_C(13), '0', '1', 0);
+        expect_word(HEADER_WORDS_C(12), '1', '0');
+        expect_word(HEADER_WORDS_C(13), '0', '1');
 
         wait until falling_edge(clk_internal_s);
 
         -- Затем ошибка от slave: payload не читается.
-        expect_word(ERROR_WORDS_C(0), '1', '0', 0);
-        expect_word(ERROR_WORDS_C(1), '0', '1', 0);
+        expect_word(ERROR_WORDS_C(0), '1', '0');
+        expect_word(ERROR_WORDS_C(1), '0', '1');
 
         wait until falling_edge(clk_internal_s);
 
         -- Последней идёт ошибка от FSM: payload тоже не читается.
-        expect_word(FSM_ERROR_WORDS_C(0), '1', '0', 0);
-        expect_word(FSM_ERROR_WORDS_C(1), '0', '1', 0);
+        expect_word(FSM_ERROR_WORDS_C(0), '1', '0');
+        expect_word(FSM_ERROR_WORDS_C(1), '0', '1');
 
         wait until falling_edge(clk_internal_s);
 
         assert data_index_s = 7
             report "Payload of an error packet was read" severity failure;
 
-        -- ТЕСТ 5: Проверка количества пустых байтов.
+        -- ТЕСТ 5: Проверка последнего слова при разной длине пакета.
         for test_index in EXTRA_LENGTH_C'range loop
             header_limit_s <= 16 + 2 * test_index;
             data_limit_s   <= 8 + test_index;
 
-            expect_word(HEADER_WORDS_C(14 + 2 * test_index), '1', '0', 0);
-            expect_word(STATUS_OK_C, '0', '0', 0);
+            expect_word(HEADER_WORDS_C(14 + 2 * test_index), '1', '0');
+            expect_word(STATUS_OK_C, '0', '0');
 
             expect_word(
                 DATA_WORDS_C(7 + test_index),
                 '0',
-                '1',
-                8 - EXTRA_LENGTH_C(test_index)
+                '1'
             );
 
             wait until falling_edge(clk_internal_s);
@@ -364,13 +357,13 @@ begin
         header_limit_s <= 26;
         data_limit_s   <= 14;
 
-        expect_word(HEADER_WORDS_C(24), '1', '0', 0);
-        expect_word(STATUS_OK_C, '0', '0', 0);
+        expect_word(HEADER_WORDS_C(24), '1', '0');
+        expect_word(STATUS_OK_C, '0', '0');
 
         wait until falling_edge(clk_internal_s);
         ready_r <= '0';
 
-        check_hold(DATA_WORDS_C(12), '0', '0', 0);
+        check_hold(DATA_WORDS_C(12), '0', '0');
 
         wait until falling_edge(clk_internal_s);
 
@@ -389,8 +382,8 @@ begin
         ready_r   <= '1';
         header_limit_s <= 2;
 
-        expect_word(HEADER_WORDS_C(0), '1', '0', 0);
-        expect_word(STATUS_OK_C, '0', '1', 0);
+        expect_word(HEADER_WORDS_C(0), '1', '0');
+        expect_word(STATUS_OK_C, '0', '1');
 
         for cycle in 1 to 3 loop
             wait until rising_edge(clk_internal_s);
