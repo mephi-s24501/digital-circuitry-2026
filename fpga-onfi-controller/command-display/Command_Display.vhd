@@ -5,20 +5,10 @@ library ieee;
 
 entity Command_Display is
   generic (
-    ONFI_DQ_SIZE_G   : positive := 8;
     INPUT_CLOCK_HZ_G : positive := 50_000_000;
     I2C_CLOCK_HZ_G   : positive := 300_000
   );
   port (
-    onfi_dq_io  : inout std_logic_vector(ONFI_DQ_SIZE_G - 1 downto 0); -- Data bus
-    onfi_dqs_io : inout std_logic; -- Data strobe
-    onfi_re_ni  : in    std_logic; -- Read Enable #
-    onfi_we_ni  : in    std_logic; -- Write Enable #
-    onfi_cle_i  : in    std_logic; -- Command Latch Enable
-    onfi_ale_i  : in    std_logic; -- Address Latch Enable
-    onfi_en_ni  : in    std_logic; -- Chip Enable #
-    onfi_rb_no  : out   std_logic; -- Ready/Busy (low means operation in progress)
-
     ctrl_pgup_ni   : in std_logic;
     ctrl_pgdown_ni : in std_logic;
     ctrl_draw_ni   : in std_logic;
@@ -51,26 +41,6 @@ begin
 
   display_sda_io <= display_sda_s;
   display_sdai_io <= display_sda_s;
-
-  u_onfi : entity work.Onfi_Receiver
-    port map (
-      dq_io  => onfi_dq_io,
-      dqs_io => onfi_dqs_io,
-      re_ni  => onfi_re_ni,
-      we_ni  => onfi_we_ni,
-      cle_i  => onfi_cle_i,
-      ale_i  => onfi_ale_i,
-      en_ni  => onfi_en_ni,
-      rb_no  => onfi_rb_no,
-
-      load_o => load_s,
-      row_o  => row_s,
-      col_o  => col_s,
-      cmd_o  => cmd_s,
-
-      clk_i  => clk_i,
-      rst_ni => rst_ni
-    );
 
   u_framebuffer : entity work.Framebuffer
     port map (
