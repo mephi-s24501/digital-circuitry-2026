@@ -14,11 +14,10 @@
 --     Вообще, стандарт предписывает отвечать на команду Read Parameter Page
 --     тремя копиями Parameter Page; остальные байты не определяются.
 --     Пусть и далее отправляются байты Parameter Page, это упрощает код.
---  v4 :
---   - Добавлен тип internal_id_t для внутреннего представления команд контроллера.
---   - Добавлены функции преобразования между onfi_command_t и internal_id_t.
---     В качестве идентификаторов используются коды только первого командного цикла
---     поддерживаемых команд ONFI 2.0 (чего сейчас достаточно).
+--   - Добавлен тип internal_id_t для внутреннего представления команд
+--     контроллера и вспомогательные функции. В качестве идентификаторов
+--     используются коды только первого командного цикла поддерживаемых команд
+--     ONFI 2.0, чего сейчас достаточно.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -98,16 +97,15 @@ package Onfi_Pkg is
     integrity_crc       : byte_array_t(254 to 255);
   end record;
 
-  -- Internal controller command encoding.
-  subtype internal_id_t is byte_t;
-  function command_to_internal_id(cmd : onfi_command_t) return internal_id_t;
-  function internal_id_to_command(id : internal_id_t) return onfi_command_t;
-
   -- Get i'th byte of pg.
   function get_param_page_byte(
     i : natural;
     pg : onfi_param_page_t
   ) return byte_t;
+
+  subtype command_internal_id_t is byte_t;
+  function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t;
+  function internal_id_to_command(id : command_internal_id_t) return onfi_command_t;
 
   -- ceil(log2(n))
   function clog2(n : natural) return natural;
@@ -315,7 +313,7 @@ package body Onfi_Pkg is
     end if;
   end function;
 
-  function command_to_internal_id(cmd : onfi_command_t) return internal_id_t is
+  function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t is
   begin
     case cmd is
       when ONFI_READ                => return x"00";
@@ -332,26 +330,30 @@ package body Onfi_Pkg is
       when others =>
         assert false
           report "Unsupported controller command: " & onfi_command_t'image(cmd)
-          severity failure;
-
+          severity error;
         return x"01";
     end case;
   end function;
 
-  function internal_id_to_command(id : internal_id_t) return onfi_command_t is
+  function internal_id_to_command(id : command_internal_id_t) return onfi_command_t is
   begin
     case id is
-      when x"00"  => return ONFI_READ;
-      when x"05"  => return ONFI_CHANGE_READ_COLUMN;
-      when x"60"  => return ONFI_BLOCK_ERASE;
-      when x"80"  => return ONFI_PAGE_PROGRAM;
-      when x"85"  => return ONFI_CHANGE_WRITE_COLUMN;
-      when x"90"  => return ONFI_READ_ID;
-      when x"EC"  => return ONFI_READ_PARAMETER_PAGE;
-      when x"EE"  => return ONFI_GET_FEATURES;
-      when x"EF"  => return ONFI_SET_FEATURES;
-      when x"FF"  => return ONFI_RESET;
-      when others => return ONFI_ERROR;
+      when x"00" => return ONFI_READ;
+      when x"05" => return ONFI_CHANGE_READ_COLUMN;
+      when x"60" => return ONFI_BLOCK_ERASE;
+      when x"80" => return ONFI_PAGE_PROGRAM;
+      when x"85" => return ONFI_CHANGE_WRITE_COLUMN;
+      when x"90" => return ONFI_READ_ID;
+      when x"EC" => return ONFI_READ_PARAMETER_PAGE;
+      when x"EE" => return ONFI_GET_FEATURES;
+      when x"EF" => return ONFI_SET_FEATURES;
+      when x"FF" => return ONFI_RESET;
+
+      when others =>
+        assert false
+          report "Unknown internal id: " & to_hex_string(id)
+          severity error;
+        return ONFI_ERROR;
     end case;
   end function;
 
