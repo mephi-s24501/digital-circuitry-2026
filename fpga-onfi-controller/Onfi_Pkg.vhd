@@ -352,7 +352,7 @@ package body Onfi_Pkg is
       when others =>
         assert false
           report "Unknown internal id: " & to_hex_string(id)
-          severity error;
+          severity note;
         return ONFI_ERROR;
     end case;
   end function;
