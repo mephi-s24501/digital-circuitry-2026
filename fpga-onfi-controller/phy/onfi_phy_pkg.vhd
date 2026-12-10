@@ -27,13 +27,17 @@ package onfi_phy_pkg is
     kind   : onfi_cycle_t;
     start  : std_logic;
     data   : byte_t;
+    data2  : byte_t;
     repeat : std_logic;
+    last   : std_logic;
   end record;
 
   type onfi_cycle_rsp_t is record
     busy       : std_logic;
     done       : std_logic;
     data       : byte_t;
+    data2      : byte_t;
+    error      : std_logic;
     data_valid : std_logic;
     data_ready : std_logic;
   end record;
@@ -51,12 +55,12 @@ package onfi_phy_pkg is
     cle     : std_logic;
     ale     : std_logic;
     wr      : std_logic;
-    dq_out_h  : byte_t;
-    dq_out_l  : byte_t;
-    dq_oe     : std_logic;
+    dq_out_h : byte_t;
+    dq_out_l : byte_t;
+    dq_oe   : std_logic;
     dqs_out_h : std_logic;
     dqs_out_l : std_logic;
-    dqs_oe    : std_logic;
+    dqs_oe  : std_logic;
   end record;
 
   type onfi_header_t is record
@@ -73,19 +77,24 @@ package onfi_phy_pkg is
     id       : std_logic_vector(15 downto 0);
     status   : std_logic;
     byte_cnt : natural range 0 to 65535;
+    invalid_request : std_logic;
   end record;
 
   constant CYCLE_REQ_IDLE : onfi_cycle_req_t := (
     kind   => CYCLE_IDLE,
     start  => '0',
     data   => (others => '0'),
-    repeat => '0'
+    data2  => (others => '0'),
+    repeat => '0',
+    last   => '1'
   );
 
   constant CYCLE_RSP_IDLE : onfi_cycle_rsp_t := (
     busy       => '0',
     done       => '0',
     data       => (others => '0'),
+    data2      => (others => '0'),
+    error      => '0',
     data_valid => '0',
     data_ready => '0'
   );
@@ -127,6 +136,7 @@ package body onfi_phy_pkg is
     v(15 downto 0)  := st.id;
     v(16)           := st.status;
     v(32 downto 17) := std_logic_vector(to_unsigned(st.byte_cnt, 16));
+    v(33)           := st.invalid_request;
     return v;
   end function;
 
