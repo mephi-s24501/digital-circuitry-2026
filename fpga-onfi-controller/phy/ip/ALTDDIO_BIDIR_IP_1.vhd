@@ -1,12 +1,12 @@
--- megafunction wizard: %ALTDDIO_OUT%
+-- megafunction wizard: %ALTDDIO_BIDIR%
 -- GENERATION: STANDARD
 -- VERSION: WM1.0
--- MODULE: ALTDDIO_OUT 
+-- MODULE: ALTDDIO_BIDIR 
 
 -- ============================================================
--- File Name: ALTDDIO_IP_1.vhd
+-- File Name: ALTDDIO_BIDIR_IP_1.vhd
 -- Megafunction Name(s):
--- 			ALTDDIO_OUT
+-- 			ALTDDIO_BIDIR
 --
 -- Simulation Library Files(s):
 -- 			altera_mf
@@ -40,32 +40,39 @@ USE ieee.std_logic_1164.all;
 LIBRARY altera_mf;
 USE altera_mf.altera_mf_components.all;
 
-ENTITY ALTDDIO_IP_1 IS
+ENTITY ALTDDIO_BIDIR_IP_1 IS
 	PORT
 	(
 		aclr		: IN STD_LOGIC ;
 		datain_h		: IN STD_LOGIC_VECTOR (0 DOWNTO 0);
 		datain_l		: IN STD_LOGIC_VECTOR (0 DOWNTO 0);
+		inclock		: IN STD_LOGIC ;
+		oe		: IN STD_LOGIC ;
 		outclock		: IN STD_LOGIC ;
-		dataout		: OUT STD_LOGIC_VECTOR (0 DOWNTO 0)
+		dataout_h		: OUT STD_LOGIC_VECTOR (0 DOWNTO 0);
+		dataout_l		: OUT STD_LOGIC_VECTOR (0 DOWNTO 0);
+		padio		: INOUT STD_LOGIC_VECTOR (0 DOWNTO 0)
 	);
-END ALTDDIO_IP_1;
+END ALTDDIO_BIDIR_IP_1;
 
 
-ARCHITECTURE SYN OF altddio_ip_1 IS
+ARCHITECTURE SYN OF altddio_bidir_ip_1 IS
 
 	SIGNAL sub_wire0	: STD_LOGIC_VECTOR (0 DOWNTO 0);
+	SIGNAL sub_wire1	: STD_LOGIC_VECTOR (0 DOWNTO 0);
 
 BEGIN
-	dataout    <= sub_wire0(0 DOWNTO 0);
+	dataout_h    <= sub_wire0(0 DOWNTO 0);
+	dataout_l    <= sub_wire1(0 DOWNTO 0);
 
-	ALTDDIO_OUT_component : ALTDDIO_OUT
+	ALTDDIO_BIDIR_component : ALTDDIO_BIDIR
 	GENERIC MAP (
 		extend_oe_disable => "OFF",
+		implement_input_in_lcell => "OFF",
 		intended_device_family => "Cyclone 10 LP",
 		invert_output => "OFF",
 		lpm_hint => "UNUSED",
-		lpm_type => "altddio_out",
+		lpm_type => "altddio_bidir",
 		oe_reg => "UNREGISTERED",
 		power_up_high => "OFF",
 		width => 1
@@ -74,8 +81,12 @@ BEGIN
 		aclr => aclr,
 		datain_h => datain_h,
 		datain_l => datain_l,
+		inclock => inclock,
+		oe => oe,
 		outclock => outclock,
-		dataout => sub_wire0
+		dataout_h => sub_wire0,
+		dataout_l => sub_wire1,
+		padio => padio
 	);
 
 
@@ -88,10 +99,11 @@ END SYN;
 -- Retrieval info: LIBRARY: altera_mf altera_mf.altera_mf_components.all
 -- Retrieval info: PRIVATE: INTENDED_DEVICE_FAMILY STRING "Cyclone 10 LP"
 -- Retrieval info: CONSTANT: EXTEND_OE_DISABLE STRING "OFF"
+-- Retrieval info: CONSTANT: IMPLEMENT_INPUT_IN_LCELL STRING "OFF"
 -- Retrieval info: CONSTANT: INTENDED_DEVICE_FAMILY STRING "Cyclone 10 LP"
 -- Retrieval info: CONSTANT: INVERT_OUTPUT STRING "OFF"
 -- Retrieval info: CONSTANT: LPM_HINT STRING "UNUSED"
--- Retrieval info: CONSTANT: LPM_TYPE STRING "altddio_out"
+-- Retrieval info: CONSTANT: LPM_TYPE STRING "altddio_bidir"
 -- Retrieval info: CONSTANT: OE_REG STRING "UNREGISTERED"
 -- Retrieval info: CONSTANT: POWER_UP_HIGH STRING "OFF"
 -- Retrieval info: CONSTANT: WIDTH NUMERIC "1"
@@ -101,15 +113,23 @@ END SYN;
 -- Retrieval info: CONNECT: @datain_h 0 0 1 0 datain_h 0 0 1 0
 -- Retrieval info: USED_PORT: datain_l 0 0 1 0 INPUT NODEFVAL "datain_l[0..0]"
 -- Retrieval info: CONNECT: @datain_l 0 0 1 0 datain_l 0 0 1 0
--- Retrieval info: USED_PORT: dataout 0 0 1 0 OUTPUT NODEFVAL "dataout[0..0]"
--- Retrieval info: CONNECT: dataout 0 0 1 0 @dataout 0 0 1 0
+-- Retrieval info: USED_PORT: dataout_h 0 0 1 0 OUTPUT NODEFVAL "dataout_h[0..0]"
+-- Retrieval info: CONNECT: dataout_h 0 0 1 0 @dataout_h 0 0 1 0
+-- Retrieval info: USED_PORT: dataout_l 0 0 1 0 OUTPUT NODEFVAL "dataout_l[0..0]"
+-- Retrieval info: CONNECT: dataout_l 0 0 1 0 @dataout_l 0 0 1 0
+-- Retrieval info: USED_PORT: inclock 0 0 0 0 INPUT_CLK_EXT NODEFVAL "inclock"
+-- Retrieval info: CONNECT: @inclock 0 0 0 0 inclock 0 0 0 0
+-- Retrieval info: USED_PORT: oe 0 0 0 0 INPUT NODEFVAL "oe"
+-- Retrieval info: CONNECT: @oe 0 0 0 0 oe 0 0 0 0
 -- Retrieval info: USED_PORT: outclock 0 0 0 0 INPUT_CLK_EXT NODEFVAL "outclock"
 -- Retrieval info: CONNECT: @outclock 0 0 0 0 outclock 0 0 0 0
--- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_IP_1.vhd TRUE FALSE
--- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_IP_1.qip TRUE FALSE
--- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_IP_1.bsf TRUE TRUE
--- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_IP_1_inst.vhd TRUE TRUE
--- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_IP_1.inc TRUE TRUE
--- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_IP_1.cmp TRUE TRUE
--- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_IP_1.ppf TRUE FALSE
+-- Retrieval info: USED_PORT: padio 0 0 1 0 BIDIR NODEFVAL "padio[0..0]"
+-- Retrieval info: CONNECT: padio 0 0 1 0 @padio 0 0 1 0
+-- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_BIDIR_IP_1.vhd TRUE FALSE
+-- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_BIDIR_IP_1.qip TRUE FALSE
+-- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_BIDIR_IP_1.bsf TRUE TRUE
+-- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_BIDIR_IP_1_inst.vhd TRUE TRUE
+-- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_BIDIR_IP_1.inc TRUE TRUE
+-- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_BIDIR_IP_1.cmp TRUE TRUE
+-- Retrieval info: GEN_FILE: TYPE_NORMAL ALTDDIO_BIDIR_IP_1.ppf TRUE FALSE
 -- Retrieval info: LIB_FILE: altera_mf

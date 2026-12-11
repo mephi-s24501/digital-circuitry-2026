@@ -14,13 +14,18 @@
 --on the Quartus Prime software download page.
 
 
-component ALTDDIO_IP_1
-	PORT
-	(
-		aclr		: IN STD_LOGIC ;
-		datain_h		: IN STD_LOGIC_VECTOR (0 DOWNTO 0);
-		datain_l		: IN STD_LOGIC_VECTOR (0 DOWNTO 0);
-		outclock		: IN STD_LOGIC ;
-		dataout		: OUT STD_LOGIC_VECTOR (0 DOWNTO 0)
-	);
-end component;
+FUNCTION ALTDDIO_BIDIR_IP_1 
+(
+	aclr,
+	datain_h[0..0],
+	datain_l[0..0],
+	inclock,
+	oe,
+	outclock
+)
+
+RETURNS (
+	dataout_h[0..0],
+	dataout_l[0..0],
+	padio[0..0]
+);
