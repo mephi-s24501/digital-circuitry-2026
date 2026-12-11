@@ -55,9 +55,25 @@ set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_symbol
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_signal_integrity
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_boundary_scan
-set_global_assignment -name QIP_FILE ip/ALTDDIO_BIDIR_IP_8.qip
-set_global_assignment -name QIP_FILE ip/ALTIOBUF_IP.qip
-set_global_assignment -name QIP_FILE ip/ALTPLL_IP.qip
-set_global_assignment -name QIP_FILE ip/ALTDDIO_IP_1.qip
 set_global_assignment -name POWER_PRESET_COOLING_SOLUTION "23 MM HEAT SINK WITH 200 LFPM AIRFLOW"
 set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"
+# ONFI PHY sources
+set_global_assignment -name VHDL_INPUT_VERSION VHDL_2008
+
+set_global_assignment -name QIP_FILE ip/ALTDDIO_BIDIR_IP_8.qip
+set_global_assignment -name QIP_FILE ip/ALTPLL_IP.qip
+set_global_assignment -name VHDL_FILE Onfi_Pkg.vhd
+set_global_assignment -name VHDL_FILE onfi_phy_pkg.vhd
+set_global_assignment -name VHDL_FILE async_fifo.vhd
+set_global_assignment -name VHDL_FILE onfi_fifo_if.vhd
+set_global_assignment -name VHDL_FILE payload_reader.vhd
+set_global_assignment -name VHDL_FILE payload_writer.vhd
+set_global_assignment -name VHDL_FILE cycle_async.vhd
+set_global_assignment -name VHDL_FILE cycle_sync.vhd
+set_global_assignment -name VHDL_FILE onfi_io.vhd
+set_global_assignment -name VHDL_FILE onfi_clkgen.vhd
+set_global_assignment -name VHDL_FILE mode_ctrl.vhd
+set_global_assignment -name VHDL_FILE rb_wait.vhd
+set_global_assignment -name VHDL_FILE phy_fsm.vhd
+set_global_assignment -name VHDL_FILE onfi_phy.vhd
+set_global_assignment -name QIP_FILE ip/ALTDDIO_BIDIR_IP_1.qip
