@@ -158,7 +158,7 @@ begin
     end if;
   end process;
 
-  memory_read : process(rd_clk)
+  memory_read : process(rd_clk, nRst)
   begin
     if nRst = '0' then
 		memory_read_r <= (others => '0');

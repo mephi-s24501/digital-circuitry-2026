@@ -15,7 +15,7 @@ entity cycle_async is
     G_T_WH  : positive := 4;
     G_T_RP  : positive := 7;
     G_T_REH : positive := 4;
-    G_T_REA : positive := 5
+    G_T_REA : positive := 6
   );
   port (
     clk_i  : in  std_logic;
@@ -73,6 +73,8 @@ begin
   rsp_o.busy       <= busy_r;
   rsp_o.done       <= done_r;
   rsp_o.data       <= data_r;
+  rsp_o.data2      <= (others => '0');
+  rsp_o.error      <= '0';
   rsp_o.data_valid <= data_valid_r;
   rsp_o.data_ready <= '1' when state_r = IDLE else '0';
 
