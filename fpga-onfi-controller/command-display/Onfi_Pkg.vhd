@@ -1,3 +1,26 @@
+-- Onfi_Pkg.vhd: общие типы и функции
+--
+-- Релизы файла обладают обратной совместимостью, если не указано иначе.
+-- Для предложения изменений файла: создать PR и тегнуть Вадима (@kotanys) для ревью.
+--
+-- История версий
+--  v1 :
+--   - Первая версия.
+--  v2 :
+--   - Добавлены функции, связывающие onfi_command_t и опкоды.
+--  v3 :
+--   - Добавлены типы хедеров FSM <-> PHY и вспомогательные функции.
+--   - Изменено поведение get_param_page_byte при i >= 768.
+--     Вообще, стандарт предписывает отвечать на команду Read Parameter Page
+--     тремя копиями Parameter Page; остальные байты не определяются.
+--     Пусть и далее отправляются байты Parameter Page, это упрощает код.
+--   - Добавлен тип internal_id_t для внутреннего представления команд
+--     контроллера и вспомогательные функции. В качестве идентификаторов
+--     используются коды только первого командного цикла поддерживаемых команд
+--     ONFI 2.0, чего сейчас достаточно.
+--  v3.1 :
+--   - Явно отключен синтез assertов для Quartus Lite Edition.
+
 library ieee;
   use ieee.std_logic_1164.all;
   use ieee.math_real.all;
@@ -44,13 +67,36 @@ package Onfi_Pkg is
   function is_valid_op_pair(op1 : byte_t; op2 : byte_t) return boolean;
   function is_read_command(cmd : onfi_command_t) return boolean;
 
+  type fsm_header_in_t is record
+    id       : std_logic_vector(15 downto 0);
+    cmd1     : std_logic_vector(7 downto 0);
+    cmd2     : std_logic_vector(7 downto 0);
+    cmd2_en  : std_logic;
+    col_cnt  : std_logic_vector(3 downto 0);
+    row_cnt  : std_logic_vector(3 downto 0);
+    data_len : std_logic_vector(15 downto 0);
+  end record;
+
+  type fsm_header_out_t is record
+    id       : std_logic_vector(15 downto 0);
+    status   : std_logic;
+    byte_cnt : std_logic_vector(15 downto 0);
+  end record;
+
+  subtype header_vector_t is std_logic_vector(63 downto 0);
+  function fsm_header_to_vector(h : fsm_header_in_t) return header_vector_t;
+  function fsm_header_to_vector(h : fsm_header_out_t) return header_vector_t;
+  function fsm_header_to_command(h : fsm_header_in_t) return onfi_command_t;
+  function vector_to_fsm_header_in(v : header_vector_t) return fsm_header_in_t;
+  function vector_to_fsm_header_out(v : header_vector_t) return fsm_header_out_t;
+
   type onfi_param_page_t is record
-      revision_info       : byte_array_t(0 to 31);
-      manufacturer_info   : byte_array_t(32 to 79);
-      memory_organization : byte_array_t(80 to 127);
-      electrical_params   : byte_array_t(128 to 163);
-      vendor_specific     : byte_array_t(164 to 253);
-      integrity_crc       : byte_array_t(254 to 255);
+    revision_info       : byte_array_t(0 to 31);
+    manufacturer_info   : byte_array_t(32 to 79);
+    memory_organization : byte_array_t(80 to 127);
+    electrical_params   : byte_array_t(128 to 163);
+    vendor_specific     : byte_array_t(164 to 253);
+    integrity_crc       : byte_array_t(254 to 255);
   end record;
 
   -- Get i'th byte of pg.
@@ -58,6 +104,10 @@ package Onfi_Pkg is
     i : natural;
     pg : onfi_param_page_t
   ) return byte_t;
+
+  subtype command_internal_id_t is byte_t;
+  function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t;
+  function internal_id_to_command(id : command_internal_id_t) return onfi_command_t;
 
   -- ceil(log2(n))
   function clog2(n : natural) return natural;
@@ -72,24 +122,20 @@ package body Onfi_Pkg is
   ) return byte_t is
     variable offset_v : natural;
   begin
-    if i < 768 then
-      offset_v := i mod 256;
+    offset_v := i mod 256;
 
-      if offset_v <= pg.revision_info'high then
-        return pg.revision_info(offset_v);
-      elsif offset_v <= pg.manufacturer_info'high then
-        return pg.manufacturer_info(offset_v);
-      elsif offset_v <= pg.memory_organization'high then
-        return pg.memory_organization(offset_v);
-      elsif offset_v <= pg.electrical_params'high then
-        return pg.electrical_params(offset_v);
-      elsif offset_v <= pg.vendor_specific'high then
-        return pg.vendor_specific(offset_v);
-      else
-        return pg.integrity_crc(offset_v);
-      end if;
+    if offset_v <= pg.revision_info'high then
+      return pg.revision_info(offset_v);
+    elsif offset_v <= pg.manufacturer_info'high then
+      return pg.manufacturer_info(offset_v);
+    elsif offset_v <= pg.memory_organization'high then
+      return pg.memory_organization(offset_v);
+    elsif offset_v <= pg.electrical_params'high then
+      return pg.electrical_params(offset_v);
+    elsif offset_v <= pg.vendor_specific'high then
+      return pg.vendor_specific(offset_v);
     else
-      return x"FF";
+      return pg.integrity_crc(offset_v);
     end if;
   end function;
 
@@ -130,32 +176,41 @@ package body Onfi_Pkg is
     case first_op is
       when x"00" =>
         case second_op is
+          when x"30"  => return ONFI_READ;
           when x"35"  => return ONFI_READ_COPYBACK;
           when x"31"  => return ONFI_READ_CACHE_RANDOM;
-          when others => return ONFI_READ;
+          when others => return ONFI_ERROR;
         end case;
 
       when x"05" =>
-        return ONFI_CHANGE_READ_COLUMN;
+        case second_op is
+          when x"E0" => return ONFI_CHANGE_READ_COLUMN;
+          when others => return ONFI_ERROR;
+        end case;
 
       when x"60" =>
-        return ONFI_BLOCK_ERASE;
+        case second_op is
+          when x"D0" => return ONFI_BLOCK_ERASE;
+          when others => return ONFI_ERROR;
+        end case;
 
       when x"80" =>
         case second_op is
+          when x"10"  => return ONFI_PAGE_PROGRAM;
           when x"15"  => return ONFI_PAGE_CACHE_PROGRAM;
           when x"11"  => return ONFI_INTERLEAVED_2;
-          when others => return ONFI_PAGE_PROGRAM;
+          when others => return ONFI_ERROR;
         end case;
 
       when x"85" =>
         case second_op is
+          when x"10"  => return ONFI_COPYBACK_PROGRAM;
           when x"11"  => return ONFI_INTERLEAVED_3;
-          when others => return ONFI_COPYBACK_PROGRAM;
+          when others => return ONFI_ERROR;
         end case;
 
       when others =>
-        return op_to_command(second_op);
+        return ONFI_ERROR;
     end case;
   end function;
 
@@ -207,5 +262,105 @@ package body Onfi_Pkg is
     end case;
   end function;
 
+  function fsm_header_to_vector(h : fsm_header_in_t) return header_vector_t is
+    variable vector_v : header_vector_t := (others => '0');
+  begin
+    vector_v(15 downto 0)  := h.id;
+    vector_v(23 downto 16) := h.cmd1;
+    vector_v(31 downto 24) := h.cmd2;
+    vector_v(32)           := h.cmd2_en;
+    vector_v(36 downto 33) := h.col_cnt;
+    vector_v(40 downto 37) := h.row_cnt;
+    vector_v(56 downto 41) := h.data_len;
+    return vector_v;
+  end function;
+
+  function fsm_header_to_vector(h : fsm_header_out_t) return header_vector_t is
+    variable vector_v : header_vector_t := (others => '0');
+  begin
+    vector_v(15 downto 0)  := h.id;
+    vector_v(16)           := h.status;
+    vector_v(32 downto 17) := h.byte_cnt;
+    return vector_v;
+  end function;
+
+  function vector_to_fsm_header_in(v : header_vector_t) return fsm_header_in_t is
+    variable header_v : fsm_header_in_t;
+  begin
+    header_v.id       := v(15 downto 0);
+    header_v.cmd1     := v(23 downto 16);
+    header_v.cmd2     := v(31 downto 24);
+    header_v.cmd2_en  := v(32);
+    header_v.col_cnt  := v(36 downto 33);
+    header_v.row_cnt  := v(40 downto 37);
+    header_v.data_len := v(56 downto 41);
+    return header_v;
+  end function;
+
+  function vector_to_fsm_header_out(v : header_vector_t) return fsm_header_out_t is
+    variable header_v : fsm_header_out_t;
+  begin
+    header_v.id       := v(15 downto 0);
+    header_v.status   := v(16);
+    header_v.byte_cnt := v(32 downto 17);
+    return header_v;
+  end function;
+
+  function fsm_header_to_command(h : fsm_header_in_t) return onfi_command_t is
+  begin
+    if (h.cmd2_en) then
+      return op_pair_to_command(h.cmd1, h.cmd2);
+    else
+      return op_to_command(h.cmd1);
+    end if;
+  end function;
+
+  function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t is
+  begin
+    case cmd is
+      when ONFI_READ                => return x"00";
+      when ONFI_CHANGE_READ_COLUMN  => return x"05";
+      when ONFI_BLOCK_ERASE         => return x"60";
+      when ONFI_PAGE_PROGRAM        => return x"80";
+      when ONFI_CHANGE_WRITE_COLUMN => return x"85";
+      when ONFI_READ_ID             => return x"90";
+      when ONFI_READ_PARAMETER_PAGE => return x"EC";
+      when ONFI_GET_FEATURES        => return x"EE";
+      when ONFI_SET_FEATURES        => return x"EF";
+      when ONFI_RESET               => return x"FF";
+
+      when others =>
+        -- synthesis translate_off
+        assert false
+          report "Unsupported controller command: " & onfi_command_t'image(cmd)
+          severity error;
+        -- synthesis translate_on
+        return x"01";
+    end case;
+  end function;
+
+  function internal_id_to_command(id : command_internal_id_t) return onfi_command_t is
+  begin
+    case id is
+      when x"00" => return ONFI_READ;
+      when x"05" => return ONFI_CHANGE_READ_COLUMN;
+      when x"60" => return ONFI_BLOCK_ERASE;
+      when x"80" => return ONFI_PAGE_PROGRAM;
+      when x"85" => return ONFI_CHANGE_WRITE_COLUMN;
+      when x"90" => return ONFI_READ_ID;
+      when x"EC" => return ONFI_READ_PARAMETER_PAGE;
+      when x"EE" => return ONFI_GET_FEATURES;
+      when x"EF" => return ONFI_SET_FEATURES;
+      when x"FF" => return ONFI_RESET;
+
+      when others =>
+        -- synthesis translate_off
+        assert false
+          report "Unknown internal id: " & to_hstring(id)
+          severity note;
+        -- synthesis translate_on
+        return ONFI_ERROR;
+    end case;
+  end function;
 
 end package body Onfi_Pkg;
