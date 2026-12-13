@@ -1,9 +1,5 @@
 library ieee;
   use ieee.std_logic_1164.all;
-  use ieee.std_logic_arith.all;
-  use ieee.std_logic_unsigned.all;
-  use std.env.all;
-  use std.textio.all;
   use work.Onfi_Pkg.all;
   use work.Command_Display_Pkg.all;
   use work.Tb_Utils_Pkg.all;
@@ -48,6 +44,7 @@ architecture sim of Tb_Display_Driver is
 
   signal pgup_n_s   : std_logic;
   signal pgdown_n_s : std_logic;
+  signal sda_ack_s  : std_logic := 'Z';
 
   signal shot_s : natural range 0 to 3 := 0;
 
@@ -55,6 +52,14 @@ begin
 
   scl_s <= 'H';
   sda_s <= 'H';
+  sda_s <= sda_ack_s;
+
+  u_ack_model : entity work.SSD1306_Model
+    port map (
+      sda_i => sda_s,
+      scl_i => scl_s,
+      ack_o => sda_ack_s
+    );
 
   u_framebuffer : entity work.Framebuffer
     port map (

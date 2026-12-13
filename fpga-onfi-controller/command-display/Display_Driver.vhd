@@ -76,17 +76,23 @@ architecture rtl of Display_Driver is
     := conv_std_logic_vector(RESET_LOW_CYCLES_C - 1, RESET_CNT_W_C);
 
   -- 0x00: control byte, Co=0 / D/C#=0 -> command bytes follow.
-  -- The final 21h/22h set the 128-column, 8-page window used by the data
-  -- stream; AFh is last so the panel turns on after the window is configured.
+  -- Commands left at their RESET defaults (AE, D5 80, A8 3F, D3 00, 40,
+  -- DA 12, A4, A6) are omitted; the window 21h/22h is re-sent before every
+  -- frame.  AFh is last so the panel turns on after configuration.
   constant INIT_CMDS_C : byte_array_t :=
   (
-    x"00", x"AE", x"D5", x"80", x"A8", x"3F", x"D3", x"00",
-    x"40", x"8D", x"14", x"20", x"00", x"A1", x"C8", x"DA",
-    x"12", x"81", x"CF", x"D9", x"F1", x"DB", x"40", x"A4",
-    x"A6", x"21", x"00", x"7F", x"22", x"00", x"07", x"AF"
+    x"00", x"8D", x"14", x"20", x"00", x"A1", x"C8",
+    x"81", x"CF", x"D9", x"F1", x"DB", x"40", x"AF"
   );
 
-  type tx_kind_t is (TX_KIND_SETUP, TX_KIND_DATA);
+  -- Re-issued before every frame so a failed transfer cannot leave the
+  -- GDDRAM pointer outside the start of the 128-column, 8-page window.
+  constant WINDOW_CMDS_C : byte_array_t :=
+  (
+    x"00", x"21", x"00", x"7F", x"22", x"00", x"07"
+  );
+
+  type tx_kind_t is (TX_KIND_SETUP, TX_KIND_WINDOW, TX_KIND_DATA);
   type tx_state_t is (TX_IDLE, TX_ACTIVE, TX_STOP);
 
   signal tx_state_s   : tx_state_t;
@@ -98,16 +104,23 @@ architecture rtl of Display_Driver is
   signal tx_kind_s      : tx_kind_t;
   signal tx_len_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0);
   signal tx_idx_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+  signal tx_retry_s     : std_logic;
   signal init_done_s    : std_logic;
+  signal window_ready_s : std_logic;
   signal can_start_tx_s : boolean;
+  signal start_setup_s  : boolean;
+  signal start_window_s : boolean;
+  signal start_data_s   : boolean;
+  signal tx_done_s      : boolean;
 
-  signal i2c_ena_s     : std_logic;
-  signal i2c_data_wr_s : std_logic_vector(7 downto 0);
-  signal i2c_idle_s    : std_logic;
-  signal i2c_ack_s     : std_logic;
-  signal i2c_ack_d_s   : std_logic;
-  signal ack_skip_s    : std_logic;
-  signal ack_rise_s    : std_logic;
+  signal i2c_ena_s       : std_logic;
+  signal i2c_data_wr_s   : std_logic_vector(7 downto 0);
+  signal i2c_idle_s      : std_logic;
+  signal i2c_ack_s       : std_logic;
+  signal i2c_ack_d_s     : std_logic;
+  signal i2c_ack_error_s : std_logic;
+  signal ack_skip_s      : std_logic;
+  signal ack_rise_s      : std_logic;
 
   signal view_ptr_s  : std_logic_vector(FB_PTR_W_C - 1 downto 0);
   signal draw_ptr_s  : std_logic_vector(FB_PTR_W_C - 1 downto 0);
@@ -164,6 +177,12 @@ begin
 
   ack_rise_s     <= i2c_ack_s and not i2c_ack_d_s and not ack_skip_s;
   can_start_tx_s <= reset_cnt_s = 0 and tx_state_s = TX_IDLE and tx_start_s = '0';
+  start_setup_s  <= can_start_tx_s and init_done_s = '0';
+  start_window_s <= can_start_tx_s and init_done_s = '1' and
+                    dirty_s = '1' and framebuf_busy_i = '0' and window_ready_s = '0';
+  start_data_s   <= can_start_tx_s and init_done_s = '1' and
+                    dirty_s = '1' and framebuf_busy_i = '0' and window_ready_s = '1';
+  tx_done_s      <= tx_state_s = TX_STOP and i2c_idle_s = '1';
 
 
   u_i2c : entity work.i2c_master_flow_mmode(behavior)
@@ -183,7 +202,7 @@ begin
       data_rd    => open,
       scl        => display_scl_io,
       sda        => display_sda_io,
-      ack_error  => open,
+      ack_error  => i2c_ack_error_s,
       data_valid => open,
       ack        => i2c_ack_s,
       mode       => "00"
@@ -192,49 +211,63 @@ begin
   main_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      reset_cnt_s <= RESET_LOW_LAST_C;
-      draw_ptr_s  <= (others => '0');
-      tx_start_s  <= '0';
-      tx_kind_s   <= TX_KIND_SETUP;
-      tx_len_s    <= (others => '0');
-      init_done_s <= '0';
-      dirty_clr_s <= '0';
+      reset_cnt_s    <= RESET_LOW_LAST_C;
+      draw_ptr_s     <= (others => '0');
+      tx_start_s     <= '0';
+      tx_kind_s      <= TX_KIND_SETUP;
+      tx_len_s       <= (others => '0');
+      init_done_s    <= '0';
+      window_ready_s <= '0';
+      tx_retry_s     <= '0';
+      dirty_clr_s    <= '0';
     elsif rising_edge(clk_i) then
 
       if (reset_cnt_s /= 0) then
         reset_cnt_s <= reset_cnt_s - 1;
       end if;
 
-      if (can_start_tx_s) then
-        if (init_done_s = '0') then
-          tx_kind_s <= TX_KIND_SETUP;
-          tx_len_s  <= conv_std_logic_vector(INIT_CMDS_C'length, TX_IDX_W_C);
-        elsif (dirty_s = '1' and framebuf_busy_i = '0') then
-          tx_kind_s <= TX_KIND_DATA;
-          tx_len_s  <= conv_std_logic_vector(DATA_LEN_C, TX_IDX_W_C);
-        end if;
+      if (start_setup_s) then
+        tx_kind_s <= TX_KIND_SETUP;
+        tx_len_s  <= conv_std_logic_vector(INIT_CMDS_C'length, TX_IDX_W_C);
+      elsif (start_window_s) then
+        tx_kind_s <= TX_KIND_WINDOW;
+        tx_len_s  <= conv_std_logic_vector(WINDOW_CMDS_C'length, TX_IDX_W_C);
+      elsif (start_data_s) then
+        tx_kind_s <= TX_KIND_DATA;
+        tx_len_s  <= conv_std_logic_vector(DATA_LEN_C, TX_IDX_W_C);
       end if;
 
-      if (init_done_s = '1' and can_start_tx_s and dirty_s = '1' and framebuf_busy_i = '0') then
+      if (start_data_s) then
         draw_ptr_s <= view_ptr_s;
       end if;
 
       -- tx_start_s is still high from the previous edge, so this also keeps a
       -- second transaction from starting before the engine has left TX_IDLE.
       tx_start_s <= '0';
-      if (can_start_tx_s and
-          (init_done_s = '0' or (dirty_s = '1' and framebuf_busy_i = '0'))) then
+      if (start_setup_s or start_window_s or start_data_s) then
         tx_start_s <= '1';
       end if;
 
-      if (can_start_tx_s and init_done_s = '0') then
+      if (start_setup_s) then
         init_done_s <= '1';
+      elsif (tx_done_s and tx_kind_s = TX_KIND_SETUP and i2c_ack_error_s = '1') then
+        init_done_s <= '0';
       end if;
 
       dirty_clr_s <= '0';
-      if (init_done_s = '1' and
-          can_start_tx_s and dirty_s = '1' and framebuf_busy_i = '0') then
+      if (start_data_s) then
         dirty_clr_s <= '1';
+      end if;
+
+      if (tx_done_s and i2c_ack_error_s = '0' and tx_kind_s = TX_KIND_WINDOW) then
+        window_ready_s <= '1';
+      elsif (start_data_s or (tx_done_s and i2c_ack_error_s = '1')) then
+        window_ready_s <= '0';
+      end if;
+
+      tx_retry_s <= '0';
+      if (tx_done_s and i2c_ack_error_s = '1') then
+        tx_retry_s <= '1';
       end if;
     end if;
   end process main_clock;
@@ -361,6 +394,13 @@ begin
         else
           return x"00";
         end if;
+      elsif (kind = TX_KIND_WINDOW) then
+        idx_v := conv_integer(idx);
+        if (idx_v < WINDOW_CMDS_C'length) then
+          return WINDOW_CMDS_C(idx_v);
+        else
+          return x"00";
+        end if;
       elsif (idx = 0) then
         return x"40"; -- data control byte
       else
@@ -482,6 +522,7 @@ begin
       end if;
 
       if (pressed(pgup_sync_s) or pressed(pgdown_sync_s) or pressed(draw_sync_s) or
+          tx_retry_s = '1' or
           boolean(framebuf_busy_i = '0' and framebuf_busy_d_s = '1' and live_s = '1')) then
         dirty_s <= '1';
       elsif (dirty_clr_s = '1') then

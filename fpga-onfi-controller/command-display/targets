@@ -1,0 +1,34 @@
+dependency Font_Memory.vhd Font.mif other
+
+package=(
+    Command_Display_Pkg.vhd
+    test/Tb_Utils_Pkg.vhd
+)
+
+rtl=(
+    Framebuffer.vhd
+    Command_Display.vhd
+    Command_Receiver.vhd
+    Display_Driver.vhd
+)
+
+ip=(
+    ip/*.vhd
+)
+
+tester=(
+    test/SSD1306_Model.vhd
+    test/I2C_Monitor.vhd
+    test/*_Tester.vhd
+)
+
+bench=(
+    test/Tb_Framebuffer.vhd
+    test/Tb_Display_Driver.vhd
+    test/Tb_Command_Receiver.vhd
+    test/Tb_Command_Display.vhd
+)
+
+other=(
+    Font.mif
+)
