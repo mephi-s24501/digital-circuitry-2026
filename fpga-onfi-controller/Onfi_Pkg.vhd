@@ -18,6 +18,8 @@
 --     контроллера и вспомогательные функции. В качестве идентификаторов
 --     используются коды только первого командного цикла поддерживаемых команд
 --     ONFI 2.0, чего сейчас достаточно.
+--  v3.1 :
+--   - Явно отключен синтез assertов для Quartus Lite Edition.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -328,9 +330,11 @@ package body Onfi_Pkg is
       when ONFI_RESET               => return x"FF";
 
       when others =>
+        -- synthesis translate_off
         assert false
           report "Unsupported controller command: " & onfi_command_t'image(cmd)
           severity error;
+        -- synthesis translate_on
         return x"01";
     end case;
   end function;
@@ -350,9 +354,11 @@ package body Onfi_Pkg is
       when x"FF" => return ONFI_RESET;
 
       when others =>
+        -- synthesis translate_off
         assert false
-          report "Unknown internal id: " & to_hex_string(id)
+          report "Unknown internal id: " & to_hstring(id)
           severity note;
+        -- synthesis translate_on
         return ONFI_ERROR;
     end case;
   end function;
