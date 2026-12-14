@@ -1,0 +1,320 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.Onfi_Pkg.all;
+use work.onfi_fsm_pkg.all;
+
+entity onfi_exchange is
+  generic (
+    COL_CYCLES_G         : positive range 1 to 2 := 2;
+    ROW_CYCLES_G         : positive range 1 to 4 := 3;
+    MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023;
+    RDATA_WAIT_CYCLES_G  : positive
+  );
+  port (
+    clk_i               : in  std_logic;
+    rst_ni              : in  std_logic;
+    -- Исходящие команды и входящие результаты PHY.
+    hdr_in_data_o       : out std_logic_vector(63 downto 0);
+    hdr_in_full_i       : in  std_logic;
+    hdr_in_wr_en_o      : out std_logic;
+    payload_in_data_o   : out std_logic_vector(63 downto 0);
+    payload_in_full_i   : in  std_logic;
+    payload_in_wr_en_o  : out std_logic;
+    hdr_out_data_i      : in  std_logic_vector(63 downto 0);
+    hdr_out_empty_i     : in  std_logic;
+    hdr_out_rd_en_o     : out std_logic;
+    rdata_data_i        : in  std_logic_vector(63 downto 0);
+    rdata_empty_i       : in  std_logic;
+    rdata_rd_en_o       : out std_logic;
+    request_valid_i     : in  std_logic;
+    request_ready_o     : out std_logic;
+    request_i           : in  request_t;
+    header_i            : in  word_t;
+    payload_words_i     : in  natural range 0 to words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
+    buffered_words_i    : in  natural range 0 to words(MAX_DATA_BYTES_G);
+    carry_i             : in  word_t;
+    payload_start_o     : out std_logic;
+    payload_done_o      : out std_logic;
+    payload_rd_addr_o   : out natural range 0 to words(MAX_DATA_BYTES_G) - 1;
+    payload_rd_data_i   : in  word_t;
+    result_valid_o      : out std_logic;
+    result_ready_i      : in  std_logic;
+    result_request_o    : out request_t;
+    expected_bytes_o    : out natural range 0 to MAX_DATA_BYTES_G;
+    error_code_o        : out byte_t;
+    nand_status_o       : out byte_t;
+    status_phase_o      : out std_logic;
+    result_bank_o       : out natural range 0 to 1;
+    result_wr_en_o      : out std_logic;
+    result_wr_addr_o    : out natural range 0 to 2 * words(MAX_DATA_BYTES_G) - 1;
+    result_wr_data_o    : out word_t
+  );
+end entity onfi_exchange;
+
+architecture rtl of onfi_exchange is
+  constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
+  constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
+  constant PHY_WORDS_C      : positive := words(65535);
+  type exchange_state_t is (
+    wait_request, send_payload, send_header, wait_completion, read_result_data, finish_command, result_ready
+  );
+  type recovery_t is (normal, reset_required, restart_required);
+  signal dispatch_error_s : byte_t;
+  signal completion_s : fsm_header_out_t;
+  signal byte_count_s : natural range 0 to 65535;
+  signal exchange_state_r : exchange_state_t;
+  signal exchange_state_nr : exchange_state_t;
+  signal active_request_r : request_t;
+  signal active_request_nr : request_t;
+  signal active_header_r : word_t;
+  signal active_header_nr : word_t;
+  signal payload_index_r : natural range 0 to PAYLOAD_WORDS_C - 1;
+  signal payload_index_nr : natural range 0 to PAYLOAD_WORDS_C - 1;
+  signal expected_bytes_r : natural range 0 to MAX_DATA_BYTES_G;
+  signal expected_bytes_nr : natural range 0 to MAX_DATA_BYTES_G;
+  signal remaining_words_r : natural range 0 to PHY_WORDS_C;
+  signal remaining_words_nr : natural range 0 to PHY_WORDS_C;
+  signal read_index_r : natural range 0 to DATA_WORDS_C - 1;
+  signal read_index_nr : natural range 0 to DATA_WORDS_C - 1;
+  signal wait_cycles_r : natural range 0 to RDATA_WAIT_CYCLES_G - 1;
+  signal wait_cycles_nr : natural range 0 to RDATA_WAIT_CYCLES_G - 1;
+  signal error_code_r : byte_t;
+  signal error_code_nr : byte_t;
+  signal nand_status_r : byte_t;
+  signal nand_status_nr : byte_t;
+  signal status_phase_r : std_logic;
+  signal status_phase_nr : std_logic;
+  signal page_open_r : std_logic;
+  signal page_open_nr : std_logic;
+  signal recovery_r : recovery_t;
+  signal recovery_nr : recovery_t;
+  signal exchange_bank_r : natural range 0 to 1;
+  signal exchange_bank_nr : natural range 0 to 1;
+begin
+  request_ready_o <= '1' when exchange_state_r = wait_request else '0';
+  result_valid_o <= '1' when exchange_state_r = result_ready else '0';
+  hdr_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_header and hdr_in_full_i = '0' else '0';
+  hdr_in_data_o <= active_header_r;
+  payload_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_payload and
+                                 payload_in_full_i = '0' else '0';
+  payload_in_data_o <= carry_i when payload_index_r = buffered_words_i else payload_rd_data_i;
+  hdr_out_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = wait_completion and
+                              hdr_out_empty_i = '0' else '0';
+  rdata_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = read_result_data and rdata_empty_i = '0' else '0';
+
+  -- Запросы, заблокированные восстановлением или отсутствием открытой страницы,
+  -- сразу получают ответ об ошибке.
+  dispatch_error_s <= NEED_RESTART_C when recovery_r = restart_required else
+                      NEED_RESET_C when recovery_r = reset_required and request_i.command /= ONFI_RESET else
+                      NO_OPEN_PAGE_C when request_i.command = ONFI_CHANGE_READ_COLUMN and page_open_r = '0' else
+                      SUCCESS_C;
+
+  payload_start_o <= '1' when dispatch_error_s = SUCCESS_C and payload_words_i /= 0 else '0';
+  payload_done_o <= '1' when payload_in_wr_en_o = '1' and payload_index_r + 1 = payload_words_i else '0';
+  completion_s <= vector_to_fsm_header_out(hdr_out_data_i);
+  byte_count_s <= to_integer(unsigned(completion_s.byte_cnt)) when hdr_out_rd_en_o = '1' else 0;
+
+  result_request_o <= active_request_r;
+  expected_bytes_o <= expected_bytes_r;
+  error_code_o <= error_code_r;
+  nand_status_o <= nand_status_r;
+  status_phase_o <= status_phase_r;
+  result_bank_o <= exchange_bank_r;
+  result_wr_en_o <= '1' when rdata_rd_en_o = '1' and error_code_r = SUCCESS_C and status_phase_r = '0' else '0';
+  result_wr_addr_o <= exchange_bank_r * DATA_WORDS_C + read_index_r;
+  result_wr_data_o <= valid_bytes(rdata_data_i, expected_bytes_r - 8 * read_index_r)
+    when expected_bytes_r > 8 * read_index_r else (others => '0');
+
+  registers : process (clk_i, rst_ni) is
+  begin
+    if rst_ni = '0' then
+      exchange_state_r <= wait_request;
+      active_request_r <= EMPTY_REQUEST_C;
+      active_header_r <= (others => '0');
+      payload_index_r <= 0;
+      expected_bytes_r <= 0;
+      remaining_words_r <= 0;
+      read_index_r <= 0;
+      wait_cycles_r <= 0;
+      error_code_r <= SUCCESS_C;
+      nand_status_r <= (others => '0');
+      status_phase_r <= '0';
+      page_open_r <= '0';
+      recovery_r <= normal;
+      exchange_bank_r <= 0;
+    elsif rising_edge(clk_i) then
+      exchange_state_r <= exchange_state_nr;
+      active_request_r <= active_request_nr;
+      active_header_r <= active_header_nr;
+      payload_index_r <= payload_index_nr;
+      expected_bytes_r <= expected_bytes_nr;
+      remaining_words_r <= remaining_words_nr;
+      read_index_r <= read_index_nr;
+      wait_cycles_r <= wait_cycles_nr;
+      error_code_r <= error_code_nr;
+      nand_status_r <= nand_status_nr;
+      status_phase_r <= status_phase_nr;
+      page_open_r <= page_open_nr;
+      recovery_r <= recovery_nr;
+      exchange_bank_r <= exchange_bank_nr;
+    end if;
+  end process registers;
+
+  actions : process (all) is
+  begin
+    exchange_state_nr <= exchange_state_r;
+    active_request_nr <= active_request_r;
+    active_header_nr <= active_header_r;
+    payload_index_nr <= payload_index_r;
+    expected_bytes_nr <= expected_bytes_r;
+    remaining_words_nr <= remaining_words_r;
+    read_index_nr <= read_index_r;
+    wait_cycles_nr <= wait_cycles_r;
+    error_code_nr <= error_code_r;
+    nand_status_nr <= nand_status_r;
+    status_phase_nr <= status_phase_r;
+    page_open_nr <= page_open_r;
+    recovery_nr <= recovery_r;
+    exchange_bank_nr <= exchange_bank_r;
+
+    -- Синхронная RAM: при остановке оставляем адрес текущего слова.
+    payload_rd_addr_o <= 0;
+    if exchange_state_r = send_payload and payload_index_r < buffered_words_i then
+      payload_rd_addr_o <= payload_index_r;
+      if payload_in_wr_en_o = '1' and payload_index_r + 1 < buffered_words_i then
+        payload_rd_addr_o <= payload_index_r + 1;
+      end if;
+    end if;
+
+    case exchange_state_r is
+      when wait_request =>
+        if request_valid_i = '1' then
+          active_request_nr <= request_i;
+          active_header_nr <= header_i;
+          payload_index_nr <= 0;
+          status_phase_nr <= '0';
+          nand_status_nr <= (others => '0');
+          error_code_nr <= dispatch_error_s;
+          if request_i.command = ONFI_GET_FEATURES then
+            expected_bytes_nr <= 4;
+          elsif is_read_command(request_i.command) then
+            expected_bytes_nr <= request_i.length;
+          else
+            expected_bytes_nr <= 0;
+          end if;
+          if dispatch_error_s /= SUCCESS_C then
+            exchange_state_nr <= result_ready;
+          else
+            if request_i.command /= ONFI_READ and request_i.command /= ONFI_CHANGE_READ_COLUMN then
+              page_open_nr <= '0';
+            end if;
+            if payload_words_i = 0 then
+              exchange_state_nr <= send_header;
+            else
+              exchange_state_nr <= send_payload;
+            end if;
+          end if;
+        end if;
+
+      -- Только после приёма последнего слова разрешаем заголовок.
+      when send_payload =>
+        if payload_in_wr_en_o = '1' then
+          if payload_index_r + 1 = payload_words_i then
+            exchange_state_nr <= send_header;
+          else
+            payload_index_nr <= payload_index_r + 1;
+          end if;
+        end if;
+
+      when send_header =>
+        if hdr_in_wr_en_o = '1' then
+          exchange_state_nr <= wait_completion;
+        end if;
+
+      when wait_completion =>
+        if hdr_out_rd_en_o = '1' then
+          remaining_words_nr <= words(byte_count_s);
+          read_index_nr <= 0;
+          wait_cycles_nr <= 0;
+          -- Неверные ID или RSV имеют приоритет над таймаутом NAND.
+          if completion_s.id /= active_request_r.id or
+             hdr_out_data_i(63 downto 33) /= (63 downto 33 => '0') then
+            error_code_nr <= PHY_CONTRACT_C;
+          elsif completion_s.status = '1' then
+            error_code_nr <= PHY_TIMEOUT_C;
+          elsif byte_count_s /= expected_bytes_r then
+            error_code_nr <= PHY_CONTRACT_C;
+          end if;
+          if byte_count_s = 0 then
+            exchange_state_nr <= finish_command;
+          else
+            exchange_state_nr <= read_result_data;
+          end if;
+        end if;
+
+      when read_result_data =>
+        -- Вычитываем объявленные слова и при ошибке заголовка.
+        -- Приём слова на предельном такте имеет приоритет над истечением ожидания.
+        if rdata_rd_en_o = '1' then
+          remaining_words_nr <= remaining_words_r - 1;
+          wait_cycles_nr <= 0;
+          if error_code_r = SUCCESS_C then
+            if status_phase_r = '1' then
+              nand_status_nr <= rdata_data_i(7 downto 0);
+            elsif remaining_words_r > 1 then
+              read_index_nr <= read_index_r + 1;
+            end if;
+          end if;
+          if remaining_words_r = 1 then
+            exchange_state_nr <= finish_command;
+          end if;
+        elsif wait_cycles_r = RDATA_WAIT_CYCLES_G - 1 then
+          error_code_nr <= PHY_CONTRACT_C;
+          page_open_nr <= '0';
+          recovery_nr <= restart_required;
+          exchange_state_nr <= result_ready;
+        else
+          wait_cycles_nr <= wait_cycles_r + 1;
+        end if;
+
+      when finish_command =>
+        if error_code_r /= SUCCESS_C then
+          page_open_nr <= '0';
+          if error_code_r = PHY_CONTRACT_C then
+            recovery_nr <= restart_required;
+          else
+            recovery_nr <= reset_required;
+          end if;
+          exchange_state_nr <= result_ready;
+        elsif status_phase_r = '1' then
+          if nand_status_r(6) = '0' then
+            error_code_nr <= NAND_NOT_RDY_C;
+            recovery_nr <= reset_required;
+          elsif nand_status_r(0) = '1' then
+            error_code_nr <= NAND_FAIL_C;
+          end if;
+          exchange_state_nr <= result_ready;
+        elsif active_request_r.command = ONFI_PAGE_PROGRAM or active_request_r.command = ONFI_BLOCK_ERASE then
+          -- Внутренний Read Status сохраняет ID исходного запроса и возвращает один байт.
+          active_header_nr <= phy_header(active_request_r.id, x"70", x"00", '0', 0, 0, 1);
+          expected_bytes_nr <= 1;
+          status_phase_nr <= '1';
+          exchange_state_nr <= send_header;
+        else
+          if active_request_r.command = ONFI_READ or active_request_r.command = ONFI_CHANGE_READ_COLUMN then
+            page_open_nr <= '1';
+          elsif active_request_r.command = ONFI_RESET then
+            recovery_nr <= normal;
+          end if;
+          exchange_state_nr <= result_ready;
+        end if;
+
+      when result_ready =>
+        if result_ready_i = '1' then
+          exchange_bank_nr <= 1 - exchange_bank_r;
+          exchange_state_nr <= wait_request;
+        end if;
+    end case;
+  end process actions;
+end architecture rtl;
