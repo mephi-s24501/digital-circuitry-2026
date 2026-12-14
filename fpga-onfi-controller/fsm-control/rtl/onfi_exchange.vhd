@@ -89,6 +89,8 @@ architecture rtl of onfi_exchange is
   signal page_open_nr : std_logic;
   signal recovery_r : recovery_t;
   signal recovery_nr : recovery_t;
+  signal source_sync_r : std_logic;
+  signal source_sync_nr : std_logic;
   signal exchange_bank_r : natural range 0 to 1;
   signal exchange_bank_nr : natural range 0 to 1;
 begin
@@ -103,11 +105,15 @@ begin
                               hdr_out_empty_i = '0' else '0';
   rdata_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = read_result_data and rdata_empty_i = '0' else '0';
 
-  -- Запросы, заблокированные восстановлением или отсутствием открытой страницы,
-  -- сразу получают ответ об ошибке.
+  -- Состояние проверяется при выдаче запроса, после завершения предыдущей команды.
   dispatch_error_s <= NEED_RESTART_C when recovery_r = restart_required else
                       NEED_RESET_C when recovery_r = reset_required and request_i.command /= ONFI_RESET else
+                      request_i.validation_error when request_i.validation_error /= SUCCESS_C else
                       NO_OPEN_PAGE_C when request_i.command = ONFI_CHANGE_READ_COLUMN and page_open_r = '0' else
+                      REQUEST_DDR_C when source_sync_r = '1' and
+                                         (request_i.command = ONFI_READ or request_i.command = ONFI_PAGE_PROGRAM or
+                                          request_i.command = ONFI_CHANGE_READ_COLUMN) and
+                                         (request_i.odd_column = '1' or request_i.length mod 2 /= 0) else
                       SUCCESS_C;
 
   payload_start_o <= '1' when dispatch_error_s = SUCCESS_C and payload_words_i /= 0 else '0';
@@ -142,6 +148,7 @@ begin
       status_phase_r <= '0';
       page_open_r <= '0';
       recovery_r <= normal;
+      source_sync_r <= '0';
       exchange_bank_r <= 0;
     elsif rising_edge(clk_i) then
       exchange_state_r <= exchange_state_nr;
@@ -157,6 +164,7 @@ begin
       status_phase_r <= status_phase_nr;
       page_open_r <= page_open_nr;
       recovery_r <= recovery_nr;
+      source_sync_r <= source_sync_nr;
       exchange_bank_r <= exchange_bank_nr;
     end if;
   end process registers;
@@ -176,6 +184,7 @@ begin
     status_phase_nr <= status_phase_r;
     page_open_nr <= page_open_r;
     recovery_nr <= recovery_r;
+    source_sync_nr <= source_sync_r;
     exchange_bank_nr <= exchange_bank_r;
 
     -- Синхронная RAM: при остановке оставляем адрес текущего слова.
@@ -196,16 +205,13 @@ begin
           status_phase_nr <= '0';
           nand_status_nr <= (others => '0');
           error_code_nr <= dispatch_error_s;
-          if request_i.command = ONFI_GET_FEATURES then
-            expected_bytes_nr <= 4;
-          elsif is_read_command(request_i.command) then
-            expected_bytes_nr <= request_i.length;
-          else
-            expected_bytes_nr <= 0;
-          end if;
+          expected_bytes_nr <= 0;
           if dispatch_error_s /= SUCCESS_C then
             exchange_state_nr <= result_ready;
           else
+            if is_read_command(request_i.command) and request_i.length <= MAX_DATA_BYTES_G then
+              expected_bytes_nr <= request_i.length;
+            end if;
             if request_i.command /= ONFI_READ and request_i.command /= ONFI_CHANGE_READ_COLUMN then
               page_open_nr <= '0';
             end if;
@@ -306,6 +312,9 @@ begin
             page_open_nr <= '1';
           elsif active_request_r.command = ONFI_RESET then
             recovery_nr <= normal;
+            source_sync_nr <= '0';
+          elsif active_request_r.command = ONFI_SET_FEATURES then
+            source_sync_nr <= '1';
           end if;
           exchange_state_nr <= result_ready;
         end if;

@@ -6,19 +6,18 @@ use work.Onfi_Pkg.all;
 package onfi_fsm_pkg is
   subtype id_t is std_logic_vector(15 downto 0);
   subtype word_t is std_logic_vector(63 downto 0);
+  subtype request_length_t is natural range 0 to 1023;
 
   type request_t is record
     opcode      : byte_t;
     command     : onfi_command_t;
     id          : id_t;
-    length      : natural range 0 to 1023;
+    length      : request_length_t;
     first_mask  : byte_t;
     last_mask   : byte_t;
+    odd_column  : std_logic;
+    validation_error : byte_t;
   end record request_t;
-
-  constant EMPTY_REQUEST_C : request_t := (
-    opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => 0, first_mask => x"FF", last_mask => x"FF"
-  );
 
   -- Коды результата в заголовке ответа Master.
   constant SUCCESS_C       : byte_t := x"00";
@@ -29,6 +28,17 @@ package onfi_fsm_pkg is
   constant NEED_RESET_C    : byte_t := x"86";
   constant NEED_RESTART_C  : byte_t := x"87";
   constant NO_OPEN_PAGE_C  : byte_t := x"88";
+  constant REQUEST_RSV_C   : byte_t := x"89";
+  constant REQUEST_ADDR_C  : byte_t := x"8A";
+  constant REQUEST_LEN_C   : byte_t := x"8B";
+  constant REQUEST_DATA_C  : byte_t := x"8C";
+  constant REQUEST_DDR_C   : byte_t := x"8D";
+  constant REQUEST_OPCODE_C : byte_t := x"8E";
+
+  constant EMPTY_REQUEST_C : request_t := (
+    opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => 0,
+    first_mask => x"FF", last_mask => x"FF", odd_column => '0', validation_error => SUCCESS_C
+  );
 
   function words(bytes : natural) return natural;
   function phy_header(

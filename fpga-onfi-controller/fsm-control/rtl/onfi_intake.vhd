@@ -7,6 +7,8 @@ use work.onfi_fsm_pkg.all;
 entity onfi_intake is
   generic (
     PAGE_DATA_BYTES_G    : positive := 2048;
+    PAGES_PER_BLOCK_G    : positive := 64;
+    BLOCKS_PER_LUN_G     : positive := 1024;
     COL_CYCLES_G         : positive range 1 to 2 := 2;
     ROW_CYCLES_G         : positive range 1 to 4 := 3;
     MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023
@@ -30,6 +32,7 @@ entity onfi_intake is
     carry_o             : out word_t;
     payload_start_i     : in  std_logic;
     payload_done_i      : in  std_logic;
+    payload_wr_en_o     : out std_logic;
     payload_wr_addr_o   : out natural range 0 to words(MAX_DATA_BYTES_G) - 1;
     payload_wr_data_o   : out word_t
   );
@@ -54,19 +57,84 @@ architecture rtl of onfi_intake is
       when x"07" => return (cmd1 => x"05", cmd2 => x"E0");
       when x"09" => return (cmd1 => x"EF", cmd2 => x"00");
       when x"0A" => return (cmd1 => x"EE", cmd2 => x"00");
-      when others => return (cmd1 => x"FF", cmd2 => x"00"); -- Остальные коды отсекает Slave.
+      when others => return (cmd1 => x"01", cmd2 => x"00"); -- op_to_command возвращает ONFI_ERROR.
     end case;
   end function nand_opcodes;
 
   constant PAGE_SHIFT_C     : natural := clog2(PAGE_DATA_BYTES_G);
+  constant LUN_PAGES_C      : unsigned(63 downto 0) :=
+    to_unsigned(PAGES_PER_BLOCK_G, 32) * to_unsigned(BLOCKS_PER_LUN_G, 32);
+  constant BLOCK_ROW_MASK_C : unsigned(31 downto 0) := to_unsigned(PAGES_PER_BLOCK_G - 1, 32);
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
-  type intake_state_t is (wait_word_0, wait_word_1, read_write_data, request_ready);
+  constant REQ_WORDS_C      : positive := words(request_length_t'high);
+  type intake_state_t is (wait_word_0, wait_word_1, read_write_data, discard_write_data, request_ready);
+
+  function check_parameters(
+    command : onfi_command_t;
+    address : unsigned(31 downto 0);
+    row : unsigned(31 downto 0);
+    column : unsigned(31 downto 0);
+    length : request_length_t
+  ) return byte_t is
+    constant PAGE_BYTES_C : unsigned(32 downto 0) := to_unsigned(PAGE_DATA_BYTES_G, 33);
+  begin
+    if length > MAX_DATA_BYTES_G then
+      return REQUEST_LEN_C;
+    end if;
+
+    case command is
+      when ONFI_READ | ONFI_PAGE_PROGRAM =>
+        if row >= LUN_PAGES_C then
+          return REQUEST_ADDR_C;
+        elsif length = 0 or resize(column, 33) + length > PAGE_BYTES_C then
+          return REQUEST_LEN_C;
+        end if;
+      when ONFI_CHANGE_READ_COLUMN =>
+        if address >= PAGE_BYTES_C then
+          return REQUEST_ADDR_C;
+        elsif length = 0 or resize(address, 33) + length > PAGE_BYTES_C then
+          return REQUEST_LEN_C;
+        end if;
+      when ONFI_BLOCK_ERASE =>
+        if row >= LUN_PAGES_C or column /= 0 or (row and BLOCK_ROW_MASK_C) /= 0 then
+          return REQUEST_ADDR_C;
+        elsif length /= 0 then
+          return REQUEST_LEN_C;
+        end if;
+      when ONFI_READ_ID =>
+        if address /= 16#00# and address /= 16#20# then
+          return REQUEST_ADDR_C;
+        elsif (address = 16#00# and length /= 2) or (address = 16#20# and length /= 4) then
+          return REQUEST_LEN_C;
+        end if;
+      when ONFI_READ_PARAMETER_PAGE =>
+        if address /= 0 then
+          return REQUEST_ADDR_C;
+        elsif length /= 256 and length /= 768 then
+          return REQUEST_LEN_C;
+        end if;
+      when ONFI_RESET =>
+        if address /= 0 then
+          return REQUEST_ADDR_C;
+        elsif length /= 0 then
+          return REQUEST_LEN_C;
+        end if;
+      when ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
+        if address /= 1 then
+          return REQUEST_ADDR_C;
+        elsif length /= 4 then
+          return REQUEST_LEN_C;
+        end if;
+      when others =>
+        return REQUEST_OPCODE_C;
+    end case;
+    return SUCCESS_C;
+  end function check_parameters;
 
   signal opcodes_s : nand_opcodes_t;
   signal col_count_s : natural range 0 to 2;
   signal row_count_s : natural range 0 to 4;
-  signal write_length_s : natural range 0 to MAX_DATA_BYTES_G;
   signal remaining_s : natural range 0 to MAX_DATA_BYTES_G;
   signal address_s : unsigned(31 downto 0);
   signal row_s : unsigned(31 downto 0);
@@ -91,6 +159,8 @@ architecture rtl of onfi_intake is
   signal payload_words_nr : natural range 0 to PAYLOAD_WORDS_C;
   signal intake_index_r : natural range 0 to DATA_WORDS_C - 1;
   signal intake_index_nr : natural range 0 to DATA_WORDS_C - 1;
+  signal discard_words_r : natural range 0 to REQ_WORDS_C;
+  signal discard_words_nr : natural range 0 to REQ_WORDS_C;
   signal buffered_words_r : natural range 0 to DATA_WORDS_C;
   signal buffered_words_nr : natural range 0 to DATA_WORDS_C;
   signal carry_word_r : word_t;
@@ -109,8 +179,9 @@ begin
   req_hdr_rd_en_o <= '1' when rst_ni = '1' and req_hdr_empty_i = '0' and
                               ((intake_state_r = wait_word_0 and payload_busy_r = '0') or
                                intake_state_r = wait_word_1) else '0';
-  req_wdata_rd_en_o <= '1' when rst_ni = '1' and intake_state_r = read_write_data and
-                                req_wdata_empty_i = '0' else '0';
+  req_wdata_rd_en_o <= '1' when rst_ni = '1' and req_wdata_empty_i = '0' and
+                               (intake_state_r = read_write_data or intake_state_r = discard_write_data) else '0';
+  payload_wr_en_o <= req_wdata_rd_en_o when intake_state_r = read_write_data else '0';
 
   opcodes_s <= nand_opcodes(req_hdr_data_i(7 downto 0));
   with intake_request_r.command select col_count_s <=
@@ -120,9 +191,6 @@ begin
   with intake_request_r.command select row_count_s <=
     ROW_CYCLES_G when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
     0 when others;
-  write_length_s <= intake_request_r.length when intake_request_r.command = ONFI_PAGE_PROGRAM or
-                                                intake_request_r.command = ONFI_SET_FEATURES else 0;
-
   address_s <= unsigned(req_hdr_data_i(63 downto 32));
   row_s <= shift_right(address_s, PAGE_SHIFT_C);
   column_s <= address_s - shift_left(row_s, PAGE_SHIFT_C);
@@ -152,6 +220,7 @@ begin
       address_bytes_r <= 0;
       payload_words_r <= 0;
       intake_index_r <= 0;
+      discard_words_r <= 0;
       buffered_words_r <= 0;
       payload_busy_r <= '0';
       carry_word_r <= (others => '0');
@@ -164,6 +233,7 @@ begin
       address_bytes_r <= address_bytes_nr;
       payload_words_r <= payload_words_nr;
       intake_index_r <= intake_index_nr;
+      discard_words_r <= discard_words_nr;
       buffered_words_r <= buffered_words_nr;
       carry_word_r <= carry_word_nr;
       payload_busy_r <= payload_busy_nr;
@@ -171,6 +241,8 @@ begin
   end process registers;
 
   actions : process (all) is
+    variable validation_error_v : byte_t;
+    variable write_length_v : request_length_t;
   begin
     intake_state_nr <= intake_state_r;
     intake_request_nr <= intake_request_r;
@@ -180,6 +252,7 @@ begin
     address_bytes_nr <= address_bytes_r;
     payload_words_nr <= payload_words_r;
     intake_index_nr <= intake_index_r;
+    discard_words_nr <= discard_words_r;
     buffered_words_nr <= buffered_words_r;
     carry_word_nr <= carry_word_r;
     payload_busy_nr <= payload_busy_r;
@@ -194,6 +267,11 @@ begin
           intake_request_nr.opcode <= req_hdr_data_i(7 downto 0);
           intake_request_nr.id <= req_hdr_data_i(23 downto 8);
           intake_request_nr.length <= to_integer(unsigned(req_hdr_data_i(33 downto 24)));
+          if req_hdr_data_i(63 downto 34) /= (63 downto 34 => '0') then
+            intake_request_nr.validation_error <= REQUEST_RSV_C;
+          else
+            intake_request_nr.validation_error <= SUCCESS_C;
+          end if;
           intake_opcodes_nr <= opcodes_s;
           if is_first_cycle_op(opcodes_s.cmd1) then
             intake_cmd2_en_nr <= '1';
@@ -209,6 +287,22 @@ begin
         if req_hdr_rd_en_o = '1' then
           intake_request_nr.first_mask <= req_hdr_data_i(23 downto 16);
           intake_request_nr.last_mask <= req_hdr_data_i(31 downto 24);
+          intake_request_nr.odd_column <= column_s(0);
+          if intake_request_r.command = ONFI_CHANGE_READ_COLUMN then
+            intake_request_nr.odd_column <= address_s(0);
+          end if;
+          if intake_request_r.validation_error /= SUCCESS_C or req_hdr_data_i(15 downto 0) /= x"0000" then
+            validation_error_v := REQUEST_RSV_C;
+          else
+            validation_error_v := check_parameters(
+              intake_request_r.command, address_s, row_s, column_s, intake_request_r.length
+            );
+          end if;
+          intake_request_nr.validation_error <= validation_error_v;
+          write_length_v := 0;
+          if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES then
+            write_length_v := intake_request_r.length;
+          end if;
           carry_word_nr <= (others => '0');
           case intake_request_r.command is
             when ONFI_READ | ONFI_PAGE_PROGRAM =>
@@ -231,12 +325,22 @@ begin
             col_count_s, row_count_s, intake_request_r.length
           );
           address_bytes_nr <= col_count_s + row_count_s;
-          payload_words_nr <= words(col_count_s + row_count_s + write_length_s);
           intake_index_nr <= 0;
           buffered_words_nr <= 0;
-          if write_length_s = 0 then
+          if validation_error_v /= SUCCESS_C then
+            payload_words_nr <= 0;
+            if write_length_v = 0 then
+              intake_state_nr <= request_ready;
+            else
+              -- LENGTH в заголовке определяет границу данных даже при ошибке.
+              discard_words_nr <= words(write_length_v);
+              intake_state_nr <= discard_write_data;
+            end if;
+          elsif write_length_v = 0 then
+            payload_words_nr <= words(col_count_s + row_count_s);
             intake_state_nr <= request_ready;
           else
+            payload_words_nr <= words(col_count_s + row_count_s + write_length_v);
             intake_state_nr <= read_write_data;
           end if;
         end if;
@@ -244,11 +348,24 @@ begin
       when read_write_data =>
         if req_wdata_rd_en_o = '1' then
           carry_word_nr <= std_logic_vector(packed_s(127 downto 64));
+          -- Для Set Features заголовок уже подтвердил длину 4.
+          if intake_request_r.command = ONFI_SET_FEATURES and req_wdata_data_i(31 downto 0) /= x"00000010" then
+            intake_request_nr.validation_error <= REQUEST_DATA_C;
+            payload_words_nr <= 0;
+          end if;
           if intake_index_r + 1 = words(intake_request_r.length) then
             buffered_words_nr <= intake_index_r + 1;
             intake_state_nr <= request_ready;
           else
             intake_index_nr <= intake_index_r + 1;
+          end if;
+        end if;
+
+      when discard_write_data =>
+        if req_wdata_rd_en_o = '1' then
+          discard_words_nr <= discard_words_r - 1;
+          if discard_words_r = 1 then
+            intake_state_nr <= request_ready;
           end if;
         end if;
 

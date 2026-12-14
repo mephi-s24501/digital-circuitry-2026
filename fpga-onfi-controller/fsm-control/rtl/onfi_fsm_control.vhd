@@ -73,6 +73,7 @@ architecture rtl of onfi_fsm_control is
   signal carry_s : word_t;
   signal payload_start_s : std_logic;
   signal payload_done_s : std_logic;
+  signal payload_wr_en_s : std_logic;
   signal payload_wr_addr_s : natural range 0 to words(MAX_DATA_BYTES_G) - 1;
   signal payload_wr_data_s : word_t;
   signal payload_rd_addr_s : natural range 0 to words(MAX_DATA_BYTES_G) - 1;
@@ -104,6 +105,8 @@ begin
   u_intake : entity work.onfi_intake
     generic map (
       PAGE_DATA_BYTES_G => PAGE_DATA_BYTES_G,
+      PAGES_PER_BLOCK_G => PAGES_PER_BLOCK_G,
+      BLOCKS_PER_LUN_G => BLOCKS_PER_LUN_G,
       COL_CYCLES_G => COL_CYCLES_G,
       ROW_CYCLES_G => ROW_CYCLES_G,
       MAX_DATA_BYTES_G => MAX_DATA_BYTES_G
@@ -126,6 +129,7 @@ begin
       carry_o => carry_s,
       payload_start_i => payload_start_s,
       payload_done_i => payload_done_s,
+      payload_wr_en_o => payload_wr_en_s,
       payload_wr_addr_o => payload_wr_addr_s,
       payload_wr_data_o => payload_wr_data_s
     );
@@ -209,7 +213,7 @@ begin
   buffers : process (clk_i) is
   begin
     if rising_edge(clk_i) then
-      if req_wdata_rd_en_o = '1' then
+      if payload_wr_en_s = '1' then
         write_buffer_r(payload_wr_addr_s) <= payload_wr_data_s;
       end if;
       payload_rd_data_s <= write_buffer_r(payload_rd_addr_s);
