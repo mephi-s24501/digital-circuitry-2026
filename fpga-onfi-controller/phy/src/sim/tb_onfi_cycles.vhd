@@ -1,9 +1,9 @@
 library ieee;
-use ieee.std_logic_1164.all;
-
+  use ieee.std_logic_1164.all;
 library work;
-use work.Onfi_Pkg.all;
-use work.onfi_phy_pkg.all;
+  use work.Onfi_Pkg.all;
+  use work.onfi_phy_pkg.all;
+library nand_sim;
 
 -- Только соединение компонентов. Сценарий находится в cycle_tester.
 entity tb_onfi_cycles is
@@ -20,6 +20,7 @@ architecture sim of tb_onfi_cycles is
   signal clk_en_s  : std_logic := '1';
   signal ce_n_s    : std_logic := '0';
   signal wp_n_s    : std_logic := '1';
+  signal rb_n_s    : std_logic;
 
   signal req_async_s : onfi_cycle_req_t;
   signal rsp_async_s : onfi_cycle_rsp_t;
@@ -47,12 +48,16 @@ architecture sim of tb_onfi_cycles is
   signal dq_in_l_s : byte_t;
   signal dqs_in_s  : std_logic;
 
-  signal dq_io  : std_logic_vector(7 downto 0);
-  signal dqs_io : std_logic_vector(0 downto 0);
-  signal rb_n_s : std_logic;
-
-  signal nand_cle_s : std_logic;
-  signal nand_ale_s : std_logic;
+  -- PHY <-> NAND physical interface.
+  signal nand_dq_s       : std_logic_vector(7 downto 0);
+  signal nand_cle_s      : std_logic;
+  signal nand_ale_s      : std_logic;
+  signal nand_clk_we_n_s : std_logic;
+  signal nand_wr_re_n_s  : std_logic;
+  signal nand_dqs_s      : std_logic_vector(0 downto 0);
+  signal nand_ce_n_s     : std_logic;
+  signal nand_wp_n_s     : std_logic;
+  signal nand_rb_n_s     : std_logic;
 
 begin
 
@@ -75,15 +80,12 @@ begin
   rx_valid_s <= rx_valid_async_s or rx_valid_sync_s;
   rx_data_s  <= rx_data_async_s when mode_ss_s = '0' else rx_data_sync_s;
 
-  -- NAND видит CLE/ALE текущего режима.
-  nand_cle_s <= bus_async_s.cle when mode_ss_s = '0' else bus_sync_s.cle;
-  nand_ale_s <= bus_async_s.ale when mode_ss_s = '0' else bus_sync_s.ale;
-
   tester_inst : entity work.cycle_tester
     port map (
       clk_i       => clk_logic_s,
       rst_ni      => rst_n_s,
       mode_ss_o   => mode_ss_s,
+      rb_n_i      => rb_n_s, -- TODO: add it
       req_async_o => req_async_s,
       rsp_async_i => rsp_async_s,
       req_sync_o  => req_sync_s,
@@ -108,16 +110,16 @@ begin
       wp_n_i        => wp_n_s,
       bus_async_i   => bus_async_s,
       bus_sync_i    => bus_sync_s,
-      ce_n_o        => open,
-      wp_n_o        => open,
-      cle_o         => open,
-      ale_o         => open,
-      we_n_o        => open,
-      re_n_o        => open,
-      dq_io         => dq_io,
-      dqs_io        => dqs_io,
-      rb_n_i        => rb_n_s,
-      rb_n_o        => open,
+      ce_n_o        => nand_ce_n_s,
+      wp_n_o        => nand_wp_n_s,
+      cle_o         => nand_cle_s,
+      ale_o         => nand_ale_s,
+      we_n_o        => nand_clk_we_n_s,
+      re_n_o        => nand_wr_re_n_s,
+      dq_io         => nand_dq_s,
+      dqs_io        => nand_dqs_s,
+      rb_n_i        => nand_rb_n_s,
+      rb_n_o        => rb_n_s,
       dq_in_h_o     => dq_in_h_s,
       dq_in_l_o     => dq_in_l_s,
       dqs_in_o      => dqs_in_s
@@ -158,21 +160,23 @@ begin
       dqs_in_i   => dqs_in_s
     );
 
-  nand_inst : entity work.nand_model_behavioral
+  nand_model_inst : entity nand_sim.nand_model
     port map (
-      clk_logic_i   => clk_logic_s,
-      clk_onfi_i    => clk_onfi_s,
-      clk_onfi_90_i => clk_onfi_90_s,
-      rst_ni        => rst_n_s,
-      mode_ss_i     => mode_ss_s,
-      cle_i         => nand_cle_s,
-      ale_i         => nand_ale_s,
-      we_n_i        => bus_async_s.we_n,
-      re_n_i        => bus_async_s.re_n,
-      wr_i          => bus_sync_s.wr,
-      dq_io         => dq_io,
-      dqs_io        => dqs_io,
-      rb_n_o        => rb_n_s
+      Dq_Io    => nand_dq_s,
+      Cle      => nand_cle_s,
+      Ale      => nand_ale_s,
+      Clk_We_n => nand_clk_we_n_s,
+      Wr_Re_n  => nand_wr_re_n_s,
+      Dqs      => nand_dqs_s(0),
+      Ce_n     => nand_ce_n_s,
+      Wp_n     => nand_wp_n_s,
+      Rb_n     => nand_rb_n_s,
+
+      -- ONFI extensions not used by the controller.
+      ENi   => '1',
+      ENo   => open,
+      Dqs_c => open,
+      Re_c  => '1'
     );
 
 end architecture;
