@@ -19,7 +19,7 @@ entity cycle_tester is
   generic (
     -- ONFI 2.0, §2.15.1: после подачи питания R/B# не определён первые 50 мкс,
     -- а в Ready (единица) обязан перейти не позднее 1 мс.
-    G_POWER_UP_TIME : time := 1 ms;
+    G_POWER_UP_TIME : time := 50 us;
     -- Страховка на случай, если модель не отпустит R/B#.
     G_RB_TIMEOUT    : time := 5 ms
   );
@@ -187,6 +187,19 @@ begin
       wait until rising_edge(clk_i);
     end procedure;
 
+    -- Первая команда после power-up — Reset (FFh).
+    -- Модель NAND уходит в busy на tRST (для Micron — 1 мс после power-up).
+    procedure reset_nand is
+    begin
+      set_tx_1(x"FF");
+      async_cycle(CYCLE_CMD, 1, 0, '0');
+      tx_active_r <= '0';
+      -- R/B# опускается после tWB (200 нс для async Mode 0),
+      -- поэтому сначала даём ему время стать busy, затем ждём Ready.
+      wait for 300 ns;
+      wait_rb_ready;
+    end procedure;
+
   begin
     req_async_o <= (kind => CYCLE_IDLE, start => '0', len => 0,
                     delay_ns => 0, repeat => '0');
@@ -199,6 +212,9 @@ begin
     wait for G_POWER_UP_TIME;
     wait_rb_ready;
 
+    -- 0. Reset (FFh) — обязательная первая команда после power-up.
+    reset_nand;
+
     -- 1. Async Read Status 70h.
     set_tx_1(x"70");
     async_cycle(CYCLE_CMD, 1, 0, '0');
@@ -210,7 +226,9 @@ begin
     async_cycle(CYCLE_DOUT, 1, 0, '0');
     wait for 20 ns;
     assert rx_count_r >= 1 and rx_byte_r = x"E0"
-      report "Async Read Status: unexpected status byte" severity failure;
+      report "Async Read Status: unexpected status byte " &
+             to_hstring(rx_byte_r) & " (count=" & integer'image(rx_count_r) & ")"
+      severity failure;
     report "Async Read Status OK: " & to_hstring(rx_byte_r);
 
     -- 2. Async Set Features: EFh, FA=01h, P1..P4 = 10 00 00 00.
@@ -244,7 +262,9 @@ begin
     sync_cycle(CYCLE_DOUT, 1, 0, '1');
     wait for 100 ns;
     assert rx_count_r >= 1 and rx_byte_r = x"E0"
-      report "Sync Read Status: unexpected status byte" severity failure;
+      report "Sync Read Status: unexpected status byte " &
+             to_hstring(rx_byte_r) & " (count=" & integer'image(rx_count_r) & ")"
+      severity failure;
     report "Sync Read Status OK: " & to_hstring(rx_byte_r);
 
     report "TEST PASSED" severity note;
