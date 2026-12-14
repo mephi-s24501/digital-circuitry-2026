@@ -1,17 +1,13 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
 
 library work;
 use work.Onfi_Pkg.all;
 
--- Общие типы и функции PHY.
--- Пакет не содержит логики: только контракты между phy_fsm, cycle_*,
--- onfi_io и FIFO-слоем.
+-- Общие типы PHY.
+-- Хедеры FSM <-> PHY берутся из глобального Onfi_Pkg:
+-- fsm_header_in_t / fsm_header_out_t и fsm_header_* функции.
 package onfi_phy_pkg is
-
-  -- Ширина слов HDR_IN/HDR_OUT. Формат зафиксирован в docs/spec/SPECIFICATION.md.
-  constant HDR_WIDTH_C : positive := 64;
 
   -- Режим NAND-интерфейса.
   type onfi_mode_t is (
@@ -72,68 +68,12 @@ package onfi_phy_pkg is
     dqs_oe    : std_logic;  -- 1 — DQS выход, 0 — DQS вход/Hi-Z
   end record;
 
-  -- Разобранный HDR_IN из FIFO.
-  type onfi_header_t is record
-    id       : std_logic_vector(15 downto 0);  -- [15:0]  ID транзакции
-    cmd1     : byte_t;                          -- [23:16] CMD1
-    cmd2     : byte_t;                          -- [31:24] CMD2
-    cmd2_en  : std_logic;                       -- [32]    CMD2_EN
-    col_cnt  : natural range 0 to 15;           -- [36:33] число байт COLUMN
-    row_cnt  : natural range 0 to 15;           -- [40:37] число байт ROW
-    data_len : natural range 0 to 65535;        -- [56:41] число байт данных
-  end record;
-
-  -- Поля HDR_OUT.
-  type onfi_status_t is record
-    id              : std_logic_vector(15 downto 0);  -- [15:0]  эхо ID
-    status          : std_logic;                       -- [16]    1 — ошибка PHY
-    byte_cnt        : natural range 0 to 65535;        -- [32:17] принято байт
-    invalid_request : std_logic;                       -- [33]    запрос отклонён
-  end record;
-
-  -- Разобрать 64-битный HDR_IN.
-  function decode_header(
-    h : std_logic_vector(HDR_WIDTH_C - 1 downto 0)
-  ) return onfi_header_t;
-
-  -- Собрать 64-битный HDR_OUT.
-  function encode_status(
-    st : onfi_status_t
-  ) return std_logic_vector;
-
   -- true для команд, которые в sync передают данные с повтором байта.
   function repeat_command(cmd : onfi_command_t) return boolean;
 
 end package onfi_phy_pkg;
 
 package body onfi_phy_pkg is
-
-  function decode_header(
-    h : std_logic_vector(HDR_WIDTH_C - 1 downto 0)
-  ) return onfi_header_t is
-    variable v : onfi_header_t;
-  begin
-    v.id       := h(15 downto 0);
-    v.cmd1     := h(23 downto 16);
-    v.cmd2     := h(31 downto 24);
-    v.cmd2_en  := h(32);
-    v.col_cnt  := to_integer(unsigned(h(36 downto 33)));
-    v.row_cnt  := to_integer(unsigned(h(40 downto 37)));
-    v.data_len := to_integer(unsigned(h(56 downto 41)));
-    return v;
-  end function;
-
-  function encode_status(
-    st : onfi_status_t
-  ) return std_logic_vector is
-    variable v : std_logic_vector(HDR_WIDTH_C - 1 downto 0) := (others => '0');
-  begin
-    v(15 downto 0)  := st.id;
-    v(16)           := st.status;
-    v(32 downto 17) := std_logic_vector(to_unsigned(st.byte_cnt, 16));
-    v(33)           := st.invalid_request;
-    return v;
-  end function;
 
   -- Список из ONFI 2.0 §4.1.3: Set Features, Read ID, Get Features,
   -- Read Status, Read Status Enhanced.

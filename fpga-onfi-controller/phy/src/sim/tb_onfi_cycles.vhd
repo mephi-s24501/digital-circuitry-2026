@@ -1,0 +1,178 @@
+library ieee;
+use ieee.std_logic_1164.all;
+
+library work;
+use work.Onfi_Pkg.all;
+use work.onfi_phy_pkg.all;
+
+-- Только соединение компонентов. Сценарий находится в cycle_tester.
+entity tb_onfi_cycles is
+end entity;
+
+architecture sim of tb_onfi_cycles is
+
+  signal clk_logic_s   : std_logic := '0';
+  signal clk_onfi_s    : std_logic := '0';
+  signal clk_onfi_90_s : std_logic := '0';
+  signal rst_n_s       : std_logic := '0';
+
+  signal mode_ss_s : std_logic;
+  signal clk_en_s  : std_logic := '1';
+  signal ce_n_s    : std_logic := '0';
+  signal wp_n_s    : std_logic := '1';
+
+  signal req_async_s : onfi_cycle_req_t;
+  signal rsp_async_s : onfi_cycle_rsp_t;
+  signal bus_async_s : onfi_bus_async_t;
+
+  signal req_sync_s : onfi_cycle_req_t;
+  signal rsp_sync_s : onfi_cycle_rsp_t;
+  signal bus_sync_s : onfi_bus_sync_t;
+
+  signal tx_data_s  : byte_t;
+  signal tx_valid_s : std_logic;
+  signal tx_ready_s : std_logic;
+  signal tx_ready_async_s : std_logic;
+  signal tx_ready_sync_s  : std_logic;
+
+  signal rx_data_s  : byte_t;
+  signal rx_valid_s : std_logic;
+  signal rx_ready_s : std_logic;
+  signal rx_data_async_s : byte_t;
+  signal rx_data_sync_s  : byte_t;
+  signal rx_valid_async_s : std_logic;
+  signal rx_valid_sync_s  : std_logic;
+
+  signal dq_in_h_s : byte_t;
+  signal dq_in_l_s : byte_t;
+  signal dqs_in_s  : std_logic;
+
+  signal dq_io  : std_logic_vector(7 downto 0);
+  signal dqs_io : std_logic_vector(0 downto 0);
+  signal rb_n_s : std_logic;
+
+  signal nand_cle_s : std_logic;
+  signal nand_ale_s : std_logic;
+
+begin
+
+  -- Тактирование.
+  clk_logic_s <= not clk_logic_s after 4 ns;
+  clk_onfi_s  <= not clk_onfi_s after 32 ns;
+  clk_onfi_90_s <= clk_onfi_s after 16 ns;
+
+  -- Reset.
+  reset_process : process
+  begin
+    rst_n_s <= '0';
+    wait for 100 ns;
+    rst_n_s <= '1';
+    wait;
+  end process;
+
+  -- Общие потоки.
+  tx_ready_s <= tx_ready_async_s or tx_ready_sync_s;
+  rx_valid_s <= rx_valid_async_s or rx_valid_sync_s;
+  rx_data_s  <= rx_data_async_s when mode_ss_s = '0' else rx_data_sync_s;
+
+  -- NAND видит CLE/ALE текущего режима.
+  nand_cle_s <= bus_async_s.cle when mode_ss_s = '0' else bus_sync_s.cle;
+  nand_ale_s <= bus_async_s.ale when mode_ss_s = '0' else bus_sync_s.ale;
+
+  tester_inst : entity work.cycle_tester
+    port map (
+      clk_i       => clk_logic_s,
+      rst_ni      => rst_n_s,
+      mode_ss_o   => mode_ss_s,
+      req_async_o => req_async_s,
+      rsp_async_i => rsp_async_s,
+      req_sync_o  => req_sync_s,
+      rsp_sync_i  => rsp_sync_s,
+      tx_data_o   => tx_data_s,
+      tx_valid_o  => tx_valid_s,
+      tx_ready_i  => tx_ready_s,
+      rx_data_i   => rx_data_s,
+      rx_valid_i  => rx_valid_s,
+      rx_ready_o  => rx_ready_s
+    );
+
+  io_inst : entity work.onfi_io
+    port map (
+      clk_logic_i   => clk_logic_s,
+      clk_onfi_i    => clk_onfi_s,
+      clk_onfi_90_i => clk_onfi_90_s,
+      clk_en_i      => clk_en_s,
+      rst_ni        => rst_n_s,
+      mode_ss_i     => mode_ss_s,
+      ce_n_i        => ce_n_s,
+      wp_n_i        => wp_n_s,
+      bus_async_i   => bus_async_s,
+      bus_sync_i    => bus_sync_s,
+      ce_n_o        => open,
+      wp_n_o        => open,
+      cle_o         => open,
+      ale_o         => open,
+      we_n_o        => open,
+      re_n_o        => open,
+      dq_io         => dq_io,
+      dqs_io        => dqs_io,
+      rb_n_i        => rb_n_s,
+      rb_n_o        => open,
+      dq_in_h_o     => dq_in_h_s,
+      dq_in_l_o     => dq_in_l_s,
+      dqs_in_o      => dqs_in_s
+    );
+
+  async_inst : entity work.cycle_async
+    port map (
+      clk_i      => clk_logic_s,
+      rst_ni     => rst_n_s,
+      req_i      => req_async_s,
+      rsp_o      => rsp_async_s,
+      bus_o      => bus_async_s,
+      tx_data_i  => tx_data_s,
+      tx_valid_i => tx_valid_s,
+      tx_ready_o => tx_ready_async_s,
+      rx_data_o  => rx_data_async_s,
+      rx_valid_o => rx_valid_async_s,
+      rx_ready_i => rx_ready_s,
+      dq_in_i    => dq_in_h_s
+    );
+
+  sync_inst : entity work.cycle_sync
+    port map (
+      clk_i      => clk_logic_s,
+      clk_onfi_i => clk_onfi_s,
+      rst_ni     => rst_n_s,
+      req_i      => req_sync_s,
+      rsp_o      => rsp_sync_s,
+      bus_o      => bus_sync_s,
+      tx_data_i  => tx_data_s,
+      tx_valid_i => tx_valid_s,
+      tx_ready_o => tx_ready_sync_s,
+      rx_data_o  => rx_data_sync_s,
+      rx_valid_o => rx_valid_sync_s,
+      rx_ready_i => rx_ready_s,
+      dq_in_h_i  => dq_in_h_s,
+      dq_in_l_i  => dq_in_l_s,
+      dqs_in_i   => dqs_in_s
+    );
+
+  nand_inst : entity work.nand_model_behavioral
+    port map (
+      clk_logic_i   => clk_logic_s,
+      clk_onfi_i    => clk_onfi_s,
+      clk_onfi_90_i => clk_onfi_90_s,
+      rst_ni        => rst_n_s,
+      mode_ss_i     => mode_ss_s,
+      cle_i         => nand_cle_s,
+      ale_i         => nand_ale_s,
+      we_n_i        => bus_async_s.we_n,
+      re_n_i        => bus_async_s.re_n,
+      wr_i          => bus_sync_s.wr,
+      dq_io         => dq_io,
+      dqs_io        => dqs_io,
+      rb_n_o        => rb_n_s
+    );
+
+end architecture;
