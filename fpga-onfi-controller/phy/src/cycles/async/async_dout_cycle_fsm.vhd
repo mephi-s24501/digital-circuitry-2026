@@ -8,15 +8,18 @@ use work.onfi_timings.all;
 
 -- Async data output: len_i байт, CLE=0, ALE=0.
 --
--- На каждый байт: RE# low -> tRP -> выборка DQ после tREA -> RE# high.
+-- На каждый байт: RE# low -> tRP -> RE# high.
+-- DQ читается на первом такте RE_HIGH: входной DDR-регистр onfi_io
+-- защёлкивает байт на последнем такте RE_LOW, и FSM берёт уже готовое
+-- значение, а не предыдущее.
 -- RE_HIGH удлинён до max(tREH, tRC - tRP), чтобы выполнялся tRC.
 --
 -- bytes_done_o — сколько байт реально принято (для BYTE_CNT).
 -- error_o — зарезервирован под watchdog/аварийное завершение; в async
 -- DQS-таймаута нет, поэтому сейчас всегда 0.
 --
--- Тайминги: T_RP_CYCLES_C, T_REA_CYCLES_C, T_REH_CYCLES_C,
--- T_RC_CYCLES_C из work.onfi_timings.
+-- Тайминги: T_RP_CYCLES_C, T_REH_CYCLES_C, T_RC_CYCLES_C
+-- из work.onfi_timings.
 entity async_dout_cycle_fsm is
   port (
     clk_i  : in  std_logic;
@@ -49,10 +52,10 @@ architecture rtl of async_dout_cycle_fsm is
     end if;
   end function max_natural;
 
-  -- RE_LOW: tRP; выборка при timer = T_RP - T_REA.
-  -- timer уменьшается на каждом такте, поэтому 1 = последний такт RE_LOW.
-  constant C_SAMPLE_TIMER_C : positive :=
-    T_RP_CYCLES_C - T_REA_CYCLES_C;
+  -- RE_LOW: tRP. Входной DDR-регистр onfi_io защёлкивает DQ на фронте
+  -- clk_logic, а FSM читает dq_in_i на том же фронте и видит предыдущее
+  -- значение. Поэтому выборка делается на первом такте RE_HIGH: к этому
+  -- моменту DDR-регистр уже содержит байт, принятый на последнем такте RE_LOW.
   -- RE_HIGH: tREH и остаток tRC.
   constant C_RE_HIGH_CYCLES_C : positive :=
     max_natural(T_REH_CYCLES_C, T_RC_CYCLES_C - T_RP_CYCLES_C);
@@ -93,8 +96,8 @@ architecture rtl of async_dout_cycle_fsm is
 begin
 
   timer_done_cmb_s <= '1' when timer_r = 1 else '0';
-  sample_cmb_s     <= '1' when state_r = RE_LOW_STATE and
-                               timer_r = C_SAMPLE_TIMER_C else '0';
+  sample_cmb_s     <= '1' when state_r = RE_HIGH_STATE and
+                               timer_r = C_RE_HIGH_CYCLES_C else '0';
   last_byte_cmb_s  <= '1' when bytes_left_r = 1 else '0';
   zero_len_cmb_s   <= '1' when len_i = 0 else '0';
   byte_complete_cmb_s <= '1' when state_r = RE_HIGH_STATE and
@@ -210,7 +213,7 @@ begin
       rx_valid_r <= '0';
       rx_ack_r   <= '0';
     elsif rising_edge(clk_i) then
-      if state_r = RE_LOW_STATE and sample_cmb_s = '1' then
+      if sample_cmb_s = '1' then
         rx_data_r  <= dq_in_i;
         rx_valid_r <= '1';
       end if;
