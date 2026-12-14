@@ -1,0 +1,130 @@
+library ieee;
+use ieee.std_logic_1164.all;
+
+library work;
+use work.onfi_phy_pkg.all;
+use work.onfi_timings.all;
+
+-- Async пауза между циклами.
+--
+-- delay_ns_i пересчитывается в такты clk_logic:
+--   cycles = ceil(delay_ns_i / CLK_LOGIC_PERIOD_NS_C).
+-- Всё время паузы bus_o в idle-состоянии.
+--
+-- Используется для tADL, tWHR, tRHW, tCCS, tRR и других межцикловых пауз.
+entity async_idle_cycle_fsm is
+  port (
+    clk_i  : in  std_logic;
+    rst_ni : in  std_logic;
+
+    start_i    : in  std_logic;
+    delay_ns_i : in  natural range 0 to 65535;
+    done_o     : out std_logic;
+
+    bus_o : out onfi_bus_async_t
+  );
+end entity;
+
+architecture rtl of async_idle_cycle_fsm is
+
+  constant C_BUS_IDLE_C : onfi_bus_async_t := (
+    cle    => '0',
+    ale    => '0',
+    we_n   => '1',
+    re_n   => '1',
+    dq_out => (others => '0'),
+    dq_oe  => '0'
+  );
+
+  function ns_to_cycles(ns : natural) return natural is
+  begin
+    return (ns + CLK_LOGIC_PERIOD_NS_C - 1) / CLK_LOGIC_PERIOD_NS_C;
+  end function ns_to_cycles;
+
+  type state_type is (
+    IDLE_STATE,
+    WAIT_STATE,
+    DONE_STATE
+  );
+  signal state_r : state_type;
+
+  signal timer_r : natural range 0 to 8192;
+  signal done_r  : std_logic;
+
+  signal timer_done_cmb_s : std_logic;
+  signal zero_delay_cmb_s : std_logic;
+
+begin
+
+  timer_done_cmb_s <= '1' when timer_r = 1 else '0';
+  zero_delay_cmb_s <= '1' when delay_ns_i = 0 else '0';
+
+  done_o <= done_r;
+  bus_o  <= C_BUS_IDLE_C;
+
+  -- Процесс 1. Конечный автомат.
+  fsm_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      state_r <= IDLE_STATE;
+    elsif rising_edge(clk_i) then
+      case state_r is
+        when IDLE_STATE =>
+          if start_i = '1' then
+            if zero_delay_cmb_s = '1' then
+              state_r <= DONE_STATE;
+            else
+              state_r <= WAIT_STATE;
+            end if;
+          end if;
+
+        when WAIT_STATE =>
+          if timer_done_cmb_s = '1' then
+            state_r <= DONE_STATE;
+          end if;
+
+        when DONE_STATE =>
+          state_r <= IDLE_STATE;
+      end case;
+    end if;
+  end process fsm_process;
+
+  -- Процесс 2. Счётчик паузы.
+  timer_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      timer_r <= 0;
+    elsif rising_edge(clk_i) then
+      case state_r is
+        when IDLE_STATE =>
+          if start_i = '1' and zero_delay_cmb_s = '0' then
+            timer_r <= ns_to_cycles(delay_ns_i);
+          end if;
+
+        when WAIT_STATE =>
+          if timer_r > 1 then
+            timer_r <= timer_r - 1;
+          end if;
+
+        when others =>
+          timer_r <= 0;
+      end case;
+    end if;
+  end process timer_process;
+
+  -- Процесс 3. Импульс завершения.
+  done_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      done_r <= '0';
+    elsif rising_edge(clk_i) then
+      done_r <= '0';
+      if state_r = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '1' then
+        done_r <= '1';
+      elsif state_r = WAIT_STATE and timer_done_cmb_s = '1' then
+        done_r <= '1';
+      end if;
+    end if;
+  end process done_process;
+
+end architecture;

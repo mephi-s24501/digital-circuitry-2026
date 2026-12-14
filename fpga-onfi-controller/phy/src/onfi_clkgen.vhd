@@ -13,17 +13,9 @@ entity onfi_clkgen is
 end entity;
 
 architecture rtl of onfi_clkgen is
-
 begin
 
-  pll_inst : entity work.ALTPLL_IP
-    port map (
-      areset  => areset_i,
-      inclk0  => clk_50m_i,
-      c0      => clk_logic_o,
-      c1      => clk_onfi_o,
-      c2      => clk_onfi_90_o,
-      locked  => locked_o
-    );
+  -- Interface-only stub. The previous implementation is saved in
+  -- backup/phy_full_2026-12-11/ outside the repository.
 
 end architecture;

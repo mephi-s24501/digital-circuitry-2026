@@ -1,0 +1,273 @@
+library ieee;
+use ieee.std_logic_1164.all;
+
+library work;
+use work.Onfi_Pkg.all;
+use work.onfi_phy_pkg.all;
+use work.onfi_timings.all;
+
+-- Async data output: len_i байт, CLE=0, ALE=0.
+--
+-- На каждый байт: RE# low -> tRP -> выборка DQ после tREA -> RE# high.
+-- RE_HIGH удлинён до max(tREH, tRC - tRP), чтобы выполнялся tRC.
+--
+-- bytes_done_o — сколько байт реально принято (для BYTE_CNT).
+-- error_o — зарезервирован под watchdog/аварийное завершение; в async
+-- DQS-таймаута нет, поэтому сейчас всегда 0.
+--
+-- Тайминги: T_RP_CYCLES_C, T_REA_CYCLES_C, T_REH_CYCLES_C,
+-- T_RC_CYCLES_C из work.onfi_timings.
+entity async_dout_cycle_fsm is
+  port (
+    clk_i  : in  std_logic;
+    rst_ni : in  std_logic;
+
+    start_i : in  std_logic;
+    len_i   : in  natural range 0 to 65535;
+    done_o  : out std_logic;
+    error_o : out std_logic;
+    bytes_done_o : out natural range 0 to 65535;
+
+    dq_in_i : in  byte_t;
+
+    rx_data_o  : out byte_t;
+    rx_valid_o : out std_logic;
+    rx_ready_i : in  std_logic;
+
+    bus_o : out onfi_bus_async_t
+  );
+end entity;
+
+architecture rtl of async_dout_cycle_fsm is
+
+  function max_natural(a, b : natural) return natural is
+  begin
+    if a > b then
+      return a;
+    else
+      return b;
+    end if;
+  end function max_natural;
+
+  -- RE_LOW: tRP; выборка при timer = T_RP - T_REA.
+  -- timer уменьшается на каждом такте, поэтому 1 = последний такт RE_LOW.
+  constant C_SAMPLE_TIMER_C : positive :=
+    T_RP_CYCLES_C - T_REA_CYCLES_C;
+  -- RE_HIGH: tREH и остаток tRC.
+  constant C_RE_HIGH_CYCLES_C : positive :=
+    max_natural(T_REH_CYCLES_C, T_RC_CYCLES_C - T_RP_CYCLES_C);
+
+  constant C_BUS_IDLE_C : onfi_bus_async_t := (
+    cle    => '0',
+    ale    => '0',
+    we_n   => '1',
+    re_n   => '1',
+    dq_out => (others => '0'),
+    dq_oe  => '0'
+  );
+
+  type state_type is (
+    IDLE_STATE,
+    RE_LOW_STATE,
+    RE_HIGH_STATE,
+    DONE_STATE
+  );
+  signal state_r : state_type;
+
+  signal bytes_left_r : natural range 0 to 65535;
+  signal bytes_done_r : natural range 0 to 65535;
+  signal timer_r      : natural range 0 to 255;
+  signal done_r       : std_logic;
+  signal bus_r        : onfi_bus_async_t;
+
+  signal rx_data_r  : byte_t;
+  signal rx_valid_r : std_logic;
+  signal rx_ack_r   : std_logic;
+
+  signal timer_done_cmb_s    : std_logic;
+  signal sample_cmb_s        : std_logic;
+  signal last_byte_cmb_s     : std_logic;
+  signal zero_len_cmb_s      : std_logic;
+  signal byte_complete_cmb_s : std_logic;
+
+begin
+
+  timer_done_cmb_s <= '1' when timer_r = 1 else '0';
+  sample_cmb_s     <= '1' when state_r = RE_LOW_STATE and
+                               timer_r = C_SAMPLE_TIMER_C else '0';
+  last_byte_cmb_s  <= '1' when bytes_left_r = 1 else '0';
+  zero_len_cmb_s   <= '1' when len_i = 0 else '0';
+  byte_complete_cmb_s <= '1' when state_r = RE_HIGH_STATE and
+                                   timer_done_cmb_s = '1' and
+                                   rx_ack_r = '1' else '0';
+
+  done_o       <= done_r;
+  error_o      <= '0';
+  bytes_done_o <= bytes_done_r;
+  rx_data_o    <= rx_data_r;
+  rx_valid_o   <= rx_valid_r;
+  bus_o        <= bus_r;
+
+  -- Процесс 1. Конечный автомат.
+  fsm_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      state_r <= IDLE_STATE;
+    elsif rising_edge(clk_i) then
+      case state_r is
+        when IDLE_STATE =>
+          if start_i = '1' then
+            if zero_len_cmb_s = '1' then
+              state_r <= DONE_STATE;
+            else
+              state_r <= RE_LOW_STATE;
+            end if;
+          end if;
+
+        when RE_LOW_STATE =>
+          if timer_done_cmb_s = '1' then
+            state_r <= RE_HIGH_STATE;
+          end if;
+
+        when RE_HIGH_STATE =>
+          if byte_complete_cmb_s = '1' then
+            if last_byte_cmb_s = '1' then
+              state_r <= DONE_STATE;
+            else
+              state_r <= RE_LOW_STATE;
+            end if;
+          end if;
+
+        when DONE_STATE =>
+          state_r <= IDLE_STATE;
+      end case;
+    end if;
+  end process fsm_process;
+
+  -- Процесс 2. Счётчик оставшихся байт.
+  bytes_left_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      bytes_left_r <= 0;
+    elsif rising_edge(clk_i) then
+      if state_r = IDLE_STATE and start_i = '1' then
+        bytes_left_r <= len_i;
+      elsif byte_complete_cmb_s = '1' and bytes_left_r > 0 then
+        bytes_left_r <= bytes_left_r - 1;
+      end if;
+    end if;
+  end process bytes_left_process;
+
+  -- Процесс 3. Счётчик принятых байт для BYTE_CNT.
+  bytes_done_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      bytes_done_r <= 0;
+    elsif rising_edge(clk_i) then
+      if state_r = IDLE_STATE and start_i = '1' then
+        bytes_done_r <= 0;
+      elsif byte_complete_cmb_s = '1' then
+        bytes_done_r <= bytes_done_r + 1;
+      end if;
+    end if;
+  end process bytes_done_process;
+
+  -- Процесс 4. Загрузка и декремент фазового счётчика.
+  timer_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      timer_r <= 0;
+    elsif rising_edge(clk_i) then
+      case state_r is
+        when IDLE_STATE =>
+          if start_i = '1' and zero_len_cmb_s = '0' then
+            timer_r <= T_RP_CYCLES_C;
+          end if;
+
+        when RE_LOW_STATE =>
+          if timer_r = 1 then
+            timer_r <= C_RE_HIGH_CYCLES_C;
+          else
+            timer_r <= timer_r - 1;
+          end if;
+
+        when RE_HIGH_STATE =>
+          if timer_r > 1 then
+            timer_r <= timer_r - 1;
+          end if;
+
+        when others =>
+          timer_r <= 0;
+      end case;
+    end if;
+  end process timer_process;
+
+  -- Процесс 5. Приём DQ и handshake с rx.
+  rx_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      rx_data_r  <= (others => '0');
+      rx_valid_r <= '0';
+      rx_ack_r   <= '0';
+    elsif rising_edge(clk_i) then
+      if state_r = RE_LOW_STATE and sample_cmb_s = '1' then
+        rx_data_r  <= dq_in_i;
+        rx_valid_r <= '1';
+      end if;
+
+      if rx_valid_r = '1' and rx_ready_i = '1' then
+        rx_valid_r <= '0';
+        rx_ack_r   <= '1';
+      end if;
+
+      if byte_complete_cmb_s = '1' then
+        rx_ack_r <= '0';
+      end if;
+    end if;
+  end process rx_process;
+
+  -- Процесс 6. Импульс завершения.
+  done_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      done_r <= '0';
+    elsif rising_edge(clk_i) then
+      done_r <= '0';
+      if state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1' then
+        done_r <= '1';
+      elsif byte_complete_cmb_s = '1' and last_byte_cmb_s = '1' then
+        done_r <= '1';
+      end if;
+    end if;
+  end process done_process;
+
+  -- Процесс 7. Формирование шины.
+  bus_process : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      bus_r <= C_BUS_IDLE_C;
+    elsif rising_edge(clk_i) then
+      case state_r is
+        when IDLE_STATE | DONE_STATE =>
+          bus_r <= C_BUS_IDLE_C;
+
+        when RE_LOW_STATE =>
+          bus_r.cle   <= '0';
+          bus_r.ale   <= '0';
+          bus_r.we_n  <= '1';
+          bus_r.re_n  <= '0';
+          bus_r.dq_out <= (others => '0');
+          bus_r.dq_oe <= '0';
+
+        when RE_HIGH_STATE =>
+          bus_r.cle   <= '0';
+          bus_r.ale   <= '0';
+          bus_r.we_n  <= '1';
+          bus_r.re_n  <= '1';
+          bus_r.dq_out <= (others => '0');
+          bus_r.dq_oe <= '0';
+      end case;
+    end if;
+  end process bus_process;
+
+end architecture;
