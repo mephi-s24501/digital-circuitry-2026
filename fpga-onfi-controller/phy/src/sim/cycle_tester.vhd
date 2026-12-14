@@ -16,9 +16,17 @@ use work.onfi_phy_pkg.all;
 -- Тестер не содержит NAND-модели и не знает про пины.
 -- Он общается только с cycle_async/cycle_sync через req/rsp и tx/rx.
 entity cycle_tester is
+  generic (
+    -- ONFI 2.0, §2.15.1: после подачи питания R/B# не определён первые 50 мкс,
+    -- а в Ready (единица) обязан перейти не позднее 1 мс.
+    G_POWER_UP_TIME : time := 1 ms;
+    -- Страховка на случай, если модель не отпустит R/B#.
+    G_RB_TIMEOUT    : time := 5 ms
+  );
   port (
     clk_i  : in  std_logic;
     rst_ni : in  std_logic;
+    rb_n_i : in  std_logic;
 
     mode_ss_o : out std_logic;
 
@@ -122,6 +130,19 @@ begin
       rx_clear_r <= '0';
     end procedure;
 
+    -- Хост обязан выдавать команды только при R/B# = 1 (ONFI 2.0, §2.15).
+    procedure wait_rb_ready is
+      variable start_v : time;
+    begin
+      start_v := now;
+      while to_X01(rb_n_i) /= '1' loop
+        if now - start_v > G_RB_TIMEOUT then
+          report "NAND R/B# timeout: device is not ready" severity failure;
+        end if;
+        wait until rising_edge(clk_i);
+      end loop;
+    end procedure;
+
     procedure async_cycle(
       kind     : onfi_cycle_t;
       len      : natural;
@@ -129,6 +150,7 @@ begin
       rep      : std_logic
     ) is
     begin
+      wait_rb_ready;
       req_async_o.kind     <= kind;
       req_async_o.len      <= len;
       req_async_o.delay_ns <= delay_ns;
@@ -150,6 +172,7 @@ begin
       rep      : std_logic
     ) is
     begin
+      wait_rb_ready;
       req_sync_o.kind     <= kind;
       req_sync_o.len      <= len;
       req_sync_o.delay_ns <= delay_ns;
@@ -171,7 +194,10 @@ begin
                     delay_ns => 0, repeat => '0');
 
     wait until rst_ni = '1';
-    wait for 100 ns;
+    -- Дать NAND прийти в себя после включения питания: R/B# валиден
+    -- только после 50 мкс и обязан стать Ready не позднее 1 мс.
+    wait for G_POWER_UP_TIME;
+    wait_rb_ready;
 
     -- 1. Async Read Status 70h.
     set_tx_1(x"70");
