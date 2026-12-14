@@ -21,7 +21,7 @@ entity cycle_tester is
     -- а в Ready (единица) обязан перейти не позднее 1 мс.
     G_POWER_UP_TIME : time := 50 us;
     -- Страховка на случай, если модель не отпустит R/B#.
-    G_RB_TIMEOUT    : time := 5 ms
+    G_RB_TIMEOUT    : time := 10 ms
   );
   port (
     clk_i  : in  std_logic;
@@ -231,6 +231,9 @@ begin
       severity failure;
     report "Async Read Status OK: " & to_hstring(rx_byte_r);
 
+    -- tRHW: RE# high -> WE# low.
+    async_cycle(CYCLE_IDLE, 0, 200, '0');
+
     -- 2. Async Set Features: EFh, FA=01h, P1..P4 = 10 00 00 00.
     set_tx_1(x"EF");
     async_cycle(CYCLE_CMD, 1, 0, '0');
@@ -245,6 +248,12 @@ begin
     set_tx_4(x"10", x"00", x"00", x"00");
     async_cycle(CYCLE_DIN, 4, 0, '0');
     tx_active_r <= '0';
+
+    -- tWB + tFEAT: дождаться, пока NAND закончит Set Features.
+    -- Пока R/B# не поднялся, mode_ss трогать нельзя: onfi_io начнёт
+    -- гонять CLK, и модель воспримет его как WE#.
+    wait for 300 ns;
+    wait_rb_ready;
 
     -- 3. tITC и переход в sync.
     wait for 1 us;

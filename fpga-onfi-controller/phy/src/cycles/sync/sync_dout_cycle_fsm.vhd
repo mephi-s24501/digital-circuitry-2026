@@ -54,10 +54,10 @@ architecture rtl of sync_dout_cycle_fsm is
     wr        => '1',
     dq_out_h  => x"FF",
     dq_out_l  => x"FF",
-    dq_oe     => '1',
+    dq_oe     => '0',
     dqs_out_h => '1',
     dqs_out_l => '1',
-    dqs_oe    => '1'
+    dqs_oe    => '0'
   );
 
   type state_type is (
