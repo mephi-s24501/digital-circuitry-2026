@@ -9,17 +9,18 @@ use work.onfi_phy_pkg.all;
 -- MUX async/sync и захват входных DQ/DQS.
 entity onfi_io is
   port (
-    -- Клоки приходят с верхнего уровня; PLL в PHY нет.
+    -- Клоки и ресет.
     clk_logic_i   : in  std_logic;
     clk_onfi_i    : in  std_logic;
     clk_onfi_90_i : in  std_logic;
+    clk_en_i      : in  std_logic;
     rst_ni        : in  std_logic;
 
     -- Текущий режим и управление NAND.
+    -- mode_ss_i: 0 = async, 1 = source synchronous (только выбор MUX).
     mode_ss_i     : in  std_logic;
     ce_n_i        : in  std_logic;
     wp_n_i        : in  std_logic;
-    dqs_high_i    : in  std_logic;
 
     -- Абстрактные сигналы циклов от cycle_async/cycle_sync.
     bus_async_i   : in  onfi_bus_async_t;
@@ -32,8 +33,8 @@ entity onfi_io is
     ale_o         : out std_logic;
     we_n_o        : out std_logic;
     re_n_o        : out std_logic;
-    dq_pad        : inout std_logic_vector(7 downto 0);
-    dqs_pad       : inout std_logic_vector(0 downto 0);
+    dq_io         : inout std_logic_vector(7 downto 0);
+    dqs_io        : inout std_logic_vector(0 downto 0);
     rb_n_i        : in  std_logic;
     rb_n_o        : out std_logic;
 
@@ -74,7 +75,8 @@ begin
   -- sync  — CLK/W/R# и CLE/ALE из bus_sync.
   cle_o  <= bus_async_i.cle  when mode_ss_i = '0' else bus_sync_i.cle;
   ale_o  <= bus_async_i.ale  when mode_ss_i = '0' else bus_sync_i.ale;
-  we_n_o <= bus_async_i.we_n when mode_ss_i = '0' else clk_onfi_i;
+  -- clk_en_i parks CLK high while CE# is high (ONFI 2.0, 2.6.1).
+  we_n_o <= bus_async_i.we_n when mode_ss_i = '0' else (clk_onfi_i or not clk_en_i);
   re_n_o <= bus_async_i.re_n when mode_ss_i = '0' else bus_sync_i.wr;
 
   -- DQ:
@@ -98,7 +100,7 @@ begin
       outclocken => '1',
       dataout_h  => dq_dataout_h_s,
       dataout_l  => dq_dataout_l_s,
-      padio      => dq_pad
+      padio      => dq_io
     );
 
   dq_in_h_o <= dq_dataout_h_s;
@@ -108,8 +110,8 @@ begin
   -- async — держим в 1 (ONFI §4.1.1);
   -- sync  — dqs_out_h/l задаёт паттерн, dqs_oe разрешает выход.
   -- outclock = clk_onfi_90 даёт сдвиг фронтов DQS относительно DQ.
-  dqs_datain_h_s(0) <= dqs_high_i          when mode_ss_i = '0' else bus_sync_i.dqs_out_h;
-  dqs_datain_l_s(0) <= dqs_high_i          when mode_ss_i = '0' else bus_sync_i.dqs_out_l;
+  dqs_datain_h_s(0) <= '1'                 when mode_ss_i = '0' else bus_sync_i.dqs_out_h;
+  dqs_datain_l_s(0) <= '1'                 when mode_ss_i = '0' else bus_sync_i.dqs_out_l;
   dqs_oe_s          <= '1'                 when mode_ss_i = '0' else bus_sync_i.dqs_oe;
   dqs_outclock_s    <= clk_logic_i         when mode_ss_i = '0' else clk_onfi_90_i;
 
@@ -123,7 +125,7 @@ begin
       outclock  => dqs_outclock_s,
       dataout_h => dqs_dataout_h_s,
       dataout_l => dqs_dataout_l_s,
-      padio     => dqs_pad
+      padio     => dqs_io
     );
 
   dqs_in_o <= dqs_dataout_h_s(0);
