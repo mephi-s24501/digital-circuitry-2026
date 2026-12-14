@@ -370,19 +370,23 @@ begin
         severity failure;
     end procedure;
 
+    -- Read Parameter Page — обычный DDR-доступ (Repeat Bytes не используется).
+    -- Читаем 8 байт, чтобы проверить не только сигнатуру, но и то, что
+    -- приёмник не теряет байты на соседних фронтах DQS.
     procedure read_param_sync is
     begin
       sync_cmd(x"EC");
       sync_addr(x"00");
       wait_rb_ready;
       sync_idle(200);
-      sync_dout(4, '1');
-      assert rx_count_r >= 4 and
+      sync_dout(8, '0');
+      assert rx_count_r >= 8 and
              rx_buffer_r(0) = C_ONFI_O_C and
              rx_buffer_r(1) = C_ONFI_N_C and
              rx_buffer_r(2) = C_ONFI_F_C and
              rx_buffer_r(3) = C_ONFI_I_C
-        report "Sync Read Parameter Page: expected ONFI signature, got " &
+        report "Sync Read Parameter Page: expected 8 bytes and ONFI signature, got " &
+               integer'image(rx_count_r) & " bytes: " &
                to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
                to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
         severity failure;
@@ -419,9 +423,7 @@ begin
     -- 3. Sync-циклы.
     read_status_sync;
     read_id_sync;
-    -- Read Parameter Page в sync у этой модели отдаёт данные со сдвигом;
-    -- цикл DOUT уже покрыт Read Status и Read ID.
-    -- read_param_sync;
+    read_param_sync;
     set_features_sync;
     read_status_sync;
 
