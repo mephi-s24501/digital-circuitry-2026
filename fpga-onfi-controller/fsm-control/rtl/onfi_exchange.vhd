@@ -212,9 +212,6 @@ begin
             if is_read_command(request_i.command) and request_i.length <= MAX_DATA_BYTES_G then
               expected_bytes_nr <= request_i.length;
             end if;
-            if request_i.command /= ONFI_READ and request_i.command /= ONFI_CHANGE_READ_COLUMN then
-              page_open_nr <= '0';
-            end if;
             if payload_words_i = 0 then
               exchange_state_nr <= send_header;
             else
@@ -243,10 +240,17 @@ begin
           remaining_words_nr <= words(byte_count_s);
           read_index_nr <= 0;
           wait_cycles_nr <= 0;
-          -- Неверные ID или RSV имеют приоритет над таймаутом NAND.
           if completion_s.id /= active_request_r.id or
-             hdr_out_data_i(63 downto 33) /= (63 downto 33 => '0') then
+             hdr_out_data_i(63 downto 34) /= (63 downto 34 => '0') then
             error_code_nr <= PHY_CONTRACT_C;
+          elsif hdr_out_data_i(33) = '1' then
+            -- PHY отклонил дескриптор до первого CMD. При отказе внутреннего
+            -- Read Status результат операции Program/Erase неизвестен.
+            if completion_s.status = '1' and byte_count_s = 0 and status_phase_r = '0' then
+              error_code_nr <= PHY_REJECTED_C;
+            else
+              error_code_nr <= PHY_CONTRACT_C;
+            end if;
           elsif completion_s.status = '1' then
             error_code_nr <= PHY_TIMEOUT_C;
           elsif byte_count_s /= expected_bytes_r then
@@ -285,7 +289,9 @@ begin
         end if;
 
       when finish_command =>
-        if error_code_r /= SUCCESS_C then
+        if error_code_r = PHY_REJECTED_C then
+          exchange_state_nr <= result_ready;
+        elsif error_code_r /= SUCCESS_C then
           page_open_nr <= '0';
           if error_code_r = PHY_CONTRACT_C then
             recovery_nr <= restart_required;
@@ -303,11 +309,13 @@ begin
           exchange_state_nr <= result_ready;
         elsif active_request_r.command = ONFI_PAGE_PROGRAM or active_request_r.command = ONFI_BLOCK_ERASE then
           -- Внутренний Read Status сохраняет ID исходного запроса и возвращает один байт.
+          page_open_nr <= '0';
           active_header_nr <= phy_header(active_request_r.id, x"70", x"00", '0', 0, 0, 1);
           expected_bytes_nr <= 1;
           status_phase_nr <= '1';
           exchange_state_nr <= send_header;
         else
+          page_open_nr <= '0';
           if active_request_r.command = ONFI_READ or active_request_r.command = ONFI_CHANGE_READ_COLUMN then
             page_open_nr <= '1';
           elsif active_request_r.command = ONFI_RESET then

@@ -387,6 +387,12 @@ begin
     expect("10000", payload_s, x"0000000000000004");
     expect("01000", hdr_s, x"0000046530000337");
     successful_read(x"0337", 2, x"000000000000BBAA", x"0000000002033701");
+
+    -- PHY отклонил Reset до команды NAND: открытая страница и SS сохраняются.
+    command(x"06", x"0345", 0, x"00000000");
+    expect("01000", hdr_s, x"0000000000FF0345");
+    complete(x"0000000200010345");
+    expect_error(x"06", x"0345", 16#8F#);
     reject_request(x"07", x"0338", 2, x"000007FD", 16#8D#);
     reject_request(x"07", x"0339", 1, x"000007FE", 16#8D#);
     command(x"07", x"033A", 2, x"000007FE");
@@ -419,6 +425,10 @@ begin
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0000000000001234");
     expect_error(x"02", x"0342", 16#86#);
     reject_request(x"06", x"0343", 1, x"00000000", 16#8B#);
+    command(x"06", x"0346", 0, x"00000000");
+    expect("01000", hdr_s, x"0000000000FF0346");
+    complete(x"0000000200010346");
+    expect_error(x"06", x"0346", 16#8F#);
     reject_request(x"01", x"0344", 2, x"00000000", 16#86#);
 
     command(x"06", x"033D", 0, x"00000000");
@@ -447,6 +457,32 @@ begin
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"FFFFFFFFFFFF1234");
     expect_error(x"02", x"033F", 16#87#);
     reject_request(x"06", x"0340", 0, x"00000000", 16#87#);
+
+    -- INVALID_REQUEST с объявленными данными нарушает контракт, но RDATA дочитывается.
+    rst_n_s <= '0';
+    quiet(2);
+    rst_n_s <= '1';
+    command(x"06", x"0347", 0, x"00000000");
+    expect("01000", hdr_s, x"0000000000FF0347");
+    complete(x"0000000200030347");
+    pop(rdata_s, rdata_empty_s, rdata_rd_s, x"00000000000000AA");
+    expect_error(x"06", x"0347", 16#84#);
+    reject_request(x"06", x"0348", 0, x"00000000", 16#87#);
+
+    -- Program выполнен, но отказ внутреннего Read Status оставляет результат неизвестным.
+    rst_n_s <= '0';
+    quiet(2);
+    rst_n_s <= '1';
+    command(x"02", x"0349", 1, x"00000000");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0000000000000044");
+    expect("10000", payload_s, x"0000440000000000");
+    expect("01000", hdr_s, x"0000026510800349");
+    complete(x"0000000000000349");
+    expect("01000", hdr_s, x"0000020000700349");
+    complete(x"0000000200010349");
+    expect_error(x"02", x"0349", 16#84#);
+    reject_request(x"06", x"034A", 0, x"00000000", 16#87#);
+
     quiet(5);
     report "PASS: ONFI validation, FIFO ordering, Async/SS transitions, status and recovery" severity note;
     std.env.finish;

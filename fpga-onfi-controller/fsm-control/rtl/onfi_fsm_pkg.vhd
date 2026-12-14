@@ -34,6 +34,7 @@ package onfi_fsm_pkg is
   constant REQUEST_DATA_C  : byte_t := x"8C";
   constant REQUEST_DDR_C   : byte_t := x"8D";
   constant REQUEST_OPCODE_C : byte_t := x"8E";
+  constant PHY_REJECTED_C  : byte_t := x"8F";
 
   constant EMPTY_REQUEST_C : request_t := (
     opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => 0,
