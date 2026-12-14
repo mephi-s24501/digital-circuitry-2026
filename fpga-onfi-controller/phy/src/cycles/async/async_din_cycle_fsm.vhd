@@ -6,14 +6,6 @@ use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- Async data input: len_i байт, CLE=0, ALE=0.
---
--- На каждый байт: LOAD -> SETUP -> ACTIVE -> HOLD.
--- Между байтами действуют tWH/tWC.
---
--- Тайминги: T_DS_CYCLES_C, T_WP_CYCLES_C, T_WH_CYCLES_C,
--- T_CLH_CYCLES_C, T_ALH_CYCLES_C, T_DH_CYCLES_C, T_WC_CYCLES_C
--- из work.onfi_timings.
 entity async_din_cycle_fsm is
   port (
     clk_i  : in  std_logic;

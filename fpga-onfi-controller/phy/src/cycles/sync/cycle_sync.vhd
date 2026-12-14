@@ -5,22 +5,6 @@ library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 
--- Верхний диспетчер source synchronous burst-циклов.
---
--- Принимает один onfi_cycle_req_t, выбирает нужный подавтомат:
---   CMD/ADDR -> sync_cmd_adr_cycle_fsm
---   DIN      -> sync_din_cycle_fsm
---   DOUT     -> sync_dout_cycle_fsm
---   IDLE     -> sync_idle_cycle_fsm
--- и мультиплексирует bus_o, потоки tx/rx, done/error/bytes_done.
---
--- Handshake:
---   rsp_o.ready = 1  -> диспетчер в IDLE и готов принять start
---   req_i.start = 1  -> запуск выбранного подавтомата
---   rsp_o.done  = 1  -> burst завершён (один такт clk_i)
---
--- В IDLE bus_o должен быть: cle=0, ale=0, wr=1, dq_out_h/l=FFh,
--- dq_oe=1, dqs_out_h/l=1, dqs_oe=1.
 entity cycle_sync is
   port (
     clk_i      : in  std_logic;  -- clk_logic

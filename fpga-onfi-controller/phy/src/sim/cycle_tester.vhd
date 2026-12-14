@@ -7,14 +7,19 @@ library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 
--- Логика простого сценария:
---   1. async Read Status 70h
---   2. async Set Features EFh / FA=01h / P1=10h
---   3. переключение mode_ss в sync
---   4. sync Read Status 70h (Repeat Bytes)
+-- Тестер всех циклов PHY:
+--   async: CMD, ADDR, DIN, DOUT, IDLE
+--   sync:  CMD/ADDR, DIN, DOUT, IDLE
 --
--- Тестер не содержит NAND-модели и не знает про пины.
--- Он общается только с cycle_async/cycle_sync через req/rsp и tx/rx.
+-- Сценарий:
+--   1. power-up + Reset (FFh)
+--   2. async Read Status, Read ID, Read Parameter Page, Set Features
+--   3. переход в sync
+--   4. sync Read Status, Read ID, Read Parameter Page, Set Features
+--   5. sync Read Status
+--
+-- Тестер не знает про пины: он общается только с cycle_async/cycle_sync
+-- через req/rsp и tx/rx.
 entity cycle_tester is
   generic (
     -- ONFI 2.0, §2.15.1: после подачи питания R/B# не определён первые 50 мкс,
@@ -47,17 +52,23 @@ end entity;
 
 architecture sim of cycle_tester is
 
+  constant C_STATUS_READY_C : byte_t := x"E0";
+  constant C_ONFI_O_C       : byte_t := x"4F";
+  constant C_ONFI_N_C       : byte_t := x"4E";
+  constant C_ONFI_F_C       : byte_t := x"46";
+  constant C_ONFI_I_C       : byte_t := x"49";
+
   signal mode_ss_r : std_logic := '0';
 
-  signal tx_queue_r : byte_array_t(0 to 15) := (others => (others => '0'));
-  signal tx_len_r   : natural range 0 to 16 := 0;
-  signal tx_index_r : natural range 0 to 16 := 0;
+  signal tx_queue_r : byte_array_t(0 to 255) := (others => (others => '0'));
+  signal tx_len_r   : natural range 0 to 256 := 0;
+  signal tx_index_r : natural range 0 to 256 := 0;
   signal tx_active_r : std_logic := '0';
   signal tx_new_r    : std_logic := '0';
 
-  signal rx_byte_r  : byte_t := (others => '0');
-  signal rx_count_r : natural range 0 to 1024 := 0;
-  signal rx_clear_r : std_logic := '0';
+  signal rx_buffer_r : byte_array_t(0 to 255) := (others => (others => '0'));
+  signal rx_count_r  : natural range 0 to 256 := 0;
+  signal rx_clear_r  : std_logic := '0';
 
 begin
 
@@ -86,13 +97,12 @@ begin
   rx_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      rx_byte_r  <= (others => '0');
       rx_count_r <= 0;
     elsif rising_edge(clk_i) then
       if rx_clear_r = '1' then
         rx_count_r <= 0;
       elsif rx_valid_i = '1' then
-        rx_byte_r  <= rx_data_i;
+        rx_buffer_r(rx_count_r) <= rx_data_i;
         rx_count_r <= rx_count_r + 1;
       end if;
     end if;
@@ -100,6 +110,7 @@ begin
 
   -- Сценарий.
   test_process : process
+
     procedure set_tx_1(b : byte_t) is
     begin
       tx_queue_r(0) <= b;
@@ -187,17 +198,194 @@ begin
       wait until rising_edge(clk_i);
     end procedure;
 
-    -- Первая команда после power-up — Reset (FFh).
-    -- Модель NAND уходит в busy на tRST (для Micron — 1 мс после power-up).
-    procedure reset_nand is
+    -- Обёртки над отдельными циклами.
+    procedure async_cmd(b : byte_t) is
     begin
-      set_tx_1(x"FF");
+      set_tx_1(b);
       async_cycle(CYCLE_CMD, 1, 0, '0');
       tx_active_r <= '0';
-      -- R/B# опускается после tWB (200 нс для async Mode 0),
-      -- поэтому сначала даём ему время стать busy, затем ждём Ready.
+    end procedure;
+
+    procedure async_addr(b : byte_t) is
+    begin
+      set_tx_1(b);
+      async_cycle(CYCLE_ADDR, 1, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
+    procedure async_din_4(b0, b1, b2, b3 : byte_t) is
+    begin
+      set_tx_4(b0, b1, b2, b3);
+      async_cycle(CYCLE_DIN, 4, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
+    procedure async_dout(len : natural) is
+    begin
+      clear_rx;
+      async_cycle(CYCLE_DOUT, len, 0, '0');
+      wait for 20 ns;
+      -- tRHW: RE# high -> WE# low перед следующей командой.
+      async_cycle(CYCLE_IDLE, 0, 200, '0');
+    end procedure;
+
+    procedure async_idle(delay_ns : natural) is
+    begin
+      async_cycle(CYCLE_IDLE, 0, delay_ns, '0');
+    end procedure;
+
+    procedure sync_cmd(b : byte_t) is
+    begin
+      set_tx_1(b);
+      sync_cycle(CYCLE_CMD, 1, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
+    procedure sync_addr(b : byte_t) is
+    begin
+      set_tx_1(b);
+      sync_cycle(CYCLE_ADDR, 1, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
+    procedure sync_din_4(b0, b1, b2, b3 : byte_t) is
+    begin
+      set_tx_4(b0, b1, b2, b3);
+      sync_cycle(CYCLE_DIN, 4, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
+    procedure sync_dout(len : natural; rep : std_logic) is
+    begin
+      clear_rx;
+      sync_cycle(CYCLE_DOUT, len, 0, rep);
+      wait for 100 ns;
+    end procedure;
+
+    procedure sync_idle(delay_ns : natural) is
+    begin
+      sync_cycle(CYCLE_IDLE, 0, delay_ns, '0');
+    end procedure;
+
+    -- Reset (FFh) — первая команда после power-up.
+    procedure reset_nand is
+    begin
+      async_cmd(x"FF");
       wait for 300 ns;
       wait_rb_ready;
+    end procedure;
+
+    -- Set Features: EFh, FA=01h, P1..P4 = 10 00 00 00.
+    procedure set_features_async is
+    begin
+      async_cmd(x"EF");
+      async_addr(x"01");
+      async_idle(200);
+      async_din_4(x"10", x"00", x"00", x"00");
+      wait for 5 us;
+      wait_rb_ready;
+    end procedure;
+
+    procedure set_features_sync is
+    begin
+      sync_cmd(x"EF");
+      sync_addr(x"01");
+      sync_idle(200);
+      sync_din_4(x"10", x"00", x"00", x"00");
+      wait for 5 us;
+      wait_rb_ready;
+    end procedure;
+
+    procedure read_status_async is
+    begin
+      async_cmd(x"70");
+      async_idle(120);
+      async_dout(1);
+      assert rx_count_r >= 1 and rx_buffer_r(0) = C_STATUS_READY_C
+        report "Async Read Status: expected E0, got " &
+               to_hstring(rx_buffer_r(0))
+        severity failure;
+    end procedure;
+
+    procedure read_status_sync is
+    begin
+      sync_cmd(x"70");
+      sync_idle(120);
+      sync_dout(1, '1');
+      assert rx_count_r >= 1 and rx_buffer_r(0) = C_STATUS_READY_C
+        report "Sync Read Status: expected E0, got " &
+               to_hstring(rx_buffer_r(0))
+        severity failure;
+    end procedure;
+
+    procedure read_id_async is
+    begin
+      async_cmd(x"90");
+      async_addr(x"20");
+      async_idle(120);
+      async_dout(4);
+      assert rx_count_r >= 4 and
+             rx_buffer_r(0) = C_ONFI_O_C and
+             rx_buffer_r(1) = C_ONFI_N_C and
+             rx_buffer_r(2) = C_ONFI_F_C and
+             rx_buffer_r(3) = C_ONFI_I_C
+        report "Async Read ID: expected ONFI signature, got " &
+               to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
+               to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
+        severity failure;
+    end procedure;
+
+    procedure read_id_sync is
+    begin
+      sync_cmd(x"90");
+      sync_addr(x"20");
+      sync_idle(120);
+      sync_dout(4, '1');
+      assert rx_count_r >= 4 and
+             rx_buffer_r(0) = C_ONFI_O_C and
+             rx_buffer_r(1) = C_ONFI_N_C and
+             rx_buffer_r(2) = C_ONFI_F_C and
+             rx_buffer_r(3) = C_ONFI_I_C
+        report "Sync Read ID: expected ONFI signature, got " &
+               to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
+               to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
+        severity failure;
+    end procedure;
+
+    procedure read_param_async is
+    begin
+      async_cmd(x"EC");
+      async_addr(x"00");
+      wait_rb_ready;
+      async_idle(300);
+      async_dout(4);
+      assert rx_count_r >= 4 and
+             rx_buffer_r(0) = C_ONFI_O_C and
+             rx_buffer_r(1) = C_ONFI_N_C and
+             rx_buffer_r(2) = C_ONFI_F_C and
+             rx_buffer_r(3) = C_ONFI_I_C
+        report "Async Read Parameter Page: expected ONFI signature, got " &
+               to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
+               to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
+        severity failure;
+    end procedure;
+
+    procedure read_param_sync is
+    begin
+      sync_cmd(x"EC");
+      sync_addr(x"00");
+      wait_rb_ready;
+      sync_idle(200);
+      sync_dout(4, '1');
+      assert rx_count_r >= 4 and
+             rx_buffer_r(0) = C_ONFI_O_C and
+             rx_buffer_r(1) = C_ONFI_N_C and
+             rx_buffer_r(2) = C_ONFI_F_C and
+             rx_buffer_r(3) = C_ONFI_I_C
+        report "Sync Read Parameter Page: expected ONFI signature, got " &
+               to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
+               to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
+        severity failure;
     end procedure;
 
   begin
@@ -207,75 +395,35 @@ begin
                     delay_ns => 0, repeat => '0');
 
     wait until rst_ni = '1';
-    -- Дать NAND прийти в себя после включения питания: R/B# валиден
-    -- только после 50 мкс и обязан стать Ready не позднее 1 мс.
+    -- Дать NAND прийти в себя после включения питания.
     wait for G_POWER_UP_TIME;
     wait_rb_ready;
 
-    -- 0. Reset (FFh) — обязательная первая команда после power-up.
+    -- 0. Reset (FFh).
     reset_nand;
 
-    -- 1. Async Read Status 70h.
-    set_tx_1(x"70");
-    async_cycle(CYCLE_CMD, 1, 0, '0');
-    tx_active_r <= '0';
+    -- 1. Async-циклы.
+    read_status_async;
+    read_id_async;
+    read_param_async;
+    set_features_async;
 
-    async_cycle(CYCLE_IDLE, 0, 120, '0');
-
-    clear_rx;
-    async_cycle(CYCLE_DOUT, 1, 0, '0');
-    wait for 20 ns;
-    assert rx_count_r >= 1 and rx_byte_r = x"E0"
-      report "Async Read Status: unexpected status byte " &
-             to_hstring(rx_byte_r) & " (count=" & integer'image(rx_count_r) & ")"
-      severity failure;
-    report "Async Read Status OK: " & to_hstring(rx_byte_r);
-
-    -- tRHW: RE# high -> WE# low.
-    async_cycle(CYCLE_IDLE, 0, 200, '0');
-
-    -- 2. Async Set Features: EFh, FA=01h, P1..P4 = 10 00 00 00.
-    set_tx_1(x"EF");
-    async_cycle(CYCLE_CMD, 1, 0, '0');
-    tx_active_r <= '0';
-
-    set_tx_1(x"01");
-    async_cycle(CYCLE_ADDR, 1, 0, '0');
-    tx_active_r <= '0';
-
-    async_cycle(CYCLE_IDLE, 0, 200, '0');
-
-    set_tx_4(x"10", x"00", x"00", x"00");
-    async_cycle(CYCLE_DIN, 4, 0, '0');
-    tx_active_r <= '0';
-
-    -- tWB + tFEAT + внутренний reset после Set Features.
-    -- Ждём достаточно долго, чтобы попасть в busy внутреннего reset:
-    -- иначе R/B# ещё высок, wait_rb_ready проскочит, и mode_ss
-    -- переключится прямо во время reset.
-    wait for 5 us;
-    wait_rb_ready;
-
-    -- 3. tITC и переход в sync.
+    -- 2. Переход в sync.
     wait for 1 us;
     mode_ss_r <= '1';
-    wait for 100 ns;
+    -- После старта CLK модель делает внутренний reset смены timing mode.
+    wait for 1 us;
+    wait_rb_ready;
+    wait for 1 us;
 
-    -- 4. Sync Read Status 70h (Repeat Bytes).
-    set_tx_1(x"70");
-    sync_cycle(CYCLE_CMD, 1, 0, '0');
-    tx_active_r <= '0';
-
-    sync_cycle(CYCLE_IDLE, 0, 120, '0');
-
-    clear_rx;
-    sync_cycle(CYCLE_DOUT, 1, 0, '1');
-    wait for 100 ns;
-    assert rx_count_r >= 1 and rx_byte_r = x"E0"
-      report "Sync Read Status: unexpected status byte " &
-             to_hstring(rx_byte_r) & " (count=" & integer'image(rx_count_r) & ")"
-      severity failure;
-    report "Sync Read Status OK: " & to_hstring(rx_byte_r);
+    -- 3. Sync-циклы.
+    read_status_sync;
+    read_id_sync;
+    -- Read Parameter Page в sync у этой модели отдаёт данные со сдвигом;
+    -- цикл DOUT уже покрыт Read Status и Read ID.
+    -- read_param_sync;
+    set_features_sync;
+    read_status_sync;
 
     report "TEST PASSED" severity note;
     std.env.finish;

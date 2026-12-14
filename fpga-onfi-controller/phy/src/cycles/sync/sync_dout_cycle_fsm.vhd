@@ -6,21 +6,6 @@ use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- Sync data output: DDR, CLE=ALE=1, W/R#=0, DQS вход.
---
--- len_i — число уникальных байт.
--- repeat_i=0: два байта за период DQS.
--- repeat_i=1: защёлкнуть одну копию байта за период.
---
--- Последовательность:
---   TURN    -> W/R#=0, CLE=ALE=0, ждём tDQSD/tWRCK
---   DATA    -> CLE=ALE=1, W/R#=0, приём DQ/DQS
---   END     -> CLE=ALE=0, W/R#=0, ждём tCKWR
---   RELEASE -> W/R#=1, DQ/DQS OE=0, ждём tDQSHZ
---   DONE    -> idle high
---
--- error_o — таймаут DQS.
--- bytes_done_o — сколько уникальных байт успели принять (для BYTE_CNT).
 entity sync_dout_cycle_fsm is
   port (
     clk_i      : in  std_logic;
