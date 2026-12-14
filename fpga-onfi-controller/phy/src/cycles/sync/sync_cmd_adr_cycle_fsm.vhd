@@ -6,17 +6,6 @@ use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- Sync command/address cycle: SDR, один байт за период clk_onfi.
---
--- Верхний уровень задаёт:
---   CMD  -> cle_i=1, ale_i=0, len_i=1
---   ADDR -> cle_i=0, ale_i=1, len_i=N
---
--- W/R# = 1, DQS удерживается в 1. DQ меняется по фронтам clk_onfi.
--- Для ADDR между байтами вставляется Idle-пауза tCAD. Это медленнее
--- непрерывного address burst, но гарантирует tCAD/tCALS/tCALH/tCAS/tCAH.
---
--- Тайминги: T_CAD_CYCLES_C, T_SYNC_HOLD_CYCLES_C из work.onfi_timings.
 entity sync_cmd_adr_cycle_fsm is
   port (
     clk_i      : in  std_logic;
@@ -68,7 +57,7 @@ architecture rtl of sync_cmd_adr_cycle_fsm is
   -- данные должны измениться не раньше tCAD после предыдущего фронта CLK
   -- и успеть за tCAS/tCALS до следующего фронта.
   -- При другой фазе PLL это значение нужно пересчитать.
-  constant C_ALIGN_CAD_CYCLES_C : positive := 11;
+  constant C_ALIGN_CAD_CYCLES_C : positive := 1;
 
   signal byte_r       : byte_t;
   signal bytes_left_r : natural range 0 to 65535;

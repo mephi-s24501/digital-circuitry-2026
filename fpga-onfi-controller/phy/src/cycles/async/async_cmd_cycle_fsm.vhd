@@ -6,15 +6,6 @@ use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- Async command latch: один байт, CLE=1, ALE=0.
---
--- Последовательность:
---   LOAD -> SETUP -> ACTIVE -> HOLD -> DONE.
---
--- tWB и ожидание R/B# не входят в этот автомат: это phy_fsm/rb_wait.
--- Тайминги: T_CLS_CYCLES_C, T_ALS_CYCLES_C, T_DS_CYCLES_C,
--- T_WP_CYCLES_C, T_WH_CYCLES_C, T_CLH_CYCLES_C, T_ALH_CYCLES_C,
--- T_DH_CYCLES_C из work.onfi_timings.
 entity async_cmd_cycle_fsm is
   port (
     clk_i  : in  std_logic;

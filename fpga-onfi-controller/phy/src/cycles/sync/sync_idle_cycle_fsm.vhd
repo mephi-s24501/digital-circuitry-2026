@@ -5,11 +5,6 @@ library work;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- Sync пауза между циклами.
---
--- CLE = ALE = 0, W/R# = 1, DQ = 1, DQS = 1.
--- delay_ns_i пересчитывается в такты clk_logic.
--- Используется для tCAD и межцикловых пауз верхнего уровня.
 entity sync_idle_cycle_fsm is
   port (
     clk_i  : in  std_logic;

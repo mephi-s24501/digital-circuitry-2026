@@ -63,6 +63,10 @@ architecture rtl of onfi_io is
   signal dqs_dataout_h_s : std_logic_vector(0 downto 0);
   signal dqs_dataout_l_s : std_logic_vector(0 downto 0);
 
+  -- Sync CLE/ALE are registered on the same clock edge as the DDR DQ output.
+  signal cle_sync_r : std_logic;
+  signal ale_sync_r : std_logic;
+
 begin
 
   -- CE#/WP# и R/B# не обрабатываются логикой циклов.
@@ -73,8 +77,22 @@ begin
   -- Управляющие сигналы NAND:
   -- async — WE#/RE# и CLE/ALE из bus_async;
   -- sync  — CLK/W/R# и CLE/ALE из bus_sync.
-  cle_o  <= bus_async_i.cle  when mode_ss_i = '0' else bus_sync_i.cle;
-  ale_o  <= bus_async_i.ale  when mode_ss_i = '0' else bus_sync_i.ale;
+  -- В sync CLE/ALE регистрируются на падающем фронте clk_onfi, чтобы
+  -- меняться одновременно с DQ и быть стабильными до фронта выборки NAND.
+  cle_o  <= bus_async_i.cle  when mode_ss_i = '0' else cle_sync_r;
+  ale_o  <= bus_async_i.ale  when mode_ss_i = '0' else ale_sync_r;
+
+  sync_ctrl_process : process (clk_onfi_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      cle_sync_r <= '0';
+      ale_sync_r <= '0';
+    elsif falling_edge(clk_onfi_i) then
+      cle_sync_r <= bus_sync_i.cle;
+      ale_sync_r <= bus_sync_i.ale;
+    end if;
+  end process;
+
   -- clk_en_i parks CLK high while CE# is high (ONFI 2.0, 2.6.1).
   we_n_o <= bus_async_i.we_n when mode_ss_i = '0' else (clk_onfi_i or not clk_en_i);
   re_n_o <= bus_async_i.re_n when mode_ss_i = '0' else bus_sync_i.wr;
@@ -83,10 +101,15 @@ begin
   -- async — SDR, один и тот же байт на оба фронта clk_logic;
   -- sync  — DDR, два разных байта на фронтах clk_onfi.
   -- Вход всегда защёлкивается на clk_logic, чтобы работать oversampling.
+  -- CMD/ADDR в sync идут по падающему фронту clk_onfi (NAND сэмплирует
+  -- на следующем rising). DIN — DDR, поэтому там нужен обычный clk_onfi.
   dq_datain_h_s <= bus_sync_i.dq_out_h when mode_ss_i = '1' else bus_async_i.dq_out;
   dq_datain_l_s <= bus_sync_i.dq_out_l when mode_ss_i = '1' else bus_async_i.dq_out;
   dq_oe_s       <= bus_sync_i.dq_oe   when mode_ss_i = '1' else bus_async_i.dq_oe;
-  dq_outclock_s <= clk_onfi_i         when mode_ss_i = '1' else clk_logic_i;
+  dq_outclock_s <= not clk_onfi_i when mode_ss_i = '1' and
+                                      (bus_sync_i.cle xor bus_sync_i.ale) = '1' else
+                   clk_onfi_i     when mode_ss_i = '1' else
+                   clk_logic_i;
 
   dq_bidir_inst : entity work.ALTDDIO_BIDIR_IP_8
     port map (
