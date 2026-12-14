@@ -28,7 +28,7 @@ package onfi_timings is
 
   -- Source synchronous Mode 0, SDR command/address.
   constant T_CAD_CYCLES_C        : positive := 6;  -- tCADs = 45 нс
-  constant T_SYNC_HOLD_CYCLES_C  : positive := 2;  -- tCALH/tCAH = 10 нс, tDQSHZ = 20 нс max
+  constant T_SYNC_HOLD_CYCLES_C  : positive := 6;  -- tCALH/tCAH = 10 нс, держим шину через фронт выборки
   constant T_WPRE_PERIODS_C      : positive := 2;  -- tWPRE >= 1.5 tCK
   constant T_WPST_PERIODS_C      : positive := 2;  -- tWPST >= 1.5 tCK
 

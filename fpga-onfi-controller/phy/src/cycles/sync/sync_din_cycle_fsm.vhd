@@ -6,21 +6,6 @@ use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- Sync data input: DDR, CLE=ALE=1, W/R#=1, DQS burst.
---
--- Фаза (вариант A):
---   B = CLK rising, DQS уже 0, D0 ещё не валиден
---   C = B + tDQSS = первый фронт DQS, середина D0
---   E = C + tDQSH = первый спад DQS, середина D1
---   D = следующий фронт CLK после B; D->E = tDSH
---
--- При выбранных tDQSS=0.75, tDQSH=0.50:
---   tDSH = 0.25, tDSS = 0.75, tDS = tDH = 0.25.
---
--- DQS в данных: dqs_out_h=0, dqs_out_l=1 (первый фронт на 270°).
--- D0 выставляется на падении CLK B+0.5, D1 — на фронте B+1.0 и т.д.
---
--- Предполагается, что весь payload уже в FIFO и tx_valid не подвисает.
 entity sync_din_cycle_fsm is
   port (
     clk_i      : in  std_logic;

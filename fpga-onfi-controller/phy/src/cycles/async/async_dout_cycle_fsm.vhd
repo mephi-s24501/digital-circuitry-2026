@@ -6,20 +6,6 @@ use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- Async data output: len_i байт, CLE=0, ALE=0.
---
--- На каждый байт: RE# low -> tRP -> RE# high.
--- DQ читается на первом такте RE_HIGH: входной DDR-регистр onfi_io
--- защёлкивает байт на последнем такте RE_LOW, и FSM берёт уже готовое
--- значение, а не предыдущее.
--- RE_HIGH удлинён до max(tREH, tRC - tRP), чтобы выполнялся tRC.
---
--- bytes_done_o — сколько байт реально принято (для BYTE_CNT).
--- error_o — зарезервирован под watchdog/аварийное завершение; в async
--- DQS-таймаута нет, поэтому сейчас всегда 0.
---
--- Тайминги: T_RP_CYCLES_C, T_REH_CYCLES_C, T_RC_CYCLES_C
--- из work.onfi_timings.
 entity async_dout_cycle_fsm is
   port (
     clk_i  : in  std_logic;
@@ -195,7 +181,10 @@ begin
           end if;
 
         when RE_HIGH_STATE =>
-          if timer_r > 1 then
+          if byte_complete_cmb_s = '1' and last_byte_cmb_s = '0' then
+            -- Следующий байт: снова выдерживаем tRP.
+            timer_r <= T_RP_CYCLES_C;
+          elsif timer_r > 1 then
             timer_r <= timer_r - 1;
           end if;
 

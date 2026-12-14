@@ -5,13 +5,6 @@ library work;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- Async пауза между циклами.
---
--- delay_ns_i пересчитывается в такты clk_logic:
---   cycles = ceil(delay_ns_i / CLK_LOGIC_PERIOD_NS_C).
--- Всё время паузы bus_o в idle-состоянии.
---
--- Используется для tADL, tWHR, tRHW, tCCS, tRR и других межцикловых пауз.
 entity async_idle_cycle_fsm is
   port (
     clk_i  : in  std_logic;

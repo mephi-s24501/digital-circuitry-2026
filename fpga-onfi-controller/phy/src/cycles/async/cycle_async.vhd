@@ -5,17 +5,6 @@ library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 
--- Верхний диспетчер асинхронных burst-циклов.
---
--- Принимает один onfi_cycle_req_t, выбирает нужный подавтомат
--- (CMD/ADDR/DIN/DOUT/IDLE), мультиплексирует bus_o и потоки tx/rx.
---
--- Handshake:
---   rsp_o.ready = 1  -> диспетчер в IDLE и готов принять start
---   req_i.start = 1  -> запуск выбранного подавтомата
---   rsp_o.done  = 1  -> burst завершён (один такт clk_i)
---
--- В IDLE bus_o должен быть: cle=0, ale=0, we_n=1, re_n=1, dq_oe=0.
 entity cycle_async is
   port (
     clk_i  : in  std_logic;  -- clk_logic
