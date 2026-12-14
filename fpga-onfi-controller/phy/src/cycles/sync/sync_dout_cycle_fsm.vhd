@@ -72,7 +72,6 @@ architecture rtl of sync_dout_cycle_fsm is
   signal dqs_fall_cmb_s : std_logic;
   signal schedule_cmb_s : std_logic;
 
-  signal sample_delay_r : natural range 0 to 15;
   signal dqs_wait_r     : natural range 0 to DQS_TIMEOUT_CYCLES_C;
 
   signal rx_data_r  : byte_t;
@@ -238,7 +237,6 @@ begin
   begin
     if rst_ni = '0' then
       dqs_started_r <= '0';
-      sample_delay_r <= 0;
       dqs_wait_r <= 0;
       bytes_done_r <= 0;
       rx_data_r <= (others => '0');
@@ -247,32 +245,29 @@ begin
     elsif rising_edge(clk_i) then
       if state_r = IDLE_STATE and start_i = '1' then
         dqs_started_r <= '0';
-        sample_delay_r <= 0;
         dqs_wait_r <= 0;
         bytes_done_r <= 0;
         rx_valid_r <= '0';
         error_r <= '0';
       elsif state_r = DATA_STATE then
-        -- Первый rising DQS после преамбулы.
+        -- Выборка прямо на обнаруженном фронте DQS: dq_in_h/l уже
+        -- содержат DQ, защёлкнутый на предыдущем такте clk_logic.
         if schedule_cmb_s = '1' then
           dqs_started_r <= '1';
-          sample_delay_r <= DQS_SAMPLE_DELAY_CYCLES_C;
           dqs_wait_r <= 0;
-        else
-          if sample_delay_r > 1 then
-            sample_delay_r <= sample_delay_r - 1;
-          elsif sample_delay_r = 1 then
-            sample_delay_r <= 0;
-            rx_data_r <= dq_in_h_i;
-            rx_valid_r <= '1';
+          if dqs_fall_cmb_s = '1' then
+            rx_data_r <= dq_in_l_i;
           else
-            if dqs_rise_cmb_s = '1' or dqs_fall_cmb_s = '1' then
-              dqs_wait_r <= 0;
-            elsif dqs_wait_r = DQS_TIMEOUT_CYCLES_C - 1 then
-              error_r <= '1';
-            else
-              dqs_wait_r <= dqs_wait_r + 1;
-            end if;
+            rx_data_r <= dq_in_h_i;
+          end if;
+          rx_valid_r <= '1';
+        else
+          if dqs_rise_cmb_s = '1' or dqs_fall_cmb_s = '1' then
+            dqs_wait_r <= 0;
+          elsif dqs_wait_r = DQS_TIMEOUT_CYCLES_C - 1 then
+            error_r <= '1';
+          else
+            dqs_wait_r <= dqs_wait_r + 1;
           end if;
         end if;
       end if;
