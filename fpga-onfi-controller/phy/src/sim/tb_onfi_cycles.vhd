@@ -80,12 +80,15 @@ begin
   rx_valid_s <= rx_valid_async_s or rx_valid_sync_s;
   rx_data_s  <= rx_data_async_s when mode_ss_s = '0' else rx_data_sync_s;
 
+  -- R/B# — open-drain: подтяжка к питанию.
+  nand_rb_n_s <= 'H';
+
   tester_inst : entity work.cycle_tester
     port map (
       clk_i       => clk_logic_s,
       rst_ni      => rst_n_s,
       mode_ss_o   => mode_ss_s,
-      rb_n_i      => rb_n_s, -- TODO: add it
+      rb_n_i      => rb_n_s,
       req_async_o => req_async_s,
       rsp_async_i => rsp_async_s,
       req_sync_o  => req_sync_s,
