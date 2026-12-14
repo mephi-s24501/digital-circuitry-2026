@@ -36,7 +36,6 @@ package onfi_timings is
   constant T_DQSD_CYCLES_C        : positive := 3;  -- tDQSD = 20 нс max
   constant T_DQSHZ_CYCLES_C       : positive := 3;  -- tDQSHZ = 20 нс max
   constant T_CKWR_PERIODS_C       : positive := 2;  -- ceil((tDQSCK + tCK) / tCK)
-  constant DQS_SAMPLE_DELAY_CYCLES_C : positive := 3; -- выборка в центре окна DQ
 
   -- Политика PHY, не из Table 18.
   constant MODE_SETTLE_CYCLES_C   : positive := 16;      -- пауза вокруг CE#/CLK
