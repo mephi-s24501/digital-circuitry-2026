@@ -249,10 +249,11 @@ begin
     async_cycle(CYCLE_DIN, 4, 0, '0');
     tx_active_r <= '0';
 
-    -- tWB + tFEAT: дождаться, пока NAND закончит Set Features.
-    -- Пока R/B# не поднялся, mode_ss трогать нельзя: onfi_io начнёт
-    -- гонять CLK, и модель воспримет его как WE#.
-    wait for 300 ns;
+    -- tWB + tFEAT + внутренний reset после Set Features.
+    -- Ждём достаточно долго, чтобы попасть в busy внутреннего reset:
+    -- иначе R/B# ещё высок, wait_rb_ready проскочит, и mode_ss
+    -- переключится прямо во время reset.
+    wait for 5 us;
     wait_rb_ready;
 
     -- 3. tITC и переход в sync.
