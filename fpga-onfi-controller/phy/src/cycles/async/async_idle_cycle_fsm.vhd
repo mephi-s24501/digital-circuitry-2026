@@ -36,9 +36,11 @@ architecture rtl of async_idle_cycle_fsm is
     dq_oe  => '0'
   );
 
+  -- +1 такт: WAIT_STATE завершается при timer = 1, поэтому фактическая
+  -- пауза на такт меньше загруженного значения.
   function ns_to_cycles(ns : natural) return natural is
   begin
-    return (ns + CLK_LOGIC_PERIOD_NS_C - 1) / CLK_LOGIC_PERIOD_NS_C;
+    return (ns + CLK_LOGIC_PERIOD_NS_C - 1) / CLK_LOGIC_PERIOD_NS_C + 1;
   end function ns_to_cycles;
 
   type state_type is (

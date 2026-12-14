@@ -56,10 +56,10 @@ architecture rtl of cycle_sync is
     wr        => '1',
     dq_out_h  => x"FF",
     dq_out_l  => x"FF",
-    dq_oe     => '1',
+    dq_oe     => '0',
     dqs_out_h => '1',
     dqs_out_l => '1',
-    dqs_oe    => '1'
+    dqs_oe    => '0'
   );
 
   type state_type is (
@@ -121,13 +121,17 @@ begin
   ale_cmb_s <= '1' when kind_r = CYCLE_ADDR else '0';
   cmd_adr_len_cmb_s <= 1 when kind_r = CYCLE_CMD else len_r;
 
-  active_cmd_adr_cmb_s <= '1' when state_r = WAIT_SUB_STATE and
+  active_cmd_adr_cmb_s <= '1' when
+      (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
       (kind_r = CYCLE_CMD or kind_r = CYCLE_ADDR) else '0';
-  active_din_cmb_s  <= '1' when state_r = WAIT_SUB_STATE and
+  active_din_cmb_s  <= '1' when
+      (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
       kind_r = CYCLE_DIN else '0';
-  active_dout_cmb_s <= '1' when state_r = WAIT_SUB_STATE and
+  active_dout_cmb_s <= '1' when
+      (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
       kind_r = CYCLE_DOUT else '0';
-  active_idle_cmb_s <= '1' when state_r = WAIT_SUB_STATE and
+  active_idle_cmb_s <= '1' when
+      (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
       kind_r = CYCLE_IDLE else '0';
 
   start_cmd_adr_s <= '1' when state_r = DISPATCH_STATE and

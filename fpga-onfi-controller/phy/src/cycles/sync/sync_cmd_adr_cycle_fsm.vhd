@@ -45,22 +45,30 @@ architecture rtl of sync_cmd_adr_cycle_fsm is
     wr        => '1',
     dq_out_h  => x"FF",
     dq_out_l  => x"FF",
-    dq_oe     => '1',
+    dq_oe     => '0',
     dqs_out_h => '1',
     dqs_out_l => '1',
-    dqs_oe    => '1'
+    dqs_oe    => '0'
   );
 
   type state_type is (
     IDLE_STATE,
     LOAD_STATE,
     ALIGN_STATE,
+    CAD_STATE,
     DRIVE_STATE,
     HOLD_STATE,
     GAP_STATE,
     DONE_STATE
   );
   signal state_r : state_type;
+
+  -- Задержка от обнаруженного фронта clk_onfi до выставления DQ/CLE/ALE.
+  -- Значение подобрано под фазу clk_logic/clk_onfi и задержку детектора:
+  -- данные должны измениться не раньше tCAD после предыдущего фронта CLK
+  -- и успеть за tCAS/tCALS до следующего фронта.
+  -- При другой фазе PLL это значение нужно пересчитать.
+  constant C_ALIGN_CAD_CYCLES_C : positive := 11;
 
   signal byte_r       : byte_t;
   signal bytes_left_r : natural range 0 to 65535;
@@ -128,6 +136,11 @@ begin
 
         when ALIGN_STATE =>
           if onfi_tick_cmb_s = '1' then
+            state_r <= CAD_STATE;
+          end if;
+
+        when CAD_STATE =>
+          if timer_done_cmb_s = '1' then
             state_r <= DRIVE_STATE;
           end if;
 
@@ -190,6 +203,16 @@ begin
       timer_r <= 0;
     elsif rising_edge(clk_i) then
       case state_r is
+        when ALIGN_STATE =>
+          if onfi_tick_cmb_s = '1' then
+            timer_r <= C_ALIGN_CAD_CYCLES_C;
+          end if;
+
+        when CAD_STATE =>
+          if timer_r > 1 then
+            timer_r <= timer_r - 1;
+          end if;
+
         when DRIVE_STATE =>
           if onfi_tick_cmb_s = '1' then
             timer_r <= T_SYNC_HOLD_CYCLES_C;
@@ -252,7 +275,7 @@ begin
       bus_r <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
       case state_r is
-        when IDLE_STATE | LOAD_STATE | ALIGN_STATE | GAP_STATE | DONE_STATE =>
+        when IDLE_STATE | LOAD_STATE | ALIGN_STATE | CAD_STATE | GAP_STATE | DONE_STATE =>
           bus_r <= C_BUS_IDLE_C;
 
         when DRIVE_STATE | HOLD_STATE =>
