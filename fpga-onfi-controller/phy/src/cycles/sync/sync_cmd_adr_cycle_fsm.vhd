@@ -248,9 +248,11 @@ begin
       bus_o.dq_out_h  <= byte_r;
       bus_o.dq_out_l  <= byte_r;
       bus_o.dq_oe     <= '1';
-      bus_o.dqs_out_h <= '1';
-      bus_o.dqs_out_l <= '1';
-      bus_o.dqs_oe    <= '1';
+      -- DQS не используется в командных/адресных циклах (ONFI §4.1.1):
+      -- не управляем им, чтобы не создавать фронтов/уровня DQS до начала данных.
+      bus_o.dqs_out_h <= '0';
+      bus_o.dqs_out_l <= '0';
+      bus_o.dqs_oe    <= '0';
     end if;
   end process bus_process;
 
