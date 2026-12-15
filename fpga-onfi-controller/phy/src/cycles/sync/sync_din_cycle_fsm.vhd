@@ -56,6 +56,8 @@ architecture rtl of sync_din_cycle_fsm is
 
   signal dq_h_r : byte_t;
   signal dq_l_r : byte_t;
+  signal dq_h_pending_r       : byte_t;
+  signal dq_h_pending_valid_r : std_logic;
 
   signal onfi_meta_r : std_logic;
   signal onfi_sync_r : std_logic;
@@ -245,10 +247,16 @@ begin
   dq_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      dq_h_r      <= (others => '0');
-      dq_l_r      <= (others => '0');
-      next_byte_r <= (others => '0');
+      dq_h_r               <= (others => '0');
+      dq_l_r               <= (others => '0');
+      next_byte_r          <= (others => '0');
+      dq_h_pending_r       <= (others => '0');
+      dq_h_pending_valid_r <= '0';
     elsif rising_edge(clk_i) then
+      if state_r = IDLE_STATE and start_i = '1' then
+        dq_h_pending_valid_r <= '0';
+      end if;
+
       if fetch_rep_first_cmb_s = '1' then
         dq_h_r      <= tx_data_i;
         dq_l_r      <= tx_data_i;
@@ -258,8 +266,19 @@ begin
         next_byte_r <= tx_data_i;
       elsif fetch_l_cmb_s = '1' then
         dq_l_r <= tx_data_i;
-      elsif fetch_h_cmb_s = '1' then
-        dq_h_r <= tx_data_i;
+      end if;
+
+      -- Обычный DDR: нечётный байт приходит на fall_tick, но outclock
+      -- ALTDDIO сэмплирует h/l одновременно на следующем rising_edge
+      -- clk_onfi. Держим его в pending и выдаём на rise_tick, чтобы он
+      -- попал в тот же clk_onfi-период, что и следующий чётный байт.
+      if fetch_h_cmb_s = '1' then
+        dq_h_pending_r       <= tx_data_i;
+        dq_h_pending_valid_r <= '1';
+      elsif state_r /= IDLE_STATE and onfi_rise_tick_cmb_s = '1' and
+            dq_h_pending_valid_r = '1' then
+        dq_h_r               <= dq_h_pending_r;
+        dq_h_pending_valid_r <= '0';
       end if;
 
       if need_rep_copy_cmb_s = '1' then
