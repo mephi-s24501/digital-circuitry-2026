@@ -247,7 +247,7 @@ begin
             expected_header_v := x"0002000000EC0011";
             response_bytes_v := 256;
           when x"0012" =>
-            expected_header_v := x"0000080200EF0012";
+            expected_header_v := x"0200080200EF0012";
             expected_payload_v(0) := x"0000000000001001";
             expected_words_v := 1;
           when x"0013" =>

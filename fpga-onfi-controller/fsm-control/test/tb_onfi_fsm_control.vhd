@@ -368,7 +368,7 @@ begin
     command(x"0A", x"0331", 4, x"00000001");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AABBCCDD00000010");
     expect("10000", payload_s, x"0000000000001001");
-    expect("01000", hdr_s, x"0000080200EF0331");
+    expect("01000", hdr_s, x"0200080200EF0331");
     -- Следующий запрос уже подготовлен, когда переключение режима ещё не подтверждено.
     command(x"01", x"0332", 2, x"00000001");
     complete(x"0000000000000331");
@@ -381,6 +381,15 @@ begin
     expect_error(x"02", x"0334", 16#8D#);
 
     -- FA = 01h не является столбцом. Repeat Bytes скрыт внутри PHY.
+    -- Повторный Set Features не переключает уже установленный режим.
+    command(x"0A", x"035A", 4, x"00000001");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0000000000000010");
+    expect("10000", payload_s, x"0000000000001001");
+    expect("01000", hdr_s, x"0000080200EF035A");
+    complete(x"000000000000035A");
+    expect("00010", resp_s, x"0000000000035A0A");
+    expect("00010", resp_s, x"00000000FFFF0000");
+
     command(x"0B", x"0335", 4, x"00000001");
     expect("10000", payload_s, x"0000000000000001");
     expect("01000", hdr_s, x"0000080200EE0335");
