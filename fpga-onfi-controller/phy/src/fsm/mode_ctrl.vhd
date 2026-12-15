@@ -24,6 +24,7 @@ architecture rtl of mode_ctrl is
     DESELECT,
     PARK_CLK,
     SELECT_CLOCK,
+    WAIT_SAME_MODE,
     WAIT_INTERFACE,
     SELECT_NAND,
     FINISH
@@ -64,12 +65,22 @@ begin
         when IDLE =>
           if mode_req_valid_i = '1' then
             if mode_r = mode_req_i then
-              state_r <= FINISH;
+              -- Смена режима не требуется, но команда ещё может
+              -- обрабатываться NAND (tFEAT/tITC): не завершаем сразу.
+              left_r  <= T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C;
+              state_r <= WAIT_SAME_MODE;
             else
               target_r <= mode_req_i;
               ce_n_r   <= '1';
               state_r  <= DESELECT;
             end if;
+          end if;
+
+        when WAIT_SAME_MODE =>
+          if left_r = 1 then
+            state_r <= FINISH;
+          else
+            left_r <= left_r - 1;
           end if;
 
         when DESELECT =>

@@ -49,13 +49,14 @@ architecture rtl of sync_din_cycle_fsm is
   );
   signal state_r : state_type;
 
-  signal bytes_left_r : natural range 0 to 65535;
+  signal bytes_left_r : natural range 0 to 131070;
   signal tail_cnt_r   : natural range 0 to 3;
   signal post_cnt_r   : natural range 0 to 15;
   signal done_r       : std_logic;
 
   signal dq_h_r : byte_t;
   signal dq_l_r : byte_t;
+  signal repeat_hold_r        : byte_t;
   signal dq_h_pending_r       : byte_t;
   signal dq_h_pending_valid_r : std_logic;
 
@@ -66,17 +67,12 @@ architecture rtl of sync_din_cycle_fsm is
   signal onfi_rise_tick_cmb_s : std_logic;
   signal onfi_fall_tick_cmb_s : std_logic;
 
-  signal next_byte_r : byte_t;
+  signal wire_len_cmb_s : natural range 0 to 131070;
 
-  signal need_l_cmb_s          : std_logic;
-  signal need_h_cmb_s          : std_logic;
-  signal need_rep_first_cmb_s  : std_logic;
-  signal need_rep_next_cmb_s   : std_logic;
-  signal need_rep_copy_cmb_s   : std_logic;
-  signal fetch_l_cmb_s         : std_logic;
-  signal fetch_h_cmb_s         : std_logic;
-  signal fetch_rep_first_cmb_s : std_logic;
-  signal fetch_rep_next_cmb_s  : std_logic;
+  signal need_l_cmb_s    : std_logic;
+  signal need_h_cmb_s    : std_logic;
+  signal fetch_l_cmb_s   : std_logic;
+  signal fetch_h_cmb_s   : std_logic;
 
   signal last_fetch_cmb_s : std_logic;
   signal post_last_cmb_s  : std_logic;
@@ -92,49 +88,34 @@ begin
 
   post_last_cmb_s <= '1' when post_cnt_r = 1 else '0';
   zero_len_cmb_s  <= '1' when len_i = 0 else '0';
+  wire_len_cmb_s  <= len_i * 2 when repeat_i = '1' else len_i;
 
-  -- Обычный DDR:
-  --   D0/D2 -> dq_out_l (на падении CLK),
-  --   D1/D3 -> dq_out_h (на фронте CLK).
+  -- DDR-поток по полутактам CLK:
+  --   чётные слоты (D0/D2/...) -> dq_out_l (падение CLK),
+  --   нечётные (D1/D3/...)      -> dq_out_h (фронт CLK).
+  -- Repeat Bytes разворачиваются в поток из двух копий каждого байта:
+  -- чётный слот берёт новый байт из потока, нечётный повторяет его.
   need_l_cmb_s <= '1' when
       ((state_r = ALIGN2_STATE and onfi_rise_tick_cmb_s = '1') or
        (state_r = DATA_STATE and onfi_rise_tick_cmb_s = '1'))
-      and repeat_i = '0' and bytes_left_r > 0
+      and bytes_left_r > 0
       else '0';
 
   need_h_cmb_s <= '1' when
       state_r = DATA_STATE and onfi_fall_tick_cmb_s = '1' and
-      repeat_i = '0' and bytes_left_r > 0
+      bytes_left_r > 0
       else '0';
 
-  -- Repeat Bytes:
-  --   первый байт после B кладём сразу в h/l,
-  --   следующие — h сразу, l копируем на падении CLK.
-  need_rep_first_cmb_s <= '1' when
-      state_r = ALIGN2_STATE and onfi_rise_tick_cmb_s = '1' and
-      repeat_i = '1' and bytes_left_r > 0 else '0';
-
-  need_rep_next_cmb_s <= '1' when
-      state_r = DATA_STATE and onfi_rise_tick_cmb_s = '1' and
-      repeat_i = '1' and bytes_left_r > 0 else '0';
-
-  need_rep_copy_cmb_s <= '1' when
-      state_r = DATA_STATE and onfi_fall_tick_cmb_s = '1' and
-      repeat_i = '1' else '0';
-
-  fetch_l_cmb_s         <= need_l_cmb_s and tx_valid_i;
-  fetch_h_cmb_s         <= need_h_cmb_s and tx_valid_i;
-  fetch_rep_first_cmb_s <= need_rep_first_cmb_s and tx_valid_i;
-  fetch_rep_next_cmb_s  <= need_rep_next_cmb_s and tx_valid_i;
+  fetch_l_cmb_s <= need_l_cmb_s and tx_valid_i;
+  fetch_h_cmb_s <= need_h_cmb_s and (tx_valid_i or repeat_i);
 
   last_fetch_cmb_s <= '1' when
-      (fetch_l_cmb_s = '1' or fetch_h_cmb_s = '1' or
-       fetch_rep_first_cmb_s = '1' or fetch_rep_next_cmb_s = '1')
-      and bytes_left_r = 1 else '0';
+      (fetch_l_cmb_s = '1' or fetch_h_cmb_s = '1') and
+      bytes_left_r = 1 else '0';
 
-  tx_ready_o <= '1' when need_l_cmb_s = '1' or need_h_cmb_s = '1' or
-                         need_rep_first_cmb_s = '1' or
-                         need_rep_next_cmb_s = '1' else '0';
+  -- В Repeat Bytes новый байт запрашивается только на чётном слоте.
+  tx_ready_o <= '1' when need_l_cmb_s = '1' or
+                         (need_h_cmb_s = '1' and repeat_i = '0') else '0';
   done_o     <= done_r;
 
   -- Процесс 1. Синхронизация clk_onfi и детект фронтов.
@@ -195,24 +176,21 @@ begin
     end if;
   end process fsm_process;
 
-  -- Процесс 3. Счётчик оставшихся уникальных байт.
+  -- Процесс 3. Счётчик оставшихся слотов DDR (с учётом Repeat Bytes).
   bytes_left_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
       bytes_left_r <= 0;
     elsif rising_edge(clk_i) then
       if state_r = IDLE_STATE and start_i = '1' then
-        bytes_left_r <= len_i;
-      elsif (fetch_l_cmb_s = '1' or fetch_h_cmb_s = '1' or
-             fetch_rep_first_cmb_s = '1' or
-             fetch_rep_next_cmb_s = '1') and bytes_left_r > 0 then
+        bytes_left_r <= wire_len_cmb_s;
+      elsif (fetch_l_cmb_s = '1' or fetch_h_cmb_s = '1') and bytes_left_r > 0 then
         bytes_left_r <= bytes_left_r - 1;
       end if;
     end if;
   end process bytes_left_process;
 
-  -- Процесс 4. Хвост после последнего байта.
-  --   normal: 1 fall tick, repeat: 2 fall ticks.
+  -- Процесс 4. Хвост после последнего слота: 1 fall tick.
   tail_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
@@ -221,14 +199,7 @@ begin
       if state_r = IDLE_STATE and start_i = '1' then
         tail_cnt_r <= 0;
       elsif last_fetch_cmb_s = '1' then
-        if repeat_i = '1' then
-          tail_cnt_r <= 2;
-        else
-          tail_cnt_r <= 1;
-        end if;
-      elsif onfi_fall_tick_cmb_s = '1' and state_r = DATA_STATE and
-            tail_cnt_r > 1 then
-        tail_cnt_r <= tail_cnt_r - 1;
+        tail_cnt_r <= 1;
       end if;
     end if;
   end process tail_process;
@@ -255,7 +226,7 @@ begin
     if rst_ni = '0' then
       dq_h_r               <= (others => '0');
       dq_l_r               <= (others => '0');
-      next_byte_r          <= (others => '0');
+      repeat_hold_r        <= (others => '0');
       dq_h_pending_r       <= (others => '0');
       dq_h_pending_valid_r <= '0';
     elsif rising_edge(clk_i) then
@@ -263,32 +234,28 @@ begin
         dq_h_pending_valid_r <= '0';
       end if;
 
-      if fetch_rep_first_cmb_s = '1' then
-        dq_h_r      <= tx_data_i;
-        dq_l_r      <= tx_data_i;
-        next_byte_r <= tx_data_i;
-      elsif fetch_rep_next_cmb_s = '1' then
-        dq_h_r      <= tx_data_i;
-        next_byte_r <= tx_data_i;
-      elsif fetch_l_cmb_s = '1' then
+      if fetch_l_cmb_s = '1' then
         dq_l_r <= tx_data_i;
+        if repeat_i = '1' then
+          repeat_hold_r <= tx_data_i;
+        end if;
       end if;
 
-      -- Обычный DDR: нечётный байт приходит на fall_tick, но outclock
-      -- ALTDDIO сэмплирует h/l одновременно на следующем rising_edge
-      -- clk_onfi. Держим его в pending и выдаём на rise_tick, чтобы он
-      -- попал в тот же clk_onfi-период, что и следующий чётный байт.
+      -- Нечётный байт приходит на fall_tick, но outclock ALTDDIO
+      -- сэмплирует h/l на фронтах clk_onfi. Держим его в pending и
+      -- выдаём на rise_tick, чтобы он попал в нужный период clk_onfi.
+      -- В Repeat Bytes нечётный слот просто копирует последний байт.
       if fetch_h_cmb_s = '1' then
-        dq_h_pending_r       <= tx_data_i;
+        if repeat_i = '1' then
+          dq_h_pending_r <= repeat_hold_r;
+        else
+          dq_h_pending_r <= tx_data_i;
+        end if;
         dq_h_pending_valid_r <= '1';
       elsif state_r /= IDLE_STATE and onfi_rise_tick_cmb_s = '1' and
             dq_h_pending_valid_r = '1' then
         dq_h_r               <= dq_h_pending_r;
         dq_h_pending_valid_r <= '0';
-      end if;
-
-      if need_rep_copy_cmb_s = '1' then
-        dq_l_r <= next_byte_r;
       end if;
     end if;
   end process dq_process;

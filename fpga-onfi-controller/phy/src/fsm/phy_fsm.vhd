@@ -266,7 +266,6 @@ begin
     out_v.id              := hdr_r.id;
     out_v.status          := status_r;
     out_v.byte_cnt        := std_logic_vector(to_unsigned(byte_cnt_r, 16));
-    out_v.invalid_request := '0';
     hdr_out_data_o        <= fsm_header_to_vector(out_v);
   end process hdr_out_encode;
 
@@ -305,7 +304,8 @@ begin
           end if;
 
         when AFTER_ADDRESS_STATE =>
-          if is_read_r = '0' and data_len_r /= 0 then
+          if (is_read_r = '0' and data_len_r /= 0) or
+             cmd_r = ONFI_CHANGE_WRITE_COLUMN then
             state_r <= DELAY_STATE;
           else
             state_r <= CMD2_STATE;
@@ -511,15 +511,28 @@ begin
     elsif rising_edge(clk_i) then
       case state_r is
         when AFTER_ADDRESS_STATE =>
-          if is_read_r = '0' and data_len_r /= 0 then
-            delay_cnt_r  <= T_ADL_CYCLES_C;
-            delay_next_r <= DIN_STATE;
+          if (is_read_r = '0' and data_len_r /= 0) or
+             cmd_r = ONFI_CHANGE_WRITE_COLUMN then
+            if cmd_r = ONFI_CHANGE_WRITE_COLUMN then
+              delay_cnt_r <= T_CCS_CYCLES_C;
+            else
+              delay_cnt_r <= T_ADL_CYCLES_C;
+            end if;
+            if is_read_r = '0' and data_len_r /= 0 then
+              delay_next_r <= DIN_STATE;
+            else
+              delay_next_r <= CMD2_STATE;
+            end if;
           end if;
 
         when AFTER_COMMAND_STATE =>
           if (not waits_for_busy(cmd_r)) and cmd_r /= ONFI_SET_FEATURES and
              read_data_cmb_s = '1' then
-            delay_cnt_r  <= C_READ_DELAY_CYCLES_C;
+            if cmd_r = ONFI_CHANGE_READ_COLUMN then
+              delay_cnt_r <= T_CCS_CYCLES_C;
+            else
+              delay_cnt_r <= C_READ_DELAY_CYCLES_C;
+            end if;
             delay_next_r <= DOUT_STATE;
           end if;
 
