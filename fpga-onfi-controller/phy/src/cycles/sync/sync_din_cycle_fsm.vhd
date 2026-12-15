@@ -34,8 +34,8 @@ architecture rtl of sync_din_cycle_fsm is
     dq_out_h  => x"FF",
     dq_out_l  => x"FF",
     dq_oe     => '0',
-    dqs_out_h => '1',
-    dqs_out_l => '1',
+    dqs_out_h => '0',
+    dqs_out_l => '0',
     dqs_oe    => '0'
   );
 
@@ -61,6 +61,7 @@ architecture rtl of sync_din_cycle_fsm is
 
   signal onfi_meta_r : std_logic;
   signal onfi_sync_r : std_logic;
+  signal onfi_sync_d_r : std_logic;
   signal onfi_prev_r : std_logic;
   signal onfi_rise_tick_cmb_s : std_logic;
   signal onfi_fall_tick_cmb_s : std_logic;
@@ -83,8 +84,11 @@ architecture rtl of sync_din_cycle_fsm is
 
 begin
 
-  onfi_rise_tick_cmb_s <= onfi_sync_r and not onfi_prev_r;
-  onfi_fall_tick_cmb_s <= (not onfi_sync_r) and onfi_prev_r;
+  -- Доп. такт синхронизации нужен для 200/20 МГц: при выравнивании фронтов
+  -- clk_logic/clk_onfi и сдвиге clk_onfi_90 +90° тик не должен приходиться
+  -- между rising clk_onfi и rising clk_onfi_90, иначе DQS стартует на цикл раньше DQ.
+  onfi_rise_tick_cmb_s <= onfi_sync_d_r and not onfi_prev_r;
+  onfi_fall_tick_cmb_s <= (not onfi_sync_d_r) and onfi_prev_r;
 
   post_last_cmb_s <= '1' when post_cnt_r = 1 else '0';
   zero_len_cmb_s  <= '1' when len_i = 0 else '0';
@@ -139,11 +143,13 @@ begin
     if rst_ni = '0' then
       onfi_meta_r <= '0';
       onfi_sync_r <= '0';
+      onfi_sync_d_r <= '0';
       onfi_prev_r <= '0';
     elsif rising_edge(clk_i) then
       onfi_meta_r <= clk_onfi_i;
       onfi_sync_r <= onfi_meta_r;
-      onfi_prev_r <= onfi_sync_r;
+      onfi_sync_d_r <= onfi_sync_r;
+      onfi_prev_r <= onfi_sync_d_r;
     end if;
   end process onfi_edge_process;
 
@@ -311,8 +317,10 @@ begin
 
     case state_r is
       when ALIGN1_STATE | ALIGN2_STATE =>
-        bus_o.cle       <= '1';
-        bus_o.ale       <= '1';
+        -- Преамбула: CLE/ALE ещё 0; они поднимутся в DATA_STATE,
+        -- чтобы первый rising clk_onfi с CLE=ALE=1 был точкой отсчёта tDQSS.
+        bus_o.cle       <= '0';
+        bus_o.ale       <= '0';
         bus_o.wr        <= '1';
         bus_o.dq_out_h  <= dq_h_r;
         bus_o.dq_out_l  <= dq_l_r;
