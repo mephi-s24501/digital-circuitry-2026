@@ -82,6 +82,11 @@ vcom -2008 -work work \
     $phy/ip/ALTDDIO_BIDIR_IP_8.vhd \
     $phy/src/io/onfi_io.vhd
 
+# Test-only FIFO model and wrapper (production FIFO IP is instantiated at top level).
+vcom -2008 -work work \
+    $phy/src/sim/queues/async_fifo.vhd \
+    $phy/src/sim/queues/onfi_fifo_if.vhd
+
 # Testbench.
 vcom -2008 -work work \
     $phy/src/sim/cycle_tester.vhd \
