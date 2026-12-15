@@ -6,6 +6,9 @@ use work.onfi_timings.all;
 
 -- Таймаут и tWB берутся из work.onfi_timings.
 entity rb_wait is
+  generic (
+    G_TIMEOUT_CYCLES_G : positive := RB_TIMEOUT_CYCLES_C
+  );
   port (
     clk_i     : in  std_logic;
     rst_ni    : in  std_logic;
@@ -27,7 +30,7 @@ architecture rtl of rb_wait is
   signal rb_sync_r : std_logic;
   signal armed_r : std_logic;
   signal saw_busy_r : std_logic;
-  signal count_r : natural range 0 to RB_TIMEOUT_CYCLES_C;
+  signal count_r : natural range 0 to G_TIMEOUT_CYCLES_G;
 
 begin
 
@@ -75,7 +78,7 @@ begin
             count_r <= 0;
             state_r <= WAIT_READY;
           elsif count_r = RB_BUSY_START_CYCLES_C - 1 or
-                count_r = RB_TIMEOUT_CYCLES_C - 1 then
+                count_r = G_TIMEOUT_CYCLES_G - 1 then
             timeout_o <= '1';
             armed_r <= '0';
             state_r <= IDLE;
@@ -88,7 +91,7 @@ begin
             ready_o <= '1';
             armed_r <= '0';
             state_r <= IDLE;
-          elsif count_r = RB_TIMEOUT_CYCLES_C - 1 then
+          elsif count_r = G_TIMEOUT_CYCLES_G - 1 then
             timeout_o <= '1';
             armed_r <= '0';
             state_r <= IDLE;
