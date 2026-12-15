@@ -1,16 +1,20 @@
-# Сквозной тест Avalon-ST Slave
+# Сквозной тест FSM и Avalon-ST Master
 
-Стенд запускает Slave → FIFO → ONFI FSM → Avalon-ST Master. PHY моделируется.
+Стенд запускает модель Slave → FIFO → ONFI FSM → Avalon-ST Master. PHY также моделируется.
+Модель Slave предназначена только для тестирования: она принимает корректно обрамлённые
+пакеты, передаёт заголовки и слова данных без перестановки и публикует данные до заголовка.
+Она не проверяет новый `LAST_MASK`: это позволяет проверить обработку ошибок в FSM.
+Поведение реального Slave при нарушениях протокола здесь не проверяется.
 
-Нужны GHDL, файл Slave и коммит Master `2e07495` из ветки `origin/avalonst-master/team`. Другую версию Master можно указать через `MASTER_REF`. Из корня репозитория запустите все сценарии или передайте имя нужного сценария после пути к Slave.
+Нужны GHDL и локальная ссылка `origin/avalonst-master/team`. Скрипт использует её коммит
+и выводит хеш. Перед запуском проверьте актуальность ссылки. Другую версию Master можно
+указать через `MASTER_REF`.
 
 ```bash
-test_dir=fpga-onfi-controller/fsm-control/test/integration
-slave=/path/to/AvalonStreamInput.vhd
-bash "$test_dir/run.sh" "$slave"
-bash "$test_dir/run.sh" "$slave" common
+bash fpga-onfi-controller/fsm-control/test/integration/run.sh
+bash fpga-onfi-controller/fsm-control/test/integration/run.sh common
 ```
 
-По умолчанию запускаются Read и Reset (`common`), команды и SS (`opcodes`), маски (`masks`) и вычитывание отклонённой записи FSM (`fsm-drain`). Хост гарантирует число входных слов по `LENGTH`.
-
-Контракт команд и FIFO описан в [спецификации FSM](../../docs/SPECIFICATION.md#запрос-от-avalon-st-slave).
+Сценарии: Read и Reset (`common`), команды и SS (`opcodes`), запись с маской (`masks`)
+и вычитывание отклонённых записей (`fsm-drain`). Хост гарантирует число входных слов по
+`LENGTH`. Контракт описан в [спецификации FSM](../../docs/SPECIFICATION.md#запрос-от-avalon-st-slave).

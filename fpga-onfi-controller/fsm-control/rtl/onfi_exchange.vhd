@@ -207,9 +207,6 @@ begin
         if request_valid_i = '1' then
           active_request_nr <= request_i;
           active_header_nr <= header_i;
-          if request_i.command = ONFI_SET_FEATURES and source_sync_r = '0' then
-            active_header_nr(57) <= '1';
-          end if;
           payload_index_nr <= 0;
           status_phase_nr <= '0';
           nand_status_nr <= (others => '0');

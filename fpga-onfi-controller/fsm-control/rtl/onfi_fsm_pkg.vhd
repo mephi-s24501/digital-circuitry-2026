@@ -13,8 +13,6 @@ package onfi_fsm_pkg is
     command     : onfi_command_t;
     id          : id_t;
     length      : request_length_t;
-    first_mask  : byte_t;
-    last_mask   : byte_t;
     odd_column  : std_logic;
     validation_error : byte_t;
   end record request_t;
@@ -39,7 +37,7 @@ package onfi_fsm_pkg is
 
   constant EMPTY_REQUEST_C : request_t := (
     opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => 0,
-    first_mask => x"FF", last_mask => x"FF", odd_column => '0', validation_error => SUCCESS_C
+    odd_column => '0', validation_error => SUCCESS_C
   );
 
   function words(bytes : natural) return natural;

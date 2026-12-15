@@ -71,7 +71,7 @@ begin
   master_clk_s <= not master_clk_s after 9 ns;
   phy_data_empty_s <= '1' when phy_data_count_s = 0 else '0';
 
-  slave : entity work.AvalonStreamInput
+  slave : entity work.slave_model
     port map (
       Sys_Clock_i => slave_clk_s,
       Sys_ResetN_i => rst_n_s,
@@ -236,7 +236,7 @@ begin
               expected_words_v := 1;
             elsif hdr_in_s(15 downto 0) = x"0020" then
               expected_header_v := x"00000A6510800020";
-              expected_payload_v := (x"0302F10000000012", x"0000000000000F04");
+              expected_payload_v := (x"0302010000000012", x"0000000000000504");
               expected_words_v := 2;
             else
               expected_header_v := x"0000026510800041";
@@ -247,7 +247,7 @@ begin
             expected_header_v := x"0002000000EC0011";
             response_bytes_v := 256;
           when x"0012" =>
-            expected_header_v := x"0200080200EF0012";
+            expected_header_v := x"0000080200EF0012";
             expected_payload_v(0) := x"0000000000001001";
             expected_words_v := 1;
           when x"0013" =>
@@ -324,9 +324,10 @@ begin
     begin
       send(word_0(opcode, id, length), '1', '0');
       if data'length = 0 then
-        send(address & x"FFFF0000", '0', '1');
+        send(x"00FF0000" & address, '0', '1');
       else
-        send(address & x"FFFF0000", '0', '0');
+        send(x"00" & std_logic_vector(to_unsigned(2 ** ((length + 7) mod 8 + 1) - 1, 8)) &
+             x"0000" & address, '0', '0');
         for i in data'range loop
           if i = data'right then
             send(data(i), '0', '1');
@@ -368,52 +369,58 @@ begin
     wait for 100 ns;
     rst_n_s <= '1';
     if SCENARIO_G = "common" then
-      request(x"01", x"0001", 4, x"00000012", NO_PAYLOAD_C);
+      request(x"00", x"0001", 4, x"00000012", NO_PAYLOAD_C);
       wait for 500 ns; -- Master backpressure while the whole response arrives.
-      response(x"01", x"0001", 4);
+      response(x"00", x"0001", 4);
       receive(x"0000000004030201", '0', '1');
-      request(x"06", x"0002", 0, x"00000000", NO_PAYLOAD_C);
-      response(x"06", x"0002");
+      request(x"FF", x"0002", 0, x"00000000", NO_PAYLOAD_C);
+      response(x"FF", x"0002");
     elsif SCENARIO_G = "opcodes" then
-      request(x"05", x"0010", 0, x"00020000", NO_PAYLOAD_C);
-      response(x"05", x"0010", 0, x"00000000FFFF4000");
-      request(x"04", x"0011", 256, x"00000000", NO_PAYLOAD_C);
-      response(x"04", x"0011", 256);
+      request(x"60", x"0010", 0, x"00020000", NO_PAYLOAD_C);
+      response(x"60", x"0010", 0, x"00000000FFFF4000");
+      request(x"EC", x"0011", 256, x"00000000", NO_PAYLOAD_C);
+      response(x"EC", x"0011", 256);
       for i in 1 to 31 loop
         receive(x"0807060504030201", '0', '0');
       end loop;
       receive(x"0807060504030201", '0', '1');
-      request(x"0A", x"0012", 4, x"00000001", (0 => x"0000000000000010"));
-      response(x"0A", x"0012");
-      request(x"0B", x"0013", 4, x"00000001", NO_PAYLOAD_C);
-      response(x"0B", x"0013", 4);
+      request(x"EF", x"0012", 4, x"00000001", (0 => x"0000000000000010"));
+      response(x"EF", x"0012");
+      request(x"EE", x"0013", 4, x"00000001", NO_PAYLOAD_C);
+      response(x"EE", x"0013", 4);
       receive(x"0000000000000010", '0', '1');
-      request(x"01", x"0014", 4, x"00000012", NO_PAYLOAD_C);
-      response(x"01", x"0014", 4);
+      request(x"00", x"0014", 4, x"00000012", NO_PAYLOAD_C);
+      response(x"00", x"0014", 4);
       receive(x"0000000004030201", '0', '1');
-      request(x"08", x"0015", 4, x"00000020", NO_PAYLOAD_C);
-      response(x"08", x"0015", 4);
+      request(x"05", x"0015", 4, x"00000020", NO_PAYLOAD_C);
+      response(x"05", x"0015", 4);
       receive(x"0000000004030201", '0', '1');
-      request(x"08", x"0017", 1, x"00000020", NO_PAYLOAD_C);
-      reject_response(x"08", x"0017", 16#8D#);
-      request(x"03", x"0016", 4, x"00000020", NO_PAYLOAD_C);
-      response(x"03", x"0016", 4);
+      request(x"05", x"0017", 1, x"00000020", NO_PAYLOAD_C);
+      reject_response(x"05", x"0017", 16#8D#);
+      request(x"90", x"0016", 4, x"00000020", NO_PAYLOAD_C);
+      response(x"90", x"0016", 4);
       receive(x"0000000049464E4F", '0', '1');
-      request(x"07", x"0018", 1, x"00000000", NO_PAYLOAD_C);
-      response(x"07", x"0018", 1, x"00000000FFFF4100");
+      request(x"70", x"0018", 1, x"00000000", NO_PAYLOAD_C);
+      response(x"70", x"0018", 1, x"00000000FFFF4100");
       receive(x"0000000000000041", '0', '1');
     elsif SCENARIO_G = "masks" then
-      send(word_0(x"02", x"0020", 5), '1', '0');
-      send(x"00000012F00F0000", '0', '0');
+      send(word_0(x"80", x"0020", 5), '1', '0');
+      send(x"001F000000000012", '0', '0');
       send(x"BBBBBB0504030201", '0', '1');
-      response(x"02", x"0020", 0, x"00000000FFFF4000");
+      response(x"80", x"0020", 0, x"00000000FFFF4000");
     elsif SCENARIO_G = "fsm-drain" then
-      request(x"09", x"0042", 9, x"00000000", (x"CCCCCCCCCCCCCCCC", x"CCCCCCCCCCCCCCCC"));
-      reject_response(x"09", x"0042", 16#90#);
-      request(x"02", x"0040", 1023, x"000000FF", (0 to 127 => x"AAAAAAAAAAAAAAAA"));
-      request(x"02", x"0041", 1, x"00000000", (0 => x"BBBBBBBBBBBBBB5A"));
-      reject_response(x"02", x"0040", 16#8B#);
-      response(x"02", x"0041", 0, x"00000000FFFF4000");
+      -- Модель передаёт некорректную маску в FSM вместе с двумя словами данных.
+      send(word_0(x"80", x"0043", 9), '1', '0');
+      send(x"0003000000000000", '0', '0');
+      send(x"0807060504030201", '0', '0');
+      send(x"10100F0E0D0C0B09", '0', '1');
+      reject_response(x"80", x"0043", 16#8B#);
+      request(x"85", x"0042", 9, x"00000000", (x"CCCCCCCCCCCCCCCC", x"CCCCCCCCCCCCCCCC"));
+      reject_response(x"85", x"0042", 16#90#);
+      request(x"80", x"0040", 1023, x"000000FF", (0 to 127 => x"AAAAAAAAAAAAAAAA"));
+      request(x"80", x"0041", 1, x"00000000", (0 => x"BBBBBBBBBBBBBB5A"));
+      reject_response(x"80", x"0040", 16#8B#);
+      response(x"80", x"0041", 0, x"00000000FFFF4000");
     else
       assert false report "Unknown scenario " & SCENARIO_G severity failure;
     end if;

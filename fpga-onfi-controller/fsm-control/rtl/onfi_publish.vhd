@@ -121,9 +121,6 @@ begin
           if error_code_i /= SUCCESS_C then
             publish_error_nr <= '1';
             response_word_1_nr <= x"00000000FFFF" & nand_status_i & x"03";
-          elsif result_request_i.command = ONFI_READ then
-            response_word_1_nr <= x"00000000" & result_request_i.last_mask &
-                                 result_request_i.first_mask & nand_status_i & x"00";
           else
             response_word_1_nr <= x"00000000FFFF" & nand_status_i & x"00";
           end if;

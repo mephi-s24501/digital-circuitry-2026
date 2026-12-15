@@ -48,17 +48,17 @@ architecture rtl of onfi_intake is
   function nand_opcodes(project_opcode : byte_t) return nand_opcodes_t is
   begin
     case project_opcode is
-      when x"01" => return (cmd1 => x"00", cmd2 => x"30");
-      when x"02" => return (cmd1 => x"80", cmd2 => x"10");
-      when x"03" => return (cmd1 => x"90", cmd2 => x"00");
-      when x"04" => return (cmd1 => x"EC", cmd2 => x"00");
-      when x"05" => return (cmd1 => x"60", cmd2 => x"D0");
-      when x"06" => return (cmd1 => x"FF", cmd2 => x"00");
-      when x"07" => return (cmd1 => x"70", cmd2 => x"00");
-      when x"08" => return (cmd1 => x"05", cmd2 => x"E0");
-      when x"09" => return (cmd1 => x"85", cmd2 => x"00");
-      when x"0A" => return (cmd1 => x"EF", cmd2 => x"00");
-      when x"0B" => return (cmd1 => x"EE", cmd2 => x"00");
+      when x"00" => return (cmd1 => x"00", cmd2 => x"30");
+      when x"80" => return (cmd1 => x"80", cmd2 => x"10");
+      when x"90" => return (cmd1 => x"90", cmd2 => x"00");
+      when x"EC" => return (cmd1 => x"EC", cmd2 => x"00");
+      when x"60" => return (cmd1 => x"60", cmd2 => x"D0");
+      when x"FF" => return (cmd1 => x"FF", cmd2 => x"00");
+      when x"70" => return (cmd1 => x"70", cmd2 => x"00");
+      when x"05" => return (cmd1 => x"05", cmd2 => x"E0");
+      when x"85" => return (cmd1 => x"85", cmd2 => x"00");
+      when x"EF" => return (cmd1 => x"EF", cmd2 => x"00");
+      when x"EE" => return (cmd1 => x"EE", cmd2 => x"00");
       when others => return (cmd1 => x"01", cmd2 => x"00"); -- op_to_command возвращает ONFI_ERROR.
     end case;
   end function nand_opcodes;
@@ -143,6 +143,15 @@ architecture rtl of onfi_intake is
     return SUCCESS_C;
   end function check_parameters;
 
+  function payload_mask(length : positive) return byte_t is
+    variable count_v : natural := length mod 8;
+  begin
+    if count_v = 0 then
+      return x"FF";
+    end if;
+    return std_logic_vector(to_unsigned(2 ** count_v - 1, 8));
+  end function payload_mask;
+
   signal opcodes_s : nand_opcodes_t;
   signal col_count_s : natural range 0 to 2;
   signal row_count_s : natural range 0 to 4;
@@ -150,8 +159,6 @@ architecture rtl of onfi_intake is
   signal address_s : unsigned(31 downto 0);
   signal row_s : unsigned(31 downto 0);
   signal column_s : unsigned(31 downto 0);
-  signal first_bits_s : word_t;
-  signal last_bits_s : word_t;
   signal wdata_s : word_t;
   signal packed_s : unsigned(127 downto 0);
   signal intake_state_r : intake_state_t;
@@ -202,18 +209,12 @@ begin
   with intake_request_r.command select row_count_s <=
     ROW_CYCLES_G when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
     0 when others;
-  address_s <= unsigned(req_hdr_data_i(63 downto 32));
+  address_s <= unsigned(req_hdr_data_i(31 downto 0));
   row_s <= shift_right(address_s, PAGE_SHIFT_C);
   column_s <= address_s - shift_left(row_s, PAGE_SHIFT_C);
 
-  -- Обе маски действуют одновременно, если длина равна одному байту.
   remaining_s <= intake_request_r.length - 8 * intake_index_r when intake_state_r = read_write_data else 0;
-  first_bits_s <= x"00000000000000" & (not intake_request_r.first_mask)
-    when intake_request_r.command = ONFI_PAGE_PROGRAM and intake_index_r = 0 else (others => '0');
-  last_bits_s <= std_logic_vector(shift_left(resize(unsigned(not intake_request_r.last_mask), 64),
-                                             8 * (remaining_s - 1)))
-    when intake_request_r.command = ONFI_PAGE_PROGRAM and remaining_s >= 1 and remaining_s <= 8 else (others => '0');
-  wdata_s <= valid_bytes(req_wdata_data_i, remaining_s) or first_bits_s or last_bits_s;
+  wdata_s <= valid_bytes(req_wdata_data_i, remaining_s);
 
   -- Младшая часть заполняет текущее слово, старшая переносится в следующее.
   packed_s <= shift_left(resize(unsigned(wdata_s), 128), 8 * address_bytes_r);
@@ -297,25 +298,30 @@ begin
 
       when wait_word_1 =>
         if req_hdr_rd_en_o = '1' then
-          intake_request_nr.first_mask <= req_hdr_data_i(23 downto 16);
-          intake_request_nr.last_mask <= req_hdr_data_i(31 downto 24);
           intake_request_nr.odd_column <= column_s(0);
           if intake_request_r.command = ONFI_CHANGE_READ_COLUMN then
             intake_request_nr.odd_column <= address_s(0);
           end if;
-          if intake_request_r.validation_error /= SUCCESS_C or req_hdr_data_i(15 downto 0) /= x"0000" then
+          if intake_request_r.validation_error /= SUCCESS_C or req_hdr_data_i(63 downto 56) /= x"00" then
             validation_error_v := REQUEST_RSV_C;
+          elsif req_hdr_data_i(47 downto 32) /= x"0000" then
+            validation_error_v := REQUEST_ADDR_C;
           else
             validation_error_v := check_parameters(
               intake_request_r.command, address_s, row_s, column_s, intake_request_r.length
             );
           end if;
-          intake_request_nr.validation_error <= validation_error_v;
           write_length_v := 0;
           if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES or
              intake_request_r.command = ONFI_CHANGE_WRITE_COLUMN then
             write_length_v := intake_request_r.length;
           end if;
+          if (validation_error_v = SUCCESS_C or validation_error_v = NO_OPEN_PROGRAM_C) and write_length_v > 0 then
+            if req_hdr_data_i(55 downto 48) /= payload_mask(write_length_v) then
+              validation_error_v := REQUEST_LEN_C;
+            end if;
+          end if;
+          intake_request_nr.validation_error <= validation_error_v;
           carry_word_nr <= (others => '0');
           case intake_request_r.command is
             when ONFI_READ | ONFI_PAGE_PROGRAM =>
