@@ -21,9 +21,60 @@ entity payload_reader is
 end entity;
 
 architecture rtl of payload_reader is
+
+  use ieee.numeric_std.all;
+
+  constant BYTE_BITS_C      : positive := byte_t'length;
+  constant BYTES_PER_WORD_C : natural  := G_WIDTH / BYTE_BITS_C;
+
+  signal fifo_word_shift_r             : std_logic_vector(G_WIDTH - 1 downto 0);
+  signal buffered_bytes_remaining_r    : natural range 0 to BYTES_PER_WORD_C;
+  signal transaction_bytes_remaining_r : natural range 0 to 65565;
+  signal fifo_read_s                    : std_logic;
+  signal byte_valid_s                   : std_logic;
+
 begin
 
-  -- Interface-only stub. The previous implementation is saved in
-  -- backup/phy_full_2026-12-11/ outside the repository.
+  assert G_WIDTH mod BYTE_BITS_C = 0
+    report "Payload width must be a whole number of bytes"
+    severity failure;
+
+  fifo_read_s <= '1' when rst_ni = '1' and start_i = '0' and
+                          transaction_bytes_remaining_r /= 0 and
+                          buffered_bytes_remaining_r = 0 and fifo_empty_i = '0' else '0';
+  byte_valid_s <= '1' when rst_ni = '1' and start_i = '0' and
+                           buffered_bytes_remaining_r /= 0 else '0';
+
+  fifo_rd_en_o <= fifo_read_s;
+  byte_valid_o <= byte_valid_s;
+  byte_data_o  <= std_logic_vector(resize(unsigned(fifo_word_shift_r), BYTE_BITS_C))
+                  when byte_valid_s = '1' else (others => '0');
+
+  read_payload : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      fifo_word_shift_r             <= (others => '0');
+      buffered_bytes_remaining_r    <= 0;
+      transaction_bytes_remaining_r <= 0;
+    elsif rising_edge(clk_i) then
+      if start_i = '1' then
+        fifo_word_shift_r             <= (others => '0');
+        buffered_bytes_remaining_r    <= 0;
+        transaction_bytes_remaining_r <= byte_count_i;
+      elsif fifo_read_s = '1' then
+        -- The show-ahead FIFO advances on the same edge that captures its word.
+        fifo_word_shift_r <= fifo_data_i;
+        if transaction_bytes_remaining_r < BYTES_PER_WORD_C then
+          buffered_bytes_remaining_r <= transaction_bytes_remaining_r;
+        else
+          buffered_bytes_remaining_r <= BYTES_PER_WORD_C;
+        end if;
+      elsif byte_valid_s = '1' and byte_ready_i = '1' then
+        fifo_word_shift_r             <= std_logic_vector(shift_right(unsigned(fifo_word_shift_r), BYTE_BITS_C));
+        buffered_bytes_remaining_r    <= buffered_bytes_remaining_r - 1;
+        transaction_bytes_remaining_r <= transaction_bytes_remaining_r - 1;
+      end if;
+    end if;
+  end process read_payload;
 
 end architecture;
