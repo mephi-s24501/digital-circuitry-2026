@@ -1,0 +1,429 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity tb_onfi_slave_fsm is
+  generic (
+    SCENARIO_G : string := "common"
+  );
+end entity tb_onfi_slave_fsm;
+
+architecture sim of tb_onfi_slave_fsm is
+  subtype word_t is std_logic_vector(63 downto 0);
+  subtype id_t is std_logic_vector(15 downto 0);
+  subtype byte_t is std_logic_vector(7 downto 0);
+  type words_t is array (natural range <>) of word_t;
+  type counts_t is array (natural range <>) of std_logic_vector(10 downto 0);
+  constant REQUEST_HEADER_C : natural := 0;
+  constant REQUEST_DATA_C   : natural := 1;
+  constant SLAVE_ERROR_C    : natural := 2;
+  constant RESPONSE_HDR_C   : natural := 3;
+  constant RESPONSE_DATA_C  : natural := 4;
+  constant FSM_ERROR_C      : natural := 5;
+  constant CLOCK_PERIOD_C   : time := 10 ns;
+  constant OK_WORD_1_C      : word_t := x"00000000FFFF0000";
+  constant ERR_WORD_1_C     : word_t := x"00000000FFFF0003";
+
+  function fifo_address_bits(queue_index : natural) return positive is
+  begin
+    if queue_index = REQUEST_DATA_C or queue_index = RESPONSE_DATA_C then
+      return 7;
+    end if;
+    return 2;
+  end function fifo_address_bits;
+
+  signal slave_clk_s : std_logic := '0';
+  signal fsm_clk_s : std_logic := '0';
+  signal master_clk_s : std_logic := '0';
+  signal rst_n_s : std_logic := '0';
+  signal input_s : word_t := (others => '0');
+  signal in_valid_s : std_logic := '0';
+  signal in_sop_s : std_logic := '0';
+  signal in_eop_s : std_logic := '0';
+  signal in_ready_s : std_logic;
+  signal output_s : word_t;
+  signal out_valid_s : std_logic;
+  signal out_ready_s : std_logic := '0';
+  signal out_sop_s : std_logic;
+  signal out_eop_s : std_logic;
+  signal fifo_in_s : words_t(0 to 5);
+  signal fifo_out_s : words_t(0 to 5);
+  signal fifo_write_s : std_logic_vector(0 to 5);
+  signal fifo_read_s : std_logic_vector(0 to 5);
+  signal fifo_full_s : std_logic_vector(0 to 5);
+  signal fifo_empty_s : std_logic_vector(0 to 5);
+  signal fifo_counts_s : counts_t(0 to 5);
+
+  signal hdr_in_s : word_t;
+  signal hdr_in_wr_s : std_logic;
+  signal payload_s : word_t;
+  signal payload_wr_s : std_logic;
+  signal hdr_out_s : word_t := (others => '0');
+  signal hdr_out_empty_s : std_logic := '1';
+  signal hdr_out_rd_s : std_logic;
+  signal phy_data_s : word_t := (others => '0');
+  signal phy_data_count_s : natural range 0 to 32 := 0;
+  signal phy_data_empty_s : std_logic;
+  signal phy_data_rd_s : std_logic;
+begin
+  slave_clk_s <= not slave_clk_s after 7 ns;
+  fsm_clk_s <= not fsm_clk_s after CLOCK_PERIOD_C / 2;
+  master_clk_s <= not master_clk_s after 9 ns;
+  phy_data_empty_s <= '1' when phy_data_count_s = 0 else '0';
+
+  slave : entity work.AvalonStreamInput
+    port map (
+      Sys_Clock_i => slave_clk_s,
+      Sys_ResetN_i => rst_n_s,
+      AvlST_Data_i => input_s,
+      AvlST_Valid_i => in_valid_s,
+      AvlST_StartOfPacket_i => in_sop_s,
+      AvlST_EndOfPacket_i => in_eop_s,
+      AvlST_Ready_o => in_ready_s,
+      DataFifo_Full_i => fifo_full_s(REQUEST_DATA_C),
+      DataFifo_WriteData_o => fifo_in_s(REQUEST_DATA_C),
+      DataFifo_WriteEn_o => fifo_write_s(REQUEST_DATA_C),
+      HdrFifo_Full_i => fifo_full_s(REQUEST_HEADER_C),
+      HdrFifo_WriteData_o => fifo_in_s(REQUEST_HEADER_C),
+      HdrFifo_WriteEn_o => fifo_write_s(REQUEST_HEADER_C),
+      ErrFifo_Full_i => fifo_full_s(SLAVE_ERROR_C),
+      ErrFifo_WriteData_o => fifo_in_s(SLAVE_ERROR_C),
+      ErrFifo_WriteEn_o => fifo_write_s(SLAVE_ERROR_C),
+      Diag_Busy_o => open,
+      Diag_ProtocolError_o => open
+    );
+
+  queues : for i in fifo_in_s'range generate
+    -- Only the data queues need to hold a full maximum-length request.
+    constant ADDR_WIDTH_C : positive := fifo_address_bits(i);
+    signal write_clk_s : std_logic;
+    signal read_clk_s : std_logic;
+    signal read_count_s : std_logic_vector(ADDR_WIDTH_C downto 0);
+  begin
+    write_clk_s <= slave_clk_s when i <= SLAVE_ERROR_C else fsm_clk_s;
+    read_clk_s <= fsm_clk_s when i <= REQUEST_DATA_C else master_clk_s;
+    fifo_counts_s(i) <= std_logic_vector(resize(unsigned(read_count_s), fifo_counts_s(i)'length));
+    queue : entity work.async_fifo
+      generic map (
+        DATA_WIDTH_G => 64,
+        ADDRESS_WIDTH_G => ADDR_WIDTH_C
+      )
+      port map (
+        nrst_i => rst_n_s,
+        wr_clk_i => write_clk_s,
+        rd_clk_i => read_clk_s,
+        wr_req_i => fifo_write_s(i),
+        rd_req_i => fifo_read_s(i),
+        write_data_i => fifo_in_s(i),
+        read_data_o => fifo_out_s(i),
+        wr_full_o => fifo_full_s(i),
+        rd_empty_o => fifo_empty_s(i),
+        wr_usedw_o => open,
+        rd_usedw_o => read_count_s
+      );
+  end generate queues;
+
+  dut : entity work.onfi_fsm_control
+    generic map (
+      MAX_DATA_BYTES_G => 768,
+      RDATA_WAIT_CYCLES_G => 8
+    )
+    port map (
+      clk_i => fsm_clk_s,
+      rst_ni => rst_n_s,
+      req_hdr_data_i => fifo_out_s(REQUEST_HEADER_C),
+      req_hdr_empty_i => fifo_empty_s(REQUEST_HEADER_C),
+      req_hdr_rd_en_o => fifo_read_s(REQUEST_HEADER_C),
+      req_wdata_data_i => fifo_out_s(REQUEST_DATA_C),
+      req_wdata_empty_i => fifo_empty_s(REQUEST_DATA_C),
+      req_wdata_rd_en_o => fifo_read_s(REQUEST_DATA_C),
+      hdr_in_data_o => hdr_in_s,
+      hdr_in_full_i => '0',
+      hdr_in_wr_en_o => hdr_in_wr_s,
+      payload_in_data_o => payload_s,
+      payload_in_full_i => '0',
+      payload_in_wr_en_o => payload_wr_s,
+      hdr_out_data_i => hdr_out_s,
+      hdr_out_empty_i => hdr_out_empty_s,
+      hdr_out_rd_en_o => hdr_out_rd_s,
+      rdata_data_i => phy_data_s,
+      rdata_empty_i => phy_data_empty_s,
+      rdata_rd_en_o => phy_data_rd_s,
+      resp_hdr_data_o => fifo_in_s(RESPONSE_HDR_C),
+      resp_hdr_full_i => fifo_full_s(RESPONSE_HDR_C),
+      resp_hdr_wr_en_o => fifo_write_s(RESPONSE_HDR_C),
+      resp_rdata_data_o => fifo_in_s(RESPONSE_DATA_C),
+      resp_rdata_full_i => fifo_full_s(RESPONSE_DATA_C),
+      resp_rdata_wr_en_o => fifo_write_s(RESPONSE_DATA_C),
+      resp_err_data_o => fifo_in_s(FSM_ERROR_C),
+      resp_err_full_i => fifo_full_s(FSM_ERROR_C),
+      resp_err_wr_en_o => fifo_write_s(FSM_ERROR_C)
+    );
+
+  master : entity work.avalon_stream_master
+    port map (
+      clk_i => master_clk_s,
+      rst_ni => rst_n_s,
+      hdr_fifo_data_i => fifo_out_s(RESPONSE_HDR_C),
+      hdr_fifo_empty_i => fifo_empty_s(RESPONSE_HDR_C),
+      hdr_fifo_full_i => fifo_full_s(RESPONSE_HDR_C),
+      hdr_fifo_count_i => fifo_counts_s(RESPONSE_HDR_C),
+      hdr_fifo_rd_en_o => fifo_read_s(RESPONSE_HDR_C),
+      err_fifo_data_i => fifo_out_s(SLAVE_ERROR_C),
+      err_fifo_empty_i => fifo_empty_s(SLAVE_ERROR_C),
+      err_fifo_full_i => fifo_full_s(SLAVE_ERROR_C),
+      err_fifo_count_i => fifo_counts_s(SLAVE_ERROR_C),
+      err_fifo_rd_en_o => fifo_read_s(SLAVE_ERROR_C),
+      fsm_err_fifo_data_i => fifo_out_s(FSM_ERROR_C),
+      fsm_err_fifo_empty_i => fifo_empty_s(FSM_ERROR_C),
+      fsm_err_fifo_full_i => fifo_full_s(FSM_ERROR_C),
+      fsm_err_fifo_count_i => fifo_counts_s(FSM_ERROR_C),
+      fsm_err_fifo_rd_en_o => fifo_read_s(FSM_ERROR_C),
+      data_fifo_data_i => fifo_out_s(RESPONSE_DATA_C),
+      data_fifo_empty_i => fifo_empty_s(RESPONSE_DATA_C),
+      data_fifo_full_i => fifo_full_s(RESPONSE_DATA_C),
+      data_fifo_count_i => fifo_counts_s(RESPONSE_DATA_C),
+      data_fifo_rd_en_o => fifo_read_s(RESPONSE_DATA_C),
+      avlstm_dout_o => output_s,
+      avlstm_valid_o => out_valid_s,
+      avlstm_ready_i => out_ready_s,
+      avlstm_sop_o => out_sop_s,
+      avlstm_eop_o => out_eop_s
+    );
+
+  phy : process (fsm_clk_s) is
+    variable payload_v : words_t(0 to 1);
+    variable payload_count_v : natural := 0;
+    variable response_bytes_v : natural;
+    variable expected_header_v : word_t;
+    variable expected_payload_v : words_t(0 to 1);
+    variable expected_words_v : natural;
+  begin
+    if rising_edge(fsm_clk_s) then
+      if hdr_out_rd_s = '1' then
+        hdr_out_empty_s <= '1';
+      end if;
+      if phy_data_rd_s = '1' then
+        phy_data_count_s <= phy_data_count_s - 1;
+      end if;
+      if payload_wr_s = '1' then
+        assert payload_count_v < payload_v'length report "Unexpected PHY payload word" severity failure;
+        payload_v(payload_count_v) := payload_s;
+        payload_count_v := payload_count_v + 1;
+      end if;
+      if hdr_in_wr_s = '1' then
+        assert hdr_out_empty_s = '1' and phy_data_count_s = 0 severity failure;
+        expected_words_v := 0;
+        response_bytes_v := 0;
+        phy_data_s <= x"0807060504030201";
+        case hdr_in_s(15 downto 0) is
+          when x"0001" | x"0014" =>
+            expected_header_v := x"000008653000" & hdr_in_s(15 downto 0);
+            expected_payload_v(0) := x"0000000000000012";
+            expected_words_v := 1;
+            response_bytes_v := 4;
+          when x"0002" =>
+            expected_header_v := x"0000000000FF" & hdr_in_s(15 downto 0);
+          when x"0010" | x"0020" | x"0041" =>
+            if hdr_in_s(23 downto 16) = x"70" then
+              expected_header_v := x"000002000070" & hdr_in_s(15 downto 0);
+              phy_data_s <= x"0000000000000040";
+              response_bytes_v := 1;
+            elsif hdr_in_s(15 downto 0) = x"0010" then
+              expected_header_v := x"00000061D0600010";
+              expected_payload_v(0) := x"0000000000000040";
+              expected_words_v := 1;
+            elsif hdr_in_s(15 downto 0) = x"0020" then
+              expected_header_v := x"00000A6510800020";
+              expected_payload_v := (x"0302F10000000012", x"0000000000000F04");
+              expected_words_v := 2;
+            else
+              expected_header_v := x"0000026510800041";
+              expected_payload_v(0) := x"00005A0000000000";
+              expected_words_v := 1;
+            end if;
+          when x"0011" =>
+            expected_header_v := x"0002000000EC0011";
+            response_bytes_v := 256;
+          when x"0012" =>
+            expected_header_v := x"0000080200EF0012";
+            expected_payload_v(0) := x"0000000000001001";
+            expected_words_v := 1;
+          when x"0013" =>
+            expected_header_v := x"0000080200EE0013";
+            expected_payload_v(0) := x"0000000000000001";
+            expected_words_v := 1;
+            phy_data_s <= x"0000000000000010";
+            response_bytes_v := 4;
+          when x"0015" =>
+            expected_header_v := x"00000805E0050015";
+            expected_payload_v(0) := x"0000000000000020";
+            expected_words_v := 1;
+            response_bytes_v := 4;
+          when x"0016" =>
+            expected_header_v := x"0000080200900016";
+            expected_payload_v(0) := x"0000000000000020";
+            expected_words_v := 1;
+            phy_data_s <= x"0000000049464E4F";
+            response_bytes_v := 4;
+          when x"0018" =>
+            expected_header_v := x"0000020000700018";
+            phy_data_s <= x"0000000000000041";
+            response_bytes_v := 1;
+          when others =>
+            assert false report "Rejected packet reached PHY: " & to_hstring(hdr_in_s) severity failure;
+        end case;
+
+        assert hdr_in_s = expected_header_v report "PHY header mismatch: " & to_hstring(hdr_in_s) severity failure;
+        assert payload_count_v = expected_words_v report "PHY payload length mismatch" severity failure;
+        for i in 1 to expected_words_v loop
+          assert payload_v(i - 1) = expected_payload_v(i - 1)
+            report "PHY payload mismatch: " & to_hstring(payload_v(i - 1)) severity failure;
+        end loop;
+
+        payload_count_v := 0;
+        hdr_out_s <= (63 downto 33 => '0') & std_logic_vector(to_unsigned(response_bytes_v, 16)) &
+                     '0' & hdr_in_s(15 downto 0);
+        hdr_out_empty_s <= '0';
+        phy_data_count_s <= (response_bytes_v + 7) / 8;
+      end if;
+    end if;
+  end process phy;
+
+  watchdog : process is
+  begin
+    wait for 40 us;
+    assert false report "No complete Avalon-ST response in scenario " & SCENARIO_G severity failure;
+  end process watchdog;
+
+  stimulus : process is
+    function word_0(opcode : byte_t; id : id_t; length : natural; code : natural := 0) return word_t is
+    begin
+      return (63 downto 42 => '0') & std_logic_vector(to_unsigned(code, 8)) &
+             std_logic_vector(to_unsigned(length, 10)) & id & opcode;
+    end function word_0;
+
+    procedure send(data : word_t; sop : std_logic; eop : std_logic) is
+    begin
+      input_s <= data;
+      in_sop_s <= sop;
+      in_eop_s <= eop;
+      in_valid_s <= '1';
+      wait until rising_edge(slave_clk_s) and in_ready_s = '1';
+      in_valid_s <= '0';
+    end procedure send;
+
+    procedure request(
+      opcode : byte_t;
+      id : id_t;
+      length : natural;
+      address : std_logic_vector(31 downto 0);
+      data : words_t
+    ) is
+    begin
+      send(word_0(opcode, id, length), '1', '0');
+      if data'length = 0 then
+        send(address & x"FFFF0000", '0', '1');
+      else
+        send(address & x"FFFF0000", '0', '0');
+        for i in data'range loop
+          if i = data'right then
+            send(data(i), '0', '1');
+          else
+            send(data(i), '0', '0');
+          end if;
+        end loop;
+      end if;
+    end procedure request;
+
+    procedure receive(data : word_t; sop : std_logic; eop : std_logic) is
+    begin
+      out_ready_s <= '1';
+      wait until rising_edge(master_clk_s) and out_valid_s = '1';
+      assert output_s = data and out_sop_s = sop and out_eop_s = eop
+        report "Avalon-ST response mismatch: got " & to_hstring(output_s) & " expected " & to_hstring(data)
+        severity failure;
+      out_ready_s <= '0';
+    end procedure receive;
+
+    procedure response(opcode : byte_t; id : id_t; length : natural := 0; head_1 : word_t := OK_WORD_1_C) is
+    begin
+      receive(word_0(opcode, id, length), '1', '0');
+      if length = 0 then
+        receive(head_1, '0', '1');
+      else
+        receive(head_1, '0', '0');
+      end if;
+    end procedure response;
+
+    procedure reject_response(opcode : byte_t; id : id_t; code : natural) is
+    begin
+      receive(word_0(opcode, id, 0, code), '1', '0');
+      receive(ERR_WORD_1_C, '0', '1');
+    end procedure reject_response;
+
+    constant NO_PAYLOAD_C : words_t(1 to 0) := (others => (others => '0'));
+  begin
+    wait for 100 ns;
+    rst_n_s <= '1';
+    if SCENARIO_G = "common" then
+      request(x"01", x"0001", 4, x"00000012", NO_PAYLOAD_C);
+      wait for 500 ns; -- Master backpressure while the whole response arrives.
+      response(x"01", x"0001", 4);
+      receive(x"0000000004030201", '0', '1');
+      request(x"06", x"0002", 0, x"00000000", NO_PAYLOAD_C);
+      response(x"06", x"0002");
+    elsif SCENARIO_G = "opcodes" then
+      request(x"05", x"0010", 0, x"00020000", NO_PAYLOAD_C);
+      response(x"05", x"0010", 0, x"00000000FFFF4000");
+      request(x"04", x"0011", 256, x"00000000", NO_PAYLOAD_C);
+      response(x"04", x"0011", 256);
+      for i in 1 to 31 loop
+        receive(x"0807060504030201", '0', '0');
+      end loop;
+      receive(x"0807060504030201", '0', '1');
+      request(x"0A", x"0012", 4, x"00000001", (0 => x"0000000000000010"));
+      response(x"0A", x"0012");
+      request(x"0B", x"0013", 4, x"00000001", NO_PAYLOAD_C);
+      response(x"0B", x"0013", 4);
+      receive(x"0000000000000010", '0', '1');
+      request(x"01", x"0014", 4, x"00000012", NO_PAYLOAD_C);
+      response(x"01", x"0014", 4);
+      receive(x"0000000004030201", '0', '1');
+      request(x"08", x"0015", 4, x"00000020", NO_PAYLOAD_C);
+      response(x"08", x"0015", 4);
+      receive(x"0000000004030201", '0', '1');
+      request(x"08", x"0017", 1, x"00000020", NO_PAYLOAD_C);
+      reject_response(x"08", x"0017", 16#8D#);
+      request(x"03", x"0016", 4, x"00000020", NO_PAYLOAD_C);
+      response(x"03", x"0016", 4);
+      receive(x"0000000049464E4F", '0', '1');
+      request(x"07", x"0018", 1, x"00000000", NO_PAYLOAD_C);
+      response(x"07", x"0018", 1, x"00000000FFFF4100");
+      receive(x"0000000000000041", '0', '1');
+    elsif SCENARIO_G = "masks" then
+      send(word_0(x"02", x"0020", 5), '1', '0');
+      send(x"00000012F00F0000", '0', '0');
+      send(x"BBBBBB0504030201", '0', '1');
+      response(x"02", x"0020", 0, x"00000000FFFF4000");
+    elsif SCENARIO_G = "fsm-drain" then
+      request(x"09", x"0042", 9, x"00000000", (x"CCCCCCCCCCCCCCCC", x"CCCCCCCCCCCCCCCC"));
+      reject_response(x"09", x"0042", 16#90#);
+      request(x"02", x"0040", 1023, x"000000FF", (0 to 127 => x"AAAAAAAAAAAAAAAA"));
+      request(x"02", x"0041", 1, x"00000000", (0 => x"BBBBBBBBBBBBBB5A"));
+      reject_response(x"02", x"0040", 16#8B#);
+      response(x"02", x"0041", 0, x"00000000FFFF4000");
+    else
+      assert false report "Unknown scenario " & SCENARIO_G severity failure;
+    end if;
+
+    out_ready_s <= '1';
+    for i in 1 to 30 loop
+      wait until rising_edge(master_clk_s);
+      assert out_valid_s = '0' report "Unexpected extra Avalon-ST response" severity failure;
+    end loop;
+    assert fifo_empty_s = "111111" report "Words left in the inter-module FIFOs" severity failure;
+    report "PASS: " & SCENARIO_G severity note;
+    std.env.finish;
+  end process stimulus;
+end architecture sim;
