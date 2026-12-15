@@ -4,9 +4,9 @@ use ieee.std_logic_1164.all;
 library work;
 use work.Onfi_Pkg.all;
 
--- Board-facing byte bridge. Four 64-bit FIFOs between the bridge and
--- onfi_phy are connected at the top level by the integration/build flow,
--- not instantiated inside the PHY.
+-- Board-facing byte bridge. The four 64-bit FIFOs and the PLL/clock
+-- generation between this bridge and onfi_phy are connected at the top
+-- level by the integration/build flow, not instantiated inside the PHY.
 -- Words are transferred least-significant byte first in both directions.
 entity onfi_phy_top is
   port (

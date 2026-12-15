@@ -87,6 +87,11 @@ vcom -2008 -work work \
     $phy/src/sim/queues/async_fifo.vhd \
     $phy/src/sim/queues/onfi_fifo_if.vhd
 
+# Test-only PLL/clock generator fixture (production PLL IP stays in ip/ for Quartus editing).
+vcom -2008 -work work \
+    $phy/ip/ALTPLL_IP.vhd \
+    $phy/src/sim/clk/onfi_clkgen.vhd
+
 # Testbench.
 vcom -2008 -work work \
     $phy/src/sim/cycle_tester.vhd \
