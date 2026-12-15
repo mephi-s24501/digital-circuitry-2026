@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+test_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+slave="$test_dir/model/slave_model.vhd"
+project_dir="$(cd -- "$test_dir/../../.." && pwd)"
+fsm_dir="$project_dir/fsm-control"
+master_ref="${MASTER_REF:-origin/avalonst-master/team}"
+if (($# == 0)); then
+  set -- common opcodes masks fsm-drain
+fi
+
+build_dir="$(mktemp -d)"
+trap 'rm -rf -- "$build_dir"' EXIT
+printf 'Master: %s (%s)\n' "$master_ref" "$(git -C "$project_dir" rev-parse --verify "$master_ref^{commit}")"
+git -C "$project_dir" show "$master_ref:fpga-onfi-controller/avalonst-master/avalon_stream_master.vhd" \
+  >"$build_dir/avalon_stream_master.vhd"
+cp -- "$slave" "$build_dir/slave_model.vhd"
+
+cd -- "$build_dir"
+ghdl -a --std=08 -fsynopsys "$project_dir/buffering/async_fifo.vhd" slave_model.vhd avalon_stream_master.vhd
+while read -r source; do
+  ghdl -a --std=08 -fsynopsys "$fsm_dir/$source"
+done < <(awk '$2 == "-name" && $3 == "VHDL_FILE" {print $4}' "$fsm_dir/onfi_fsm_control.qsf")
+ghdl -a --std=08 -fsynopsys "$test_dir/tb_onfi_slave_fsm.vhd"
+ghdl -e --std=08 -fsynopsys tb_onfi_slave_fsm
+
+failed=0
+for scenario in "$@"; do
+  if ! ghdl -r --std=08 -fsynopsys tb_onfi_slave_fsm -gSCENARIO_G="$scenario" \
+    --assert-level=error --ieee-asserts=disable-at-0; then
+    printf 'FAIL: %s\n' "$scenario" >&2
+    failed=1
+  fi
+done
+exit "$failed"
