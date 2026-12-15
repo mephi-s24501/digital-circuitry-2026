@@ -5,6 +5,8 @@ library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 
+-- FIFO-side ports connect to the queues instantiated outside the PHY
+-- (top-level integration/build flow). This module contains no FIFO IP.
 entity onfi_phy is
   generic (
     G_FIFO_HDR_WIDTH   : positive := 64;
@@ -19,16 +21,16 @@ entity onfi_phy is
     rst_ni    : in  std_logic;
     pll_locked_o : out std_logic;
 
-    hdr_in_wr_data_i     : in  std_logic_vector(63 downto 0);
+    hdr_in_wr_data_i     : in  std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
     hdr_in_wr_en_i       : in  std_logic;
     hdr_in_full_o        : out std_logic;
-    payload_in_wr_data_i : in  std_logic_vector(63 downto 0);
+    payload_in_wr_data_i : in  std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
     payload_in_wr_en_i   : in  std_logic;
     payload_in_full_o    : out std_logic;
-    hdr_out_rd_data_o    : out std_logic_vector(63 downto 0);
+    hdr_out_rd_data_o    : out std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
     hdr_out_rd_en_i      : in  std_logic;
     hdr_out_empty_o      : out std_logic;
-    rdata_rd_data_o      : out std_logic_vector(63 downto 0);
+    rdata_rd_data_o      : out std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
     rdata_rd_en_i        : in  std_logic;
     rdata_empty_o        : out std_logic;
 
