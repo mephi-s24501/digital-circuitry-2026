@@ -203,6 +203,10 @@ begin
     ) is
     begin
       wait_rb_ready;
+      -- В тестере роль верхнего FSM: tRR от готовности R/B# до первого RE#/DQS read.
+      if kind = CYCLE_DOUT then
+        wait for 50 ns;
+      end if;
       while rsp_async_i.ready /= '1' loop
         wait until rising_edge(clk_i);
       end loop;
@@ -230,6 +234,10 @@ begin
     ) is
     begin
       wait_rb_ready;
+      -- В тестере роль верхнего FSM: tRR от готовности R/B# до первого RE#/DQS read.
+      if kind = CYCLE_DOUT then
+        wait for 50 ns;
+      end if;
       while rsp_sync_i.ready /= '1' loop
         wait until rising_edge(clk_i);
       end loop;

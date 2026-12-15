@@ -35,8 +35,8 @@ architecture rtl of sync_cmd_adr_cycle_fsm is
     dq_out_h  => x"FF",
     dq_out_l  => x"FF",
     dq_oe     => '0',
-    dqs_out_h => '1',
-    dqs_out_l => '1',
+    dqs_out_h => '0',
+    dqs_out_l => '0',
     dqs_oe    => '0'
   );
 
@@ -44,7 +44,6 @@ architecture rtl of sync_cmd_adr_cycle_fsm is
     IDLE_STATE,
     LOAD_STATE,
     ALIGN_STATE,
-    CAD_STATE,
     DRIVE_STATE,
     HOLD_STATE,
     GAP_STATE,
@@ -52,19 +51,11 @@ architecture rtl of sync_cmd_adr_cycle_fsm is
   );
   signal state_r : state_type;
 
-  -- Задержка от обнаруженного фронта clk_onfi до выставления DQ/CLE/ALE.
-  -- Значение подобрано под фазу clk_logic/clk_onfi и задержку детектора:
-  -- данные должны измениться не раньше tCAD после предыдущего фронта CLK
-  -- и успеть за tCAS/tCALS до следующего фронта.
-  -- При другой фазе PLL это значение нужно пересчитать.
-  constant C_ALIGN_CAD_CYCLES_C : positive := 1;
-
   signal byte_r       : byte_t;
   signal bytes_left_r : natural range 0 to 65535;
   signal timer_r      : natural range 0 to 255;
   signal tx_ready_r   : std_logic;
   signal done_r       : std_logic;
-  signal bus_r        : onfi_bus_sync_t;
 
   signal onfi_meta_r  : std_logic;
   signal onfi_sync_r  : std_logic;
@@ -86,7 +77,6 @@ begin
 
   done_o     <= done_r;
   tx_ready_o <= tx_ready_r;
-  bus_o      <= bus_r;
 
   -- Процесс 1. Синхронизация clk_onfi и детект переднего фронта.
   onfi_edge_process : process (clk_i, rst_ni)
@@ -125,11 +115,6 @@ begin
 
         when ALIGN_STATE =>
           if onfi_tick_cmb_s = '1' then
-            state_r <= CAD_STATE;
-          end if;
-
-        when CAD_STATE =>
-          if timer_done_cmb_s = '1' then
             state_r <= DRIVE_STATE;
           end if;
 
@@ -192,16 +177,6 @@ begin
       timer_r <= 0;
     elsif rising_edge(clk_i) then
       case state_r is
-        when ALIGN_STATE =>
-          if onfi_tick_cmb_s = '1' then
-            timer_r <= C_ALIGN_CAD_CYCLES_C;
-          end if;
-
-        when CAD_STATE =>
-          if timer_r > 1 then
-            timer_r <= timer_r - 1;
-          end if;
-
         when DRIVE_STATE =>
           if onfi_tick_cmb_s = '1' then
             timer_r <= T_SYNC_HOLD_CYCLES_C;
@@ -258,26 +233,24 @@ begin
   end process done_process;
 
   -- Процесс 8. Формирование шины.
-  bus_process : process (clk_i, rst_ni)
+  -- Комбинационно от state_r: шина должна появиться заранее до falling clk_onfi
+  -- (регистрация CLE/ALE) и сняться после единственного rising clk_onfi, не
+  -- попадая на следующий rising. Раньше регистрация добавляла лишний такт и
+  -- требовала держать шину через период, что давало двойной захват.
+  bus_process : process (state_r, cle_i, ale_i, byte_r)
   begin
-    if rst_ni = '0' then
-      bus_r <= C_BUS_IDLE_C;
-    elsif rising_edge(clk_i) then
-      case state_r is
-        when IDLE_STATE | LOAD_STATE | ALIGN_STATE | CAD_STATE | GAP_STATE | DONE_STATE =>
-          bus_r <= C_BUS_IDLE_C;
+    bus_o <= C_BUS_IDLE_C;
 
-        when DRIVE_STATE | HOLD_STATE =>
-          bus_r.cle       <= cle_i;
-          bus_r.ale       <= ale_i;
-          bus_r.wr        <= '1';
-          bus_r.dq_out_h  <= byte_r;
-          bus_r.dq_out_l  <= byte_r;
-          bus_r.dq_oe     <= '1';
-          bus_r.dqs_out_h <= '1';
-          bus_r.dqs_out_l <= '1';
-          bus_r.dqs_oe    <= '1';
-      end case;
+    if state_r = DRIVE_STATE or state_r = HOLD_STATE then
+      bus_o.cle       <= cle_i;
+      bus_o.ale       <= ale_i;
+      bus_o.wr        <= '1';
+      bus_o.dq_out_h  <= byte_r;
+      bus_o.dq_out_l  <= byte_r;
+      bus_o.dq_oe     <= '1';
+      bus_o.dqs_out_h <= '1';
+      bus_o.dqs_out_l <= '1';
+      bus_o.dqs_oe    <= '1';
     end if;
   end process bus_process;
 

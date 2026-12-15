@@ -5,8 +5,9 @@ library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 
--- FIFO-side ports connect to the queues instantiated outside the PHY
--- (top-level integration/build flow). This module contains no FIFO IP.
+-- Clock and FIFO-side ports connect to the top-level integration/build flow.
+-- PLL/clock generation and the four FIFO IPs are instantiated outside PHY;
+-- this module contains neither PLL nor FIFO IP.
 entity onfi_phy is
   generic (
     G_FIFO_HDR_WIDTH   : positive := 64;
@@ -16,10 +17,10 @@ entity onfi_phy is
     G_RB_TIMEOUT_CYCLES : positive := 625000
   );
   port (
-    clk_50m_i : in  std_logic;
-    clk_fsm_i : in  std_logic;
-    rst_ni    : in  std_logic;
-    pll_locked_o : out std_logic;
+    clk_logic_i   : in  std_logic;
+    clk_onfi_i    : in  std_logic;
+    clk_onfi_90_i : in  std_logic;
+    rst_ni        : in  std_logic;
 
     hdr_in_wr_data_i     : in  std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
     hdr_in_wr_en_i       : in  std_logic;

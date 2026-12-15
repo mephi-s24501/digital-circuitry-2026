@@ -11,9 +11,11 @@ end entity;
 
 architecture sim of tb_onfi_cycles is
 
-  signal clk_logic_s   : std_logic := '0';
-  signal clk_onfi_s    : std_logic := '0';
-  signal clk_onfi_90_s : std_logic := '0';
+  signal clk_50m_s     : std_logic := '0';
+  signal clk_logic_s   : std_logic;
+  signal clk_onfi_s    : std_logic;
+  signal clk_onfi_90_s : std_logic;
+  signal pll_locked_s  : std_logic;
   signal rst_n_s       : std_logic := '0';
 
   signal mode_ss_s : std_logic;
@@ -61,10 +63,18 @@ architecture sim of tb_onfi_cycles is
 
 begin
 
-  -- Тактирование.
-  clk_logic_s <= not clk_logic_s after 4 ns;
-  clk_onfi_s  <= not clk_onfi_s after 32 ns;
-  clk_onfi_90_s <= clk_onfi_s after 16 ns;
+  -- Тактирование: тестовая PLL-фикстура (production PLL — на top-level).
+  clk_50m_s <= not clk_50m_s after 10 ns;
+
+  clkgen_inst : entity work.onfi_clkgen
+    port map (
+      clk_50m_i     => clk_50m_s,
+      areset_i      => not rst_n_s,
+      clk_logic_o   => clk_logic_s,
+      clk_onfi_o    => clk_onfi_s,
+      clk_onfi_90_o => clk_onfi_90_s,
+      locked_o      => pll_locked_s
+    );
 
   -- Reset.
   reset_process : process
