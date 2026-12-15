@@ -214,12 +214,23 @@ begin
             end loop;
         end procedure;
     begin
+
+        -- Подготовка: удерживаем сброс и проверяем, что выход не активен.
         wait for 2 * CLK_PERIOD_C;
         assert st_valid_i = '0'
             report "Incorrect state after reset" severity failure;
+        wait until rising_edge(clk_internal_s);
         reset_n_r <= '1';
 
-        -- ТЕСТ 1: Пакет без данных и остановка передачи.
+        -- ТЕСТ 1 [25 нс, 185 нс]: Пакет без данных и остановка передачи.
+        -- В FIFO заголовков сначала только WORD 0 (header_limit_s = 1), поэтому
+        -- мастер не должен начинать пакет: valid остаётся равным 0. После
+        -- появления WORD 1 (header_limit_s = 2) мастер читает оба слова
+        -- заголовка и выставляет WORD 0 с SOP = 1. При ready = 0 выход
+        -- удерживается, а data_fifo_rd_en остаётся равным 0. При ready = 1
+        -- WORD 0 принимается, затем выдаётся WORD 1 (STATUS_OK) с EOP = 1.
+        -- Пакет имеет length = 0, поэтому очередь данных не читается:
+        -- data_index_s остаётся равным 0.
         header_limit_s <= 1;
         for cycle in 1 to 4 loop
             wait until rising_edge(clk_internal_s);
@@ -228,34 +239,36 @@ begin
                 report "Packet started before WORD 1 was available" severity failure;
         end loop;
 
-        wait until falling_edge(clk_internal_s);
         header_limit_s <= 2;
 
         wait until st_valid_i = '1' for 100 ns;
 
         check_hold(HEADER_WORDS_C(0), '1', '0');
-
-        wait until falling_edge(clk_internal_s);
         ready_r <= '1';
 
         expect_word(HEADER_WORDS_C(0), '1', '0');
-
-        wait until falling_edge(clk_internal_s);
         ready_r <= '0';
 
         check_hold(STATUS_OK_C, '0', '1');
-
-        wait until falling_edge(clk_internal_s);
         ready_r <= '1';
 
         expect_word(STATUS_OK_C, '0', '1');
 
-        wait until falling_edge(clk_internal_s);
-
         assert data_index_s = 0
             report "Zero-length packet read payload" severity failure;
 
-        -- ТЕСТ 2: Задержка данных и применение масок.
+        -- ТЕСТ 2 [185 нс, 415 нс]: Задержка данных и маски.
+        -- Тест проверяет два пакета: длиной 9 и 1 байт. В очереди данных
+        -- сначала только одно слово (data_limit_s = 1). Первый пакет имеет
+        -- length = 9 байт и требует два слова данных, поэтому мастер ждёт
+        -- в WAIT_DATA: шесть тактов подряд valid = 0 и data_fifo_rd_en = 0.
+        -- После data_limit_s = 3 мастер выдаёт
+        -- WORD 0 (SOP), WORD 1 и первое слово данных, к первому байту которого
+        -- применена FIRST_MASK = 0x1F (0xFF -> 0x1F). Второе слово данных
+        -- удерживается при ready = 0, а к его последнему байту применена
+        -- LAST_MASK = 0xF8 (0xFF -> 0xF8). Затем идёт пакет длиной 1 байт:
+        -- FIRST_MASK = 0x3C и LAST_MASK = 0xF0 действуют на один и тот же байт
+        -- (0xFF -> 0x30), EOP выставляется на единственном слове данных.
         header_limit_s <= 6;
         data_limit_s   <= 1;
         for cycle in 1 to 6 loop
@@ -265,29 +278,30 @@ begin
                 report "Packet started before its payload was available" severity failure;
         end loop;
 
-        wait until falling_edge(clk_internal_s);
         data_limit_s <= 3;
 
         expect_word(HEADER_WORDS_C(2), '1', '0');
         expect_word(HEADER_WORDS_C(3), '0', '0');
         expect_word(x"080706050403A21F", '0', '0');
 
-        wait until falling_edge(clk_internal_s);
         ready_r <= '0';
-
         check_hold(x"17161514131211F8", '0', '1');
 
-        wait until falling_edge(clk_internal_s);
         ready_r <= '1';
-
         expect_word(x"17161514131211F8", '0', '1');
 
         expect_word(HEADER_WORDS_C(4), '1', '0');
         expect_word(HEADER_WORDS_C(5), '0', '0');
         expect_word(x"0000000000000030", '0', '1');
 
-        -- ТЕСТ 3: Пакеты разной длины.
-        wait until falling_edge(clk_internal_s);
+        -- ТЕСТ 3 [415 нс, 665 нс]: Пакеты разной длины.
+        -- Тест проверяет три пакета: длиной 5, 8 и 16 байт. Сначала идёт пакет
+        -- длиной 5 байт: одно слово данных, LAST_MASK = 0x0F обнуляет старшие
+        -- полубайты последнего (пятого) байта, поэтому 0xFE -> 0x0E. Затем пакет
+        -- длиной 8 байт: одно слово данных без изменения масок. Последним идёт
+        -- пакет длиной 16 байт: WORD 0 с SOP, WORD 1 и два слова данных, EOP
+        -- выставляется на последнем слове данных. Проверяется применение
+        -- LAST_MASK к последнему байту и правильная расстановка SOP/EOP.
         header_limit_s <= 10;
         data_limit_s   <= 5;
 
@@ -299,7 +313,6 @@ begin
         expect_word(STATUS_OK_C, '0', '0');
         expect_word(DATA_WORDS_C(4), '0', '1');
 
-        wait until falling_edge(clk_internal_s);
         header_limit_s <= 12;
         data_limit_s   <= 7;
 
@@ -308,35 +321,36 @@ begin
         expect_word(DATA_WORDS_C(5), '0', '0');
         expect_word(DATA_WORDS_C(6), '0', '1');
 
-        -- ТЕСТ 4: Приоритет очередей, ERROR_CODE и ошибки от FSM.
-        wait until falling_edge(clk_internal_s);
+        -- ТЕСТ 4 [665 нс, 845 нс]: Приоритет очередей и ошибки.
+        -- В трёх очередях одновременно есть по два слова: корректный заголовок,
+        -- ошибка от slave и ошибка от FSM. Мастер должен выбрать корректный
+        -- заголовок первым. Пакет имеет length = 0, поэтому после WORD 1 сразу
+        -- выставляется EOP. Затем по очереди идут заголовок ошибки slave и
+        -- заголовок ошибки FSM: каждый занимает два слова, а полезная нагрузка
+        -- из data FIFO для них не читается (data_index_s остаётся равным 7).
         header_limit_s    <= 14;
         error_limit_s     <= 2;
         fsm_error_limit_s <= 2;
 
-        -- Все три очереди готовы: первым идёт корректный заголовок.
-        -- ERROR_CODE=0xA5 и reserved-бит передаются без изменений.
         expect_word(HEADER_WORDS_C(12), '1', '0');
         expect_word(HEADER_WORDS_C(13), '0', '1');
 
-        wait until falling_edge(clk_internal_s);
-
-        -- Затем ошибка от slave: payload не читается.
         expect_word(ERROR_WORDS_C(0), '1', '0');
         expect_word(ERROR_WORDS_C(1), '0', '1');
 
-        wait until falling_edge(clk_internal_s);
-
-        -- Последней идёт ошибка от FSM: payload тоже не читается.
         expect_word(FSM_ERROR_WORDS_C(0), '1', '0');
         expect_word(FSM_ERROR_WORDS_C(1), '0', '1');
-
-        wait until falling_edge(clk_internal_s);
 
         assert data_index_s = 7
             report "Payload of an error packet was read" severity failure;
 
-        -- ТЕСТ 5: Проверка последнего слова при разной длине пакета.
+        -- ТЕСТ 5 [845 нс, 1245 нс]: Последнее слово при разной длине.
+        -- Последовательно проверяются пакеты длиной 2, 3, 4, 6 и 7 байт.
+        -- Каждый пакет занимает два слова заголовка и одно слово данных.
+        -- На последнем слове данных должны одновременно стоять EOP = 1 и
+        -- корректные данные. LAST_MASK = 0xFF не меняет байты, поэтому здесь
+        -- важно, что EOP выставляется именно на последнем слове данных,
+        -- а переданные байты не искажаются.
         for test_index in EXTRA_LENGTH_C'range loop
             header_limit_s <= 16 + 2 * test_index;
             data_limit_s   <= 8 + test_index;
@@ -349,23 +363,24 @@ begin
                 '0',
                 '1'
             );
-
-            wait until falling_edge(clk_internal_s);
         end loop;
 
-        -- ТЕСТ 6: Сброс во время передачи.
+        -- ТЕСТ 6 [1245 нс, 1445 нс]: Сброс во время передачи.
+        -- Начинается передача пакета длиной 16 байт (два слова данных).
+        -- После выдачи WORD 0, WORD 1 и первого слова данных ready опускается:
+        -- мастер удерживает первое слово данных и не читает второе. Затем
+        -- reset_n = 0 и все очереди очищаются: активный пакет сбрасывается,
+        -- valid становится равным 0. После снятия сброса отправляется новый
+        -- пакет без данных (WORD 0 и STATUS_OK), после чего в течение трёх
+        -- тактов проверяется, что лишних передач нет и data_index_s = 0.
         header_limit_s <= 26;
         data_limit_s   <= 14;
 
         expect_word(HEADER_WORDS_C(24), '1', '0');
         expect_word(STATUS_OK_C, '0', '0');
 
-        wait until falling_edge(clk_internal_s);
         ready_r <= '0';
-
         check_hold(DATA_WORDS_C(12), '0', '0');
-
-        wait until falling_edge(clk_internal_s);
 
         reset_n_r  <= '0';
         header_limit_s <= 0;
@@ -373,7 +388,7 @@ begin
         fsm_error_limit_s <= 0;
         data_limit_s   <= 0;
 
-        wait until falling_edge(clk_internal_s);
+        wait until rising_edge(clk_internal_s);
 
         assert st_valid_i = '0'
             report "Reset did not clear the active packet" severity failure;
