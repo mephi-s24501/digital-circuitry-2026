@@ -19,7 +19,7 @@ fi
 build_dir="$(mktemp -d)"
 trap 'rm -rf -- "$build_dir"' EXIT
 git -C "$project_dir" show "$master_ref:fpga-onfi-controller/avalonst-master/avalon_stream_master.vhd" \
-  > "$build_dir/avalon_stream_master.vhd"
+  >"$build_dir/avalon_stream_master.vhd"
 
 cd -- "$build_dir"
 ghdl -a --std=08 -fsynopsys "$slave" avalon_stream_master.vhd "$project_dir/buffering/async_fifo.vhd"
