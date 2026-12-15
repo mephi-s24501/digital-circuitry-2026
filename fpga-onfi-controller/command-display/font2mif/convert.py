@@ -52,12 +52,14 @@ with open(str(args.output), 'w') as out:
 
     for addr, i in enumerate([*range(ord('A'), ord('Z')+1),
                               *range(ord('a'), ord('z')+1),
-                              *range(ord('0'), ord('9')+1)], start=1):
+                              *range(ord('0'), ord('9')+1),
+                              ord('!')], start=1):
         slice = data[i - 31] # because we don't have glyphs for 0x01:0x1f in the raw file
         print(f"\t-- {chr(i)}", file=out)
         print(f"\t{addr:02X} : {int.from_bytes(slice, "little"):0{WIDTH//4}X};", file=out)
         print(file=out)
-    print(f"\t{last_address(addr + 1)} : 0;", file=out)
+
+    # print(f"\t{last_address(addr + 1)} : 0;", file=out)
     print("END;", file=out)
 
 """
