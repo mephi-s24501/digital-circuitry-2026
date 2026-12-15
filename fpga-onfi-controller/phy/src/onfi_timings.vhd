@@ -44,7 +44,7 @@ package onfi_timings is
   -- Политика PHY, не из Table 18.
   constant MODE_SETTLE_CYCLES_C   : positive := 26;       -- пауза вокруг CE#/CLK
   constant DQS_TIMEOUT_CYCLES_C   : positive := 205;      -- ожидание фронта DQS (1 мкс)
-  constant RB_TIMEOUT_CYCLES_C    : positive := 1_000_000; -- 5 мс при 200 МГц
+  constant RB_TIMEOUT_CYCLES_C    : positive := 8_000_000; -- 40 мс при 200 МГц, перекрывает tBERS max
   constant RB_BUSY_START_CYCLES_C : positive := 52;       -- tWB + margin
 
 end package onfi_timings;
