@@ -270,7 +270,7 @@ begin
           remaining_words_nr <= remaining_words_r - 1;
           wait_cycles_nr <= 0;
           if error_code_r = SUCCESS_C then
-            if status_phase_r = '1' then
+            if status_phase_r = '1' or active_request_r.command = ONFI_READ_STATUS then
               nand_status_nr <= rdata_data_i(7 downto 0);
             elsif remaining_words_r > 1 then
               read_index_nr <= read_index_r + 1;

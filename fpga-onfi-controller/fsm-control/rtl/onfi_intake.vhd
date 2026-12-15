@@ -51,12 +51,14 @@ architecture rtl of onfi_intake is
       when x"01" => return (cmd1 => x"00", cmd2 => x"30");
       when x"02" => return (cmd1 => x"80", cmd2 => x"10");
       when x"03" => return (cmd1 => x"90", cmd2 => x"00");
-      when x"04" => return (cmd1 => x"60", cmd2 => x"D0");
-      when x"05" => return (cmd1 => x"EC", cmd2 => x"00");
+      when x"04" => return (cmd1 => x"EC", cmd2 => x"00");
+      when x"05" => return (cmd1 => x"60", cmd2 => x"D0");
       when x"06" => return (cmd1 => x"FF", cmd2 => x"00");
-      when x"07" => return (cmd1 => x"05", cmd2 => x"E0");
-      when x"09" => return (cmd1 => x"EF", cmd2 => x"00");
-      when x"0A" => return (cmd1 => x"EE", cmd2 => x"00");
+      when x"07" => return (cmd1 => x"70", cmd2 => x"00");
+      when x"08" => return (cmd1 => x"05", cmd2 => x"E0");
+      when x"09" => return (cmd1 => x"85", cmd2 => x"00");
+      when x"0A" => return (cmd1 => x"EF", cmd2 => x"00");
+      when x"0B" => return (cmd1 => x"EE", cmd2 => x"00");
       when others => return (cmd1 => x"01", cmd2 => x"00"); -- op_to_command возвращает ONFI_ERROR.
     end case;
   end function nand_opcodes;
@@ -90,11 +92,14 @@ architecture rtl of onfi_intake is
         elsif length = 0 or resize(column, 33) + length > PAGE_BYTES_C then
           return REQUEST_LEN_C;
         end if;
-      when ONFI_CHANGE_READ_COLUMN =>
+      when ONFI_CHANGE_READ_COLUMN | ONFI_CHANGE_WRITE_COLUMN =>
         if address >= PAGE_BYTES_C then
           return REQUEST_ADDR_C;
         elsif length = 0 or resize(address, 33) + length > PAGE_BYTES_C then
           return REQUEST_LEN_C;
+        elsif command = ONFI_CHANGE_WRITE_COLUMN then
+          -- Page Program всегда подтверждается 10h в той же транзакции.
+          return NO_OPEN_PROGRAM_C;
         end if;
       when ONFI_BLOCK_ERASE =>
         if row >= LUN_PAGES_C or column /= 0 or (row and BLOCK_ROW_MASK_C) /= 0 then
@@ -118,6 +123,12 @@ architecture rtl of onfi_intake is
         if address /= 0 then
           return REQUEST_ADDR_C;
         elsif length /= 0 then
+          return REQUEST_LEN_C;
+        end if;
+      when ONFI_READ_STATUS =>
+        if address /= 0 then
+          return REQUEST_ADDR_C;
+        elsif length /= 1 then
           return REQUEST_LEN_C;
         end if;
       when ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
@@ -273,7 +284,8 @@ begin
             intake_request_nr.validation_error <= SUCCESS_C;
           end if;
           intake_opcodes_nr <= opcodes_s;
-          if is_first_cycle_op(opcodes_s.cmd1) then
+          -- В таблице команд проекта 00h в CMD2 обозначает отсутствие второго цикла.
+          if opcodes_s.cmd2 /= x"00" then
             intake_cmd2_en_nr <= '1';
             intake_request_nr.command <= op_pair_to_command(opcodes_s.cmd1, opcodes_s.cmd2);
           else
@@ -300,7 +312,8 @@ begin
           end if;
           intake_request_nr.validation_error <= validation_error_v;
           write_length_v := 0;
-          if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES then
+          if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES or
+             intake_request_r.command = ONFI_CHANGE_WRITE_COLUMN then
             write_length_v := intake_request_r.length;
           end if;
           carry_word_nr <= (others => '0');
