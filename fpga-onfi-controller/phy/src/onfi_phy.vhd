@@ -4,6 +4,7 @@ use ieee.std_logic_1164.all;
 library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
+use work.onfi_timings.all;
 
 -- Clock and FIFO-side ports connect to the top-level integration/build flow.
 -- PLL/clock generation and the four FIFO IPs are instantiated outside PHY;
@@ -14,7 +15,7 @@ entity onfi_phy is
     G_FIFO_HDR_DEPTH   : positive := 64;
     G_FIFO_DATA_WIDTH  : positive := 64;
     G_FIFO_DATA_DEPTH  : positive := 1024;
-    G_RB_TIMEOUT_CYCLES : positive := 625000
+    G_RB_TIMEOUT_CYCLES : positive := RB_TIMEOUT_CYCLES_C
   );
   port (
     clk_logic_i   : in  std_logic;
@@ -269,6 +270,9 @@ begin
     );
 
   rb_wait_inst : entity work.rb_wait
+    generic map (
+      G_TIMEOUT_CYCLES_G => G_RB_TIMEOUT_CYCLES
+    )
     port map (
       clk_i     => clk_logic_i,
       rst_ni    => core_reset_n_s,
