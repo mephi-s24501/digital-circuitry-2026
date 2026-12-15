@@ -58,6 +58,9 @@ architecture sim of cycle_tester is
   constant C_ONFI_F_C       : byte_t := x"46";
   constant C_ONFI_I_C       : byte_t := x"49";
 
+  constant C_ASYNC_PAGE_START_C : byte_t := x"10";
+  constant C_SYNC_PAGE_START_C  : byte_t := x"20";
+
   signal mode_ss_r : std_logic := '0';
 
   signal tx_queue_r : byte_array_t(0 to 255) := (others => (others => '0'));
@@ -134,6 +137,44 @@ begin
       tx_new_r <= '0';
     end procedure;
 
+    procedure set_tx_const(len : natural; b : byte_t) is
+    begin
+      for i in 0 to len - 1 loop
+        tx_queue_r(i) <= b;
+      end loop;
+      tx_len_r    <= len;
+      tx_active_r <= '1';
+      tx_new_r    <= '1';
+      wait until rising_edge(clk_i);
+      tx_new_r <= '0';
+    end procedure;
+
+    procedure set_tx_5(b0, b1, b2, b3, b4 : byte_t) is
+    begin
+      tx_queue_r(0) <= b0;
+      tx_queue_r(1) <= b1;
+      tx_queue_r(2) <= b2;
+      tx_queue_r(3) <= b3;
+      tx_queue_r(4) <= b4;
+      tx_len_r    <= 5;
+      tx_active_r <= '1';
+      tx_new_r    <= '1';
+      wait until rising_edge(clk_i);
+      tx_new_r <= '0';
+    end procedure;
+
+    procedure set_tx_pattern(len : natural; first : byte_t) is
+    begin
+      for i in 0 to len - 1 loop
+        tx_queue_r(i) <= std_logic_vector(unsigned(first) + to_unsigned(i, 8));
+      end loop;
+      tx_len_r    <= len;
+      tx_active_r <= '1';
+      tx_new_r    <= '1';
+      wait until rising_edge(clk_i);
+      tx_new_r <= '0';
+    end procedure;
+
     procedure clear_rx is
     begin
       rx_clear_r <= '1';
@@ -162,6 +203,9 @@ begin
     ) is
     begin
       wait_rb_ready;
+      while rsp_async_i.ready /= '1' loop
+        wait until rising_edge(clk_i);
+      end loop;
       req_async_o.kind     <= kind;
       req_async_o.len      <= len;
       req_async_o.delay_ns <= delay_ns;
@@ -173,6 +217,8 @@ begin
         wait until rising_edge(clk_i);
         exit when rsp_async_i.done = '1';
       end loop;
+      assert rsp_async_i.error = '0'
+        report "Async cycle error" severity failure;
       wait until rising_edge(clk_i);
     end procedure;
 
@@ -184,6 +230,9 @@ begin
     ) is
     begin
       wait_rb_ready;
+      while rsp_sync_i.ready /= '1' loop
+        wait until rising_edge(clk_i);
+      end loop;
       req_sync_o.kind     <= kind;
       req_sync_o.len      <= len;
       req_sync_o.delay_ns <= delay_ns;
@@ -195,6 +244,8 @@ begin
         wait until rising_edge(clk_i);
         exit when rsp_sync_i.done = '1';
       end loop;
+      assert rsp_sync_i.error = '0'
+        report "Sync cycle error" severity failure;
       wait until rising_edge(clk_i);
     end procedure;
 
@@ -213,6 +264,20 @@ begin
       tx_active_r <= '0';
     end procedure;
 
+    procedure async_addr_multi(len : natural; b : byte_t) is
+    begin
+      set_tx_const(len, b);
+      async_cycle(CYCLE_ADDR, len, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
+    procedure async_addr_5(b0, b1, b2, b3, b4 : byte_t) is
+    begin
+      set_tx_5(b0, b1, b2, b3, b4);
+      async_cycle(CYCLE_ADDR, 5, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
     procedure async_din_4(b0, b1, b2, b3 : byte_t) is
     begin
       set_tx_4(b0, b1, b2, b3);
@@ -220,10 +285,21 @@ begin
       tx_active_r <= '0';
     end procedure;
 
+    procedure async_din_pattern(len : natural; first : byte_t) is
+    begin
+      set_tx_pattern(len, first);
+      async_cycle(CYCLE_DIN, len, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
     procedure async_dout(len : natural) is
     begin
       clear_rx;
       async_cycle(CYCLE_DOUT, len, 0, '0');
+      assert rsp_async_i.bytes_done = len
+        report "Async DOUT bytes_done: expected " & integer'image(len) &
+               ", got " & integer'image(rsp_async_i.bytes_done)
+        severity failure;
       wait for 20 ns;
       -- tRHW: RE# high -> WE# low перед следующей командой.
       async_cycle(CYCLE_IDLE, 0, 200, '0');
@@ -248,6 +324,20 @@ begin
       tx_active_r <= '0';
     end procedure;
 
+    procedure sync_addr_multi(len : natural; b : byte_t) is
+    begin
+      set_tx_const(len, b);
+      sync_cycle(CYCLE_ADDR, len, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
+    procedure sync_addr_5(b0, b1, b2, b3, b4 : byte_t) is
+    begin
+      set_tx_5(b0, b1, b2, b3, b4);
+      sync_cycle(CYCLE_ADDR, 5, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
     procedure sync_din_4(b0, b1, b2, b3 : byte_t) is
     begin
       set_tx_4(b0, b1, b2, b3);
@@ -255,10 +345,21 @@ begin
       tx_active_r <= '0';
     end procedure;
 
+    procedure sync_din_pattern(len : natural; first : byte_t) is
+    begin
+      set_tx_pattern(len, first);
+      sync_cycle(CYCLE_DIN, len, 0, '0');
+      tx_active_r <= '0';
+    end procedure;
+
     procedure sync_dout(len : natural; rep : std_logic) is
     begin
       clear_rx;
       sync_cycle(CYCLE_DOUT, len, 0, rep);
+      assert rsp_sync_i.bytes_done = len
+        report "Sync DOUT bytes_done: expected " & integer'image(len) &
+               ", got " & integer'image(rsp_sync_i.bytes_done)
+        severity failure;
       wait for 100 ns;
     end procedure;
 
@@ -392,6 +493,101 @@ begin
         severity failure;
     end procedure;
 
+    -- Page Program: 80h + 5-байтовый адрес + 8 байт данных + 10h.
+    procedure program_page_async is
+    begin
+      async_cmd(x"80");
+      async_addr_5(x"00", x"00", x"00", x"00", x"00");
+      async_din_pattern(8, C_ASYNC_PAGE_START_C);
+      async_cmd(x"10");
+      -- tWB: дать R/B# успеть стать busy, затем ждать tPROG.
+      wait for 300 ns;
+      wait_rb_ready;
+    end procedure;
+
+    procedure read_page_async is
+    begin
+      async_cmd(x"00");
+      async_addr_5(x"00", x"00", x"00", x"00", x"00");
+      async_cmd(x"30");
+      -- tWB: дать R/B# успеть стать busy, затем ждать tR.
+      wait for 300 ns;
+      wait_rb_ready;
+      async_idle(300);
+      async_dout(8);
+      assert rx_count_r >= 8
+        report "Async Page Read: expected 8 bytes, got " &
+               integer'image(rx_count_r)
+        severity failure;
+      for i in 0 to 7 loop
+        assert rx_buffer_r(i) =
+               std_logic_vector(unsigned(C_ASYNC_PAGE_START_C) + to_unsigned(i, 8))
+          report "Async Page Read: byte " & integer'image(i) &
+                 " mismatch, got " & to_hstring(rx_buffer_r(i))
+          severity failure;
+      end loop;
+    end procedure;
+
+    procedure program_page_sync is
+    begin
+      sync_cmd(x"80");
+      sync_addr_5(x"00", x"00", x"01", x"00", x"00");
+      -- tADL: адрес -> данные.
+      sync_idle(200);
+      sync_din_pattern(8, C_SYNC_PAGE_START_C);
+      sync_cmd(x"10");
+      -- tWB: дать R/B# успеть стать busy, затем ждать tPROG.
+      wait for 300 ns;
+      wait_rb_ready;
+    end procedure;
+
+    procedure read_page_sync is
+    begin
+      sync_cmd(x"00");
+      sync_addr_5(x"00", x"00", x"01", x"00", x"00");
+      sync_cmd(x"30");
+      -- tWB: дать R/B# успеть стать busy, затем ждать tR.
+      wait for 300 ns;
+      wait_rb_ready;
+      sync_idle(300);
+      sync_dout(8, '0');
+      assert rx_count_r >= 8
+        report "Sync Page Read: expected 8 bytes, got " &
+               integer'image(rx_count_r)
+        severity failure;
+      report "Sync Page Read bytes: " &
+             to_hstring(rx_buffer_r(0)) & " " & to_hstring(rx_buffer_r(1)) & " " &
+             to_hstring(rx_buffer_r(2)) & " " & to_hstring(rx_buffer_r(3)) & " " &
+             to_hstring(rx_buffer_r(4)) & " " & to_hstring(rx_buffer_r(5)) & " " &
+             to_hstring(rx_buffer_r(6)) & " " & to_hstring(rx_buffer_r(7));
+      for i in 0 to 7 loop
+        assert rx_buffer_r(i) =
+               std_logic_vector(unsigned(C_SYNC_PAGE_START_C) + to_unsigned(i, 8))
+          report "Sync Page Read: byte " & integer'image(i) &
+                 " mismatch, got " & to_hstring(rx_buffer_r(i))
+          severity failure;
+      end loop;
+    end procedure;
+
+    -- Граничные случаи: len=0 для DOUT/DIN и delay_ns=0 для IDLE.
+    procedure test_zero_len_async is
+    begin
+      async_cycle(CYCLE_DOUT, 0, 0, '0');
+      assert rsp_async_i.bytes_done = 0
+        report "Async zero-length DOUT: bytes_done /= 0" severity failure;
+      async_cycle(CYCLE_IDLE, 0, 0, '0');
+      async_cycle(CYCLE_DIN, 0, 0, '0');
+    end procedure;
+
+    procedure test_zero_len_sync is
+    begin
+      sync_cycle(CYCLE_DOUT, 0, 0, '0');
+      assert rsp_sync_i.bytes_done = 0
+        report "Sync zero-length DOUT: bytes_done /= 0" severity failure;
+      sync_cycle(CYCLE_IDLE, 0, 0, '0');
+      sync_cycle(CYCLE_DIN, 0, 0, '0');
+    end procedure;
+
   begin
     req_async_o <= (kind => CYCLE_IDLE, start => '0', len => 0,
                     delay_ns => 0, repeat => '0');
@@ -410,6 +606,9 @@ begin
     read_status_async;
     read_id_async;
     read_param_async;
+    program_page_async;
+    read_page_async;
+    test_zero_len_async;
     set_features_async;
 
     -- 2. Переход в sync.
@@ -424,8 +623,11 @@ begin
     read_status_sync;
     read_id_sync;
     read_param_sync;
+    test_zero_len_sync;
     set_features_sync;
     read_status_sync;
+    program_page_sync;
+    read_page_sync;
 
     report "TEST PASSED" severity note;
     std.env.finish;
