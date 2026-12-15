@@ -1,0 +1,4 @@
+root = false
+
+[*.qsf]
+insert_final_newline = false
