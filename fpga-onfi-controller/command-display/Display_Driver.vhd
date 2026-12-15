@@ -72,8 +72,8 @@ architecture rtl of Display_Driver is
   constant RESET_LOW_CYCLES_C : natural := (INPUT_CLOCK_HZ_G / 1_000_000) * RESET_LOW_US_G;
   constant RESET_CNT_W_C      : natural := clog2(RESET_LOW_CYCLES_C);
 
-  constant RESET_LOW_LAST_C : std_logic_vector(RESET_CNT_W_C - 1 downto 0)
-    := conv_std_logic_vector(RESET_LOW_CYCLES_C - 1, RESET_CNT_W_C);
+  constant RESET_LOW_LOAD_C : std_logic_vector(RESET_CNT_W_C - 1 downto 0)
+    := conv_std_logic_vector(RESET_LOW_CYCLES_C, RESET_CNT_W_C);
 
   -- 0x00: control byte, Co=0 / D/C#=0 -> command bytes follow.
   -- Commands left at their RESET defaults (AE, D5 80, A8 3F, D3 00, 40,
@@ -164,6 +164,10 @@ begin
     report "SSD1306 requires waiting for 3 us after reset pulse"
     severity warning;
 
+  assert RESET_LOW_CYCLES_C >= 2
+    report "INPUT_CLOCK_HZ_G and RESET_LOW_US_G must produce at least 2 reset cycles"
+    severity failure;
+
   assert CELL_H_C = PAGES_PER_ROW_C * GDDRAM_PAGE_H_C
     report "CELL_H_C must be a multiple of the 8-pixel GDDRAM page height"
     severity failure;
@@ -211,7 +215,7 @@ begin
   main_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      reset_cnt_s    <= RESET_LOW_LAST_C;
+      reset_cnt_s    <= RESET_LOW_LOAD_C;
       draw_ptr_s     <= (others => '0');
       tx_start_s     <= '0';
       tx_kind_s      <= TX_KIND_SETUP;
@@ -499,18 +503,12 @@ begin
 
       if pressed(pgup_sync_s) then
         view_ptr_s <= prev_page_ptr(view_ptr_s);
-        dirty_s <= '1';
-      elsif pressed(pgdown_sync_s) then
+      elsif (pressed(pgdown_sync_s) and view_ptr_s /= framebuf_ptr_i) then
         view_ptr_s <= next_page_ptr(view_ptr_s);
-        dirty_s <= '1';
       elsif pressed(draw_sync_s) then
         view_ptr_s <= framebuf_ptr_i;
-        dirty_s <= '1';
       elsif (framebuf_busy_i = '0' and framebuf_busy_d_s = '1' and live_s = '1') then
         view_ptr_s <= framebuf_ptr_i;
-        dirty_s <= '1';
-      elsif (dirty_clr_s = '1') then
-        dirty_s <= '0';
       end if;
 
       if pressed(pgup_sync_s) then
@@ -521,7 +519,9 @@ begin
         live_s <= '1';
       end if;
 
-      if (pressed(pgup_sync_s) or pressed(pgdown_sync_s) or pressed(draw_sync_s) or
+      if (pressed(pgup_sync_s) or
+          boolean(pressed(pgdown_sync_s) and view_ptr_s /= framebuf_ptr_i) or
+          pressed(draw_sync_s) or
           tx_retry_s = '1' or
           boolean(framebuf_busy_i = '0' and framebuf_busy_d_s = '1' and live_s = '1')) then
         dirty_s <= '1';
