@@ -22,18 +22,19 @@ entity onfi_phy is
     clk_onfi_90_i : in  std_logic;
     rst_ni        : in  std_logic;
 
-    hdr_in_wr_data_i     : in  std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
-    hdr_in_wr_en_i       : in  std_logic;
-    hdr_in_full_o        : out std_logic;
-    payload_in_wr_data_i : in  std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
-    payload_in_wr_en_i   : in  std_logic;
-    payload_in_full_o    : out std_logic;
-    hdr_out_rd_data_o    : out std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
-    hdr_out_rd_en_i      : in  std_logic;
-    hdr_out_empty_o      : out std_logic;
-    rdata_rd_data_o      : out std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
-    rdata_rd_en_i        : in  std_logic;
-    rdata_empty_o        : out std_logic;
+    -- PHY-side of the external FIFOs (FIFOs are instantiated at top level).
+    hdr_in_rd_data_i     : in  std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
+    hdr_in_rd_en_o       : out std_logic;
+    hdr_in_empty_i       : in  std_logic;
+    payload_in_rd_data_i : in  std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
+    payload_in_rd_en_o   : out std_logic;
+    payload_in_empty_i   : in  std_logic;
+    hdr_out_wr_data_o    : out std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
+    hdr_out_wr_en_o      : out std_logic;
+    hdr_out_full_i       : in  std_logic;
+    rdata_wr_data_o      : out std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
+    rdata_wr_en_o        : out std_logic;
+    rdata_full_i         : in  std_logic;
 
     ce_n_o : out std_logic;
     cle_o  : out std_logic;
@@ -48,9 +49,302 @@ entity onfi_phy is
 end entity;
 
 architecture rtl of onfi_phy is
+
+  signal reset_sync_r   : std_logic_vector(1 downto 0);
+  signal core_reset_n_s : std_logic;
+
+  signal clk_en_s : std_logic;
+  signal clk_en_r : std_logic;
+
+  signal hdr_out_wr_data_s : std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
+  signal hdr_out_wr_en_s   : std_logic;
+  signal rdata_wr_data_s   : std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
+  signal rdata_wr_en_s     : std_logic;
+
+  signal payload_start_s : std_logic;
+  signal payload_count_s : natural range 0 to 65565;
+  signal reader_byte_data_s  : byte_t;
+  signal reader_byte_valid_s : std_logic;
+  signal reader_byte_ready_s : std_logic;
+
+  signal wr_byte_data_s  : byte_t;
+  signal wr_byte_valid_s : std_logic;
+  signal wr_byte_ready_s : std_logic;
+  signal wr_flush_s      : std_logic;
+  signal wr_flush_ack_s  : std_logic;
+  signal wr_clear_s      : std_logic;
+  signal wr_bytes_written_s : std_logic_vector(15 downto 0);
+
+  signal cycle_req_s       : onfi_cycle_req_t;
+  signal cycle_req_async_s : onfi_cycle_req_t;
+  signal cycle_req_sync_s  : onfi_cycle_req_t;
+  signal cycle_rsp_s       : onfi_cycle_rsp_t;
+  signal cycle_rsp_async_s : onfi_cycle_rsp_t;
+  signal cycle_rsp_sync_s  : onfi_cycle_rsp_t;
+
+  signal cycle_tx_data_s        : byte_t;
+  signal cycle_tx_valid_s       : std_logic;
+  signal cycle_tx_ready_s       : std_logic;
+  signal cycle_tx_ready_async_s : std_logic;
+  signal cycle_tx_ready_sync_s  : std_logic;
+  signal cycle_rx_data_async_s  : byte_t;
+  signal cycle_rx_data_sync_s   : byte_t;
+  signal cycle_rx_valid_async_s : std_logic;
+  signal cycle_rx_valid_sync_s  : std_logic;
+  signal cycle_rx_ready_async_s : std_logic;
+  signal cycle_rx_ready_sync_s  : std_logic;
+
+  signal cmd_data_s : byte_t;
+  signal cmd_data_valid_s : std_logic;
+
+  signal bus_async_s : onfi_bus_async_t;
+  signal bus_sync_s  : onfi_bus_sync_t;
+
+  signal mode_ss_s        : std_logic;
+  signal mode_done_s      : std_logic;
+  signal mode_req_s       : onfi_mode_t;
+  signal mode_req_valid_s : std_logic;
+  signal ce_n_s           : std_logic;
+
+  signal rb_arm_s     : std_logic;
+  signal rb_start_s   : std_logic;
+  signal rb_ready_s   : std_logic;
+  signal rb_timeout_s : std_logic;
+  signal rb_n_buf_s   : std_logic;
+
+  signal dq_in_h_s  : byte_t;
+  signal dq_in_l_s  : byte_t;
+  signal dqs_in_s   : std_logic;
+
 begin
 
-  -- Interface-only stub. The previous implementation is saved in
-  -- backup/phy_full_2026-12-11/ outside the repository.
+  assert G_FIFO_HDR_WIDTH = 64 and G_FIFO_DATA_WIDTH = 64
+    report "ONFI PHY exposes 64-bit FIFO words" severity failure;
+  assert G_FIFO_DATA_DEPTH = 2 ** clog2(G_FIFO_DATA_DEPTH)
+    report "FIFO data depth must be a power of two" severity failure;
+
+  -- Reset release synchronized to clk_logic.
+  reset_sync : process (clk_logic_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      reset_sync_r <= (others => '0');
+    elsif rising_edge(clk_logic_i) then
+      reset_sync_r <= reset_sync_r(0) & '1';
+    end if;
+  end process reset_sync;
+  core_reset_n_s <= reset_sync_r(1);
+
+  -- Change CLK enable while clk_onfi is high; a parked NAND CLK stays high.
+  clk_en_sync : process (clk_onfi_i, core_reset_n_s)
+  begin
+    if core_reset_n_s = '0' then
+      clk_en_r <= '0';
+    elsif rising_edge(clk_onfi_i) then
+      clk_en_r <= clk_en_s;
+    end if;
+  end process clk_en_sync;
+
+  hdr_out_wr_data_o <= hdr_out_wr_data_s;
+  hdr_out_wr_en_o   <= hdr_out_wr_en_s;
+  rdata_wr_data_o   <= rdata_wr_data_s;
+  rdata_wr_en_o     <= rdata_wr_en_s;
+
+  -- Active cycle engine request / response mux.
+  cycle_req_async_s.kind     <= cycle_req_s.kind;
+  cycle_req_async_s.start    <= cycle_req_s.start and not mode_ss_s;
+  cycle_req_async_s.len      <= cycle_req_s.len;
+  cycle_req_async_s.delay_ns <= cycle_req_s.delay_ns;
+  cycle_req_async_s.repeat   <= cycle_req_s.repeat;
+
+  cycle_req_sync_s.kind     <= cycle_req_s.kind;
+  cycle_req_sync_s.start    <= cycle_req_s.start and mode_ss_s;
+  cycle_req_sync_s.len      <= cycle_req_s.len;
+  cycle_req_sync_s.delay_ns <= cycle_req_s.delay_ns;
+  cycle_req_sync_s.repeat   <= cycle_req_s.repeat;
+
+  cycle_rsp_s <= cycle_rsp_async_s when mode_ss_s = '0' else
+                 cycle_rsp_sync_s;
+
+  -- TX stream: bytes of CMD and synthetic address come from phy_fsm,
+  -- ADDR/DIN bytes come from payload_reader.
+  cycle_tx_ready_s <= cycle_tx_ready_async_s when mode_ss_s = '0' else
+                      cycle_tx_ready_sync_s;
+  cycle_tx_data_s <= cmd_data_s when cmd_data_valid_s = '1' else
+                     reader_byte_data_s;
+  cycle_tx_valid_s <= '1' when cmd_data_valid_s = '1' else
+                      reader_byte_valid_s when cmd_data_valid_s = '0' and
+                                             (cycle_req_s.kind = CYCLE_ADDR or
+                                              cycle_req_s.kind = CYCLE_DIN) else
+                      '0';
+  reader_byte_ready_s <= cycle_tx_ready_s when
+                         cmd_data_valid_s = '0' and
+                         (cycle_req_s.kind = CYCLE_ADDR or
+                          cycle_req_s.kind = CYCLE_DIN) else '0';
+
+  -- RX stream: active cycle engine -> payload_writer.
+  wr_byte_data_s <= cycle_rx_data_async_s when mode_ss_s = '0' else
+                    cycle_rx_data_sync_s;
+  wr_byte_valid_s <= cycle_rx_valid_async_s when mode_ss_s = '0' else
+                     cycle_rx_valid_sync_s;
+  cycle_rx_ready_async_s <= wr_byte_ready_s when mode_ss_s = '0' else '0';
+  cycle_rx_ready_sync_s  <= wr_byte_ready_s when mode_ss_s = '1' else '0';
+
+  reader_inst : entity work.payload_reader
+    generic map (G_WIDTH => G_FIFO_DATA_WIDTH)
+    port map (
+      clk_i        => clk_logic_i,
+      rst_ni       => core_reset_n_s,
+      start_i      => payload_start_s,
+      byte_count_i => payload_count_s,
+      fifo_data_i  => payload_in_rd_data_i,
+      fifo_empty_i => payload_in_empty_i,
+      fifo_rd_en_o => payload_in_rd_en_o,
+      byte_data_o  => reader_byte_data_s,
+      byte_valid_o => reader_byte_valid_s,
+      byte_ready_i => reader_byte_ready_s
+    );
+
+  writer_inst : entity work.payload_writer
+    generic map (G_WIDTH => G_FIFO_DATA_WIDTH)
+    port map (
+      clk_i           => clk_logic_i,
+      rst_ni          => core_reset_n_s,
+      byte_data_i     => wr_byte_data_s,
+      byte_valid_i    => wr_byte_valid_s,
+      byte_ready_o    => wr_byte_ready_s,
+      flush_i         => wr_flush_s,
+      flush_ack_o     => wr_flush_ack_s,
+      clear_i         => wr_clear_s,
+      fifo_data_o     => rdata_wr_data_s,
+      fifo_wr_en_o    => rdata_wr_en_s,
+      fifo_full_i     => rdata_full_i,
+      bytes_written_o => wr_bytes_written_s
+    );
+
+  cycle_async_inst : entity work.cycle_async
+    port map (
+      clk_i      => clk_logic_i,
+      rst_ni     => core_reset_n_s,
+      req_i      => cycle_req_async_s,
+      rsp_o      => cycle_rsp_async_s,
+      bus_o      => bus_async_s,
+      tx_data_i  => cycle_tx_data_s,
+      tx_valid_i => cycle_tx_valid_s,
+      tx_ready_o => cycle_tx_ready_async_s,
+      rx_data_o  => cycle_rx_data_async_s,
+      rx_valid_o => cycle_rx_valid_async_s,
+      rx_ready_i => cycle_rx_ready_async_s,
+      dq_in_i    => dq_in_h_s
+    );
+
+  cycle_sync_inst : entity work.cycle_sync
+    port map (
+      clk_i      => clk_logic_i,
+      clk_onfi_i => clk_onfi_i,
+      rst_ni     => core_reset_n_s,
+      req_i      => cycle_req_sync_s,
+      rsp_o      => cycle_rsp_sync_s,
+      bus_o      => bus_sync_s,
+      tx_data_i  => cycle_tx_data_s,
+      tx_valid_i => cycle_tx_valid_s,
+      tx_ready_o => cycle_tx_ready_sync_s,
+      rx_data_o  => cycle_rx_data_sync_s,
+      rx_valid_o => cycle_rx_valid_sync_s,
+      rx_ready_i => cycle_rx_ready_sync_s,
+      dq_in_h_i  => dq_in_h_s,
+      dq_in_l_i  => dq_in_l_s,
+      dqs_in_i   => dqs_in_s
+    );
+
+  mode_ctrl_inst : entity work.mode_ctrl
+    port map (
+      clk_i            => clk_logic_i,
+      rst_ni           => core_reset_n_s,
+      mode_req_i       => mode_req_s,
+      mode_req_valid_i => mode_req_valid_s,
+      mode_ss_o        => mode_ss_s,
+      mode_done_o      => mode_done_s,
+      ce_n_o           => ce_n_s,
+      clk_en_o         => clk_en_s
+    );
+
+  rb_wait_inst : entity work.rb_wait
+    port map (
+      clk_i     => clk_logic_i,
+      rst_ni    => core_reset_n_s,
+      arm_i     => rb_arm_s,
+      start_i   => rb_start_s,
+      rb_n_i    => rb_n_buf_s,
+      busy_o    => open,
+      ready_o   => rb_ready_s,
+      timeout_o => rb_timeout_s
+    );
+
+  fsm_inst : entity work.phy_fsm
+    generic map (
+      MAX_READ_BYTES_G => G_FIFO_DATA_DEPTH * (G_FIFO_DATA_WIDTH / 8)
+    )
+    port map (
+      clk_i  => clk_logic_i,
+      rst_ni => core_reset_n_s,
+
+      hdr_in_data_i  => hdr_in_rd_data_i,
+      hdr_in_empty_i => hdr_in_empty_i,
+      hdr_in_rd_en_o => hdr_in_rd_en_o,
+
+      payload_start_o => payload_start_s,
+      payload_count_o => payload_count_s,
+      cmd_data_o      => cmd_data_s,
+      cmd_data_valid_o => cmd_data_valid_s,
+
+      cycle_req_o => cycle_req_s,
+      cycle_rsp_i => cycle_rsp_s,
+
+      wr_flush_o         => wr_flush_s,
+      wr_flush_ack_i     => wr_flush_ack_s,
+      wr_clear_o         => wr_clear_s,
+      wr_bytes_written_i => wr_bytes_written_s,
+
+      mode_ss_i        => mode_ss_s,
+      mode_req_o       => mode_req_s,
+      mode_req_valid_o => mode_req_valid_s,
+      mode_done_i      => mode_done_s,
+
+      rb_arm_o     => rb_arm_s,
+      rb_start_o   => rb_start_s,
+      rb_ready_i   => rb_ready_s,
+      rb_timeout_i => rb_timeout_s,
+
+      hdr_out_data_o  => hdr_out_wr_data_s,
+      hdr_out_wr_en_o => hdr_out_wr_en_s,
+      hdr_out_full_i  => hdr_out_full_i
+    );
+
+  onfi_io_inst : entity work.onfi_io
+    port map (
+      clk_logic_i   => clk_logic_i,
+      clk_onfi_i    => clk_onfi_i,
+      clk_onfi_90_i => clk_onfi_90_i,
+      clk_en_i      => clk_en_r,
+      rst_ni        => core_reset_n_s,
+      mode_ss_i     => mode_ss_s,
+      ce_n_i        => ce_n_s,
+      wp_n_i        => '1',
+      bus_async_i   => bus_async_s,
+      bus_sync_i    => bus_sync_s,
+      ce_n_o        => ce_n_o,
+      wp_n_o        => wp_n_o,
+      cle_o         => cle_o,
+      ale_o         => ale_o,
+      we_n_o        => we_n_o,
+      re_n_o        => re_n_o,
+      dq_io         => dq_io,
+      dqs_io        => dqs_io,
+      rb_n_i        => rb_n_i,
+      rb_n_o        => rb_n_buf_s,
+      dq_in_h_o     => dq_in_h_s,
+      dq_in_l_o     => dq_in_l_s,
+      dqs_in_o      => dqs_in_s
+    );
 
 end architecture;
