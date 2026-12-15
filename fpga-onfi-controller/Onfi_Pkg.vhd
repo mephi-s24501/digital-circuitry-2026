@@ -324,6 +324,7 @@ package body Onfi_Pkg is
       when ONFI_READ                => return x"00";
       when ONFI_CHANGE_READ_COLUMN  => return x"05";
       when ONFI_BLOCK_ERASE         => return x"60";
+      when ONFI_READ_STATUS         => return x"70";
       when ONFI_PAGE_PROGRAM        => return x"80";
       when ONFI_CHANGE_WRITE_COLUMN => return x"85";
       when ONFI_READ_ID             => return x"90";
@@ -348,6 +349,7 @@ package body Onfi_Pkg is
       when x"00" => return ONFI_READ;
       when x"05" => return ONFI_CHANGE_READ_COLUMN;
       when x"60" => return ONFI_BLOCK_ERASE;
+      when x"70" => return ONFI_READ_STATUS;
       when x"80" => return ONFI_PAGE_PROGRAM;
       when x"85" => return ONFI_CHANGE_WRITE_COLUMN;
       when x"90" => return ONFI_READ_ID;
