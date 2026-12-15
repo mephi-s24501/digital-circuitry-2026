@@ -241,16 +241,8 @@ begin
           read_index_nr <= 0;
           wait_cycles_nr <= 0;
           if completion_s.id /= active_request_r.id or
-             hdr_out_data_i(63 downto 34) /= (63 downto 34 => '0') then
+             hdr_out_data_i(63 downto 33) /= (63 downto 33 => '0') then
             error_code_nr <= PHY_CONTRACT_C;
-          elsif hdr_out_data_i(33) = '1' then
-            -- PHY отклонил дескриптор до первого CMD. При отказе внутреннего
-            -- Read Status результат операции Program/Erase неизвестен.
-            if completion_s.status = '1' and byte_count_s = 0 and status_phase_r = '0' then
-              error_code_nr <= PHY_REJECTED_C;
-            else
-              error_code_nr <= PHY_CONTRACT_C;
-            end if;
           elsif completion_s.status = '1' then
             error_code_nr <= PHY_TIMEOUT_C;
           elsif byte_count_s /= expected_bytes_r then
@@ -289,9 +281,7 @@ begin
         end if;
 
       when finish_command =>
-        if error_code_r = PHY_REJECTED_C then
-          exchange_state_nr <= result_ready;
-        elsif error_code_r /= SUCCESS_C then
+        if error_code_r /= SUCCESS_C then
           page_open_nr <= '0';
           if error_code_r = PHY_CONTRACT_C then
             recovery_nr <= restart_required;
