@@ -20,6 +20,9 @@
 --     ONFI 2.0, чего сейчас достаточно.
 --  v3.1 :
 --   - Явно отключен синтез assertов для Quartus Lite Edition.
+--  v3.2 :
+--   - Убран неявный каст std_logic -> boolean
+--     в функции fsm_header_to_command для поддержки VHDL-93.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -308,7 +311,7 @@ package body Onfi_Pkg is
 
   function fsm_header_to_command(h : fsm_header_in_t) return onfi_command_t is
   begin
-    if (h.cmd2_en) then
+    if (h.cmd2_en = '1') then
       return op_pair_to_command(h.cmd1, h.cmd2);
     else
       return op_to_command(h.cmd1);
