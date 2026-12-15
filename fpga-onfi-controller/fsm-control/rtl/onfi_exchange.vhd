@@ -9,6 +9,7 @@ entity onfi_exchange is
     COL_CYCLES_G         : positive range 1 to 2 := 2;
     ROW_CYCLES_G         : positive range 1 to 4 := 3;
     MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023;
+    HDR_OUT_WAIT_CYCLES_G : positive;
     RDATA_WAIT_CYCLES_G  : positive
   );
   port (
@@ -77,6 +78,8 @@ architecture rtl of onfi_exchange is
   signal remaining_words_nr : natural range 0 to PHY_WORDS_C;
   signal read_index_r : natural range 0 to DATA_WORDS_C - 1;
   signal read_index_nr : natural range 0 to DATA_WORDS_C - 1;
+  signal hdr_wait_cycles_r : natural range 0 to HDR_OUT_WAIT_CYCLES_G - 1;
+  signal hdr_wait_cycles_nr : natural range 0 to HDR_OUT_WAIT_CYCLES_G - 1;
   signal wait_cycles_r : natural range 0 to RDATA_WAIT_CYCLES_G - 1;
   signal wait_cycles_nr : natural range 0 to RDATA_WAIT_CYCLES_G - 1;
   signal error_code_r : byte_t;
@@ -142,6 +145,7 @@ begin
       expected_bytes_r <= 0;
       remaining_words_r <= 0;
       read_index_r <= 0;
+      hdr_wait_cycles_r <= 0;
       wait_cycles_r <= 0;
       error_code_r <= SUCCESS_C;
       nand_status_r <= (others => '0');
@@ -158,6 +162,7 @@ begin
       expected_bytes_r <= expected_bytes_nr;
       remaining_words_r <= remaining_words_nr;
       read_index_r <= read_index_nr;
+      hdr_wait_cycles_r <= hdr_wait_cycles_nr;
       wait_cycles_r <= wait_cycles_nr;
       error_code_r <= error_code_nr;
       nand_status_r <= nand_status_nr;
@@ -178,6 +183,7 @@ begin
     expected_bytes_nr <= expected_bytes_r;
     remaining_words_nr <= remaining_words_r;
     read_index_nr <= read_index_r;
+    hdr_wait_cycles_nr <= hdr_wait_cycles_r;
     wait_cycles_nr <= wait_cycles_r;
     error_code_nr <= error_code_r;
     nand_status_nr <= nand_status_r;
@@ -232,6 +238,7 @@ begin
 
       when send_header =>
         if hdr_in_wr_en_o = '1' then
+          hdr_wait_cycles_nr <= 0;
           exchange_state_nr <= wait_completion;
         end if;
 
@@ -253,6 +260,13 @@ begin
           else
             exchange_state_nr <= read_result_data;
           end if;
+        elsif hdr_wait_cycles_r = HDR_OUT_WAIT_CYCLES_G - 1 then
+          error_code_nr <= HDR_OUT_TIMEOUT_C;
+          page_open_nr <= '0';
+          recovery_nr <= restart_required;
+          exchange_state_nr <= result_ready;
+        else
+          hdr_wait_cycles_nr <= hdr_wait_cycles_r + 1;
         end if;
 
       when read_result_data =>

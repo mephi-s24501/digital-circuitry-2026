@@ -12,6 +12,7 @@ entity onfi_fsm_control is
     COL_CYCLES_G         : positive range 1 to 2 := 2;
     ROW_CYCLES_G         : positive range 1 to 4 := 3;
     MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023;
+    HDR_OUT_WAIT_CYCLES_G : positive;
     RDATA_WAIT_CYCLES_G  : positive
   );
   port (
@@ -139,6 +140,7 @@ begin
       COL_CYCLES_G => COL_CYCLES_G,
       ROW_CYCLES_G => ROW_CYCLES_G,
       MAX_DATA_BYTES_G => MAX_DATA_BYTES_G,
+      HDR_OUT_WAIT_CYCLES_G => HDR_OUT_WAIT_CYCLES_G,
       RDATA_WAIT_CYCLES_G => RDATA_WAIT_CYCLES_G
     )
     port map (

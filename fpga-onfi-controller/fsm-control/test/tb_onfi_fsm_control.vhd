@@ -48,6 +48,7 @@ begin
   dut : entity work.onfi_fsm_control
     generic map (
       MAX_DATA_BYTES_G => MAX_DATA_BYTES_G,
+      HDR_OUT_WAIT_CYCLES_G => 32,
       RDATA_WAIT_CYCLES_G => 4
     )
     port map (
@@ -492,6 +493,45 @@ begin
     complete(x"0000000200010349");
     expect_error(x"02", x"0349", 16#84#);
     reject_request(x"06", x"034A", 0, x"00000000", 16#87#);
+
+    -- Ответ на последнем допустимом такте принимается без таймаута.
+    rst_n_s <= '0';
+    quiet(2);
+    rst_n_s <= '1';
+    command(x"06", x"0354", 0, x"00000000");
+    expect("01000", hdr_s, x"0000000000FF0354");
+    quiet(31);
+    complete(x"0000000000000354");
+    expect("00010", resp_s, x"0000000000035406");
+    expect("00010", resp_s, x"00000000FFFF0000");
+
+    -- Нет ответа PHY: ошибка, затем блокировка даже для Reset.
+    command(x"06", x"0355", 0, x"00000000");
+    expect("01000", hdr_s, x"0000000000FF0355");
+    quiet(32);
+    expect_error(x"06", x"0355", 16#8F#);
+    reject_request(x"06", x"0356", 0, x"00000000", 16#87#);
+
+    -- Общий сброс снимает блокировку.
+    rst_n_s <= '0';
+    quiet(2);
+    rst_n_s <= '1';
+    command(x"06", x"0357", 0, x"00000000");
+    expect("01000", hdr_s, x"0000000000FF0357");
+    complete(x"0000000000000357");
+    expect("00010", resp_s, x"0000000000035706");
+    expect("00010", resp_s, x"00000000FFFF0000");
+
+    -- Таймаут внутреннего Read Status сохраняет ID исходного Program.
+    command(x"02", x"0358", 1, x"00000000");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0000000000000044");
+    expect("10000", payload_s, x"0000440000000000");
+    expect("01000", hdr_s, x"0000026510800358");
+    complete(x"0000000000000358");
+    expect("01000", hdr_s, x"0000020000700358");
+    quiet(32);
+    expect_error(x"02", x"0358", 16#8F#);
+    reject_request(x"06", x"0359", 0, x"00000000", 16#87#);
 
     quiet(5);
     report "PASS: ONFI validation, FIFO ordering, Async/SS transitions, status and recovery" severity note;

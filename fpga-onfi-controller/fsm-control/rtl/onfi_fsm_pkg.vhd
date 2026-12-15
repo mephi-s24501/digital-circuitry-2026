@@ -21,6 +21,7 @@ package onfi_fsm_pkg is
 
   -- Коды результата в заголовке ответа Master.
   constant SUCCESS_C       : byte_t := x"00";
+  constant HDR_OUT_TIMEOUT_C : byte_t := x"8F";
   constant PHY_TIMEOUT_C   : byte_t := x"82";
   constant NAND_FAIL_C     : byte_t := x"83";
   constant PHY_CONTRACT_C  : byte_t := x"84";

@@ -10,3 +10,6 @@ set_global_assignment -name VHDL_FILE rtl/onfi_exchange.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_publish.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_fsm_control.vhd
 set_parameter -name RDATA_WAIT_CYCLES_G 8
+
+# Значение для синтеза модуля; интеграция задаёт предел по PHY и NAND.
+set_parameter -name HDR_OUT_WAIT_CYCLES_G 1000000

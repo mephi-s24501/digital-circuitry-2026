@@ -126,6 +126,7 @@ begin
   dut : entity work.onfi_fsm_control
     generic map (
       MAX_DATA_BYTES_G => 768,
+      HDR_OUT_WAIT_CYCLES_G => 10000,
       RDATA_WAIT_CYCLES_G => 8
     )
     port map (
