@@ -23,6 +23,8 @@
 --  v3.2 :
 --   - Убран неявный каст std_logic -> boolean
 --     в функции fsm_header_to_command для поддержки VHDL-93.
+--  v4 :
+--   - Добавлен internal_id для ONFI_READ_STATUS.
 
 library ieee;
   use ieee.std_logic_1164.all;
