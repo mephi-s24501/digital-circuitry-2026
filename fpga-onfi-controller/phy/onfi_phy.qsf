@@ -63,8 +63,6 @@ set_global_assignment -name VHDL_INPUT_VERSION VHDL_2008
 set_global_assignment -name VHDL_FILE src/Onfi_Pkg.vhd
 set_global_assignment -name VHDL_FILE src/onfi_timings.vhd
 set_global_assignment -name VHDL_FILE src/onfi_phy_pkg.vhd
-set_global_assignment -name VHDL_FILE src/queues/async_fifo.vhd
-set_global_assignment -name VHDL_FILE src/queues/onfi_fifo_if.vhd
 set_global_assignment -name VHDL_FILE src/queues/payload_reader.vhd
 set_global_assignment -name VHDL_FILE src/queues/payload_writer.vhd
 set_global_assignment -name VHDL_FILE src/cycles/async/async_cmd_cycle_fsm.vhd
