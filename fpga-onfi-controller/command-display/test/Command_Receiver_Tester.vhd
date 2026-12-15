@@ -332,17 +332,17 @@ architecture sim of Command_Receiver_Tester is
   function payload_words (
     constant tc : in test_case_t
   ) return natural is
-    constant len_c : natural := payload_len(tc);
+    constant LEN_C : natural := payload_len(tc);
   begin
-    return (len_c + 7) / 8;
+    return (LEN_C + 7) / 8;
   end function payload_words;
 
   function address_words (
     constant tc : in test_case_t
   ) return natural is
-    constant len_c : natural := tc.col_cnt + tc.row_cnt;
+    constant LEN_C : natural := tc.col_cnt + tc.row_cnt;
   begin
-    return (len_c + 7) / 8;
+    return (LEN_C + 7) / 8;
   end function address_words;
 
   function payload_byte (
@@ -362,13 +362,13 @@ architecture sim of Command_Receiver_Tester is
     constant tc : in test_case_t;
     constant w  : in natural
   ) return std_logic_vector is
-    constant len_c : natural := payload_len(tc);
+    constant LEN_C : natural := payload_len(tc);
     variable word_v : std_logic_vector(63 downto 0) := (others => '0');
     variable idx_v  : natural;
   begin
     for b in 0 to 7 loop
       idx_v := w * 8 + b;
-      if (idx_v < len_c) then
+      if (idx_v < LEN_C) then
         word_v(8 * b + 7 downto 8 * b) := payload_byte(tc, idx_v);
       end if;
     end loop;
@@ -424,19 +424,19 @@ architecture sim of Command_Receiver_Tester is
     signal row   : in std_logic_vector(15 downto 0);
     signal col   : in std_logic_vector(15 downto 0)
   ) is
-    constant exp_col_c : std_logic_vector(15 downto 0) := expected_col(tc);
-    constant exp_row_c : std_logic_vector(15 downto 0) := expected_row(tc);
+    constant EXP_COL_C : std_logic_vector(15 downto 0) := expected_col(tc);
+    constant EXP_ROW_C : std_logic_vector(15 downto 0) := expected_row(tc);
   begin
     assert (cmd = tc.expected)
       report tc.title & ": expected command " & onfi_command_t'image(tc.expected) &
              ", got " & onfi_command_t'image(cmd)
       severity failure;
-    assert (col = exp_col_c)
-      report tc.title & ": expected col 0x" & to_hstring(exp_col_c) &
+    assert (col = EXP_COL_C)
+      report tc.title & ": expected col 0x" & to_hstring(EXP_COL_C) &
              ", got 0x" & to_hstring(col)
       severity failure;
-    assert (row = exp_row_c)
-      report tc.title & ": expected row 0x" & to_hstring(exp_row_c) &
+    assert (row = EXP_ROW_C)
+      report tc.title & ": expected row 0x" & to_hstring(EXP_ROW_C) &
              ", got 0x" & to_hstring(row)
       severity failure;
   end procedure check_outputs;
@@ -475,10 +475,10 @@ architecture sim of Command_Receiver_Tester is
     constant tc        : in    test_case_t;
     variable load_seen : inout boolean
   ) is
-    constant words_c      : natural := payload_words(tc);
-    constant addr_words_c : natural := address_words(tc);
+    constant WORDS_C      : natural := payload_words(tc);
+    constant ADDR_WORDS_C : natural := address_words(tc);
   begin
-    for w in 0 to words_c - 1 loop
+    for w in 0 to WORDS_C - 1 loop
       payload     <= payload_word(tc, w);
       payload_req <= '1';
       wait until rising_edge(clk);
@@ -488,7 +488,7 @@ architecture sim of Command_Receiver_Tester is
         assert (not load_seen)
           report tc.title & ": load_o asserted more than once"
           severity failure;
-        assert (w >= addr_words_c)
+        assert (w >= ADDR_WORDS_C)
           report tc.title & ": load_o asserted before the whole address was read"
           severity failure;
         check_outputs(tc, cmd, row, col);
@@ -498,7 +498,7 @@ architecture sim of Command_Receiver_Tester is
 
     -- A transaction without address bytes has no payload words, but its
     -- load_o still appears one cycle after the header.
-    if (words_c = 0) then
+    if (WORDS_C = 0) then
       wait until falling_edge(clk);
       if (load = '1') then
         check_outputs(tc, cmd, row, col);

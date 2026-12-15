@@ -57,24 +57,23 @@ end package Tb_Utils_Pkg;
 package body Tb_Utils_Pkg is
 
   function string_to_name(s : string) return img_name_t is
-    variable result : img_name_t := (others => NUL);
-    variable n      : natural range 1 to 64 := s'length;
+    variable result_v : img_name_t := (others => NUL);
   begin
-    result(1 to n) := s(s'low to s'low + n - 1);
-    return result;
+    result_v(1 to s'length) := s;
+    return result_v;
   end function string_to_name;
 
   function name_to_string(s : img_name_t) return string is
-    variable last : integer := s'high;
+    variable last_v : integer := s'high;
   begin
     for i in s'high downto s'low loop
       if s(i) /= NUL then
-        last := i;
+        last_v := i;
         exit;
       end if;
     end loop;
 
-    return s(s'low to last);
+    return s(s'low to last_v);
   end;
 
   procedure wait_cycles(
