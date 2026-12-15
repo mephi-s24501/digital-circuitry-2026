@@ -37,6 +37,10 @@ package onfi_timings is
   constant T_DQSHZ_CYCLES_C       : positive := 5;  -- tDQSHZ = 20 нс max
   constant T_CKWR_PERIODS_C       : positive := 2;  -- ceil((tDQSCK + tCK) / tCK)
 
+  -- Change Read/Write Column: tCCS = 400 нс (Parameter Page bytes 139-140,
+  -- профиль NAND-модели: tCCS_min = 400 нс).
+  constant T_CCS_CYCLES_C         : positive := 80;  -- tCCS = 400 нс
+
   -- Политика PHY, не из Table 18.
   constant MODE_SETTLE_CYCLES_C   : positive := 26;       -- пауза вокруг CE#/CLK
   constant DQS_TIMEOUT_CYCLES_C   : positive := 205;      -- ожидание фронта DQS (1 мкс)

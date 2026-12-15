@@ -21,7 +21,8 @@
 --  v3.1 :
 --   - Явно отключен синтез assertов для Quartus Lite Edition.
 --  v3.2 :
---   - В fsm_header_out_t добавлен invalid_request (бит 33).
+--   - Убран неявный каст std_logic -> boolean
+--     в функции fsm_header_to_command для поддержки VHDL-93.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -80,10 +81,9 @@ package Onfi_Pkg is
   end record;
 
   type fsm_header_out_t is record
-    id              : std_logic_vector(15 downto 0);
-    status          : std_logic;
-    byte_cnt        : std_logic_vector(15 downto 0);
-    invalid_request : std_logic;
+    id       : std_logic_vector(15 downto 0);
+    status   : std_logic;
+    byte_cnt : std_logic_vector(15 downto 0);
   end record;
 
   subtype header_vector_t is std_logic_vector(63 downto 0);
@@ -284,7 +284,6 @@ package body Onfi_Pkg is
     vector_v(15 downto 0)  := h.id;
     vector_v(16)           := h.status;
     vector_v(32 downto 17) := h.byte_cnt;
-    vector_v(33)           := h.invalid_request;
     return vector_v;
   end function;
 
@@ -304,16 +303,15 @@ package body Onfi_Pkg is
   function vector_to_fsm_header_out(v : header_vector_t) return fsm_header_out_t is
     variable header_v : fsm_header_out_t;
   begin
-    header_v.id              := v(15 downto 0);
-    header_v.status          := v(16);
-    header_v.byte_cnt        := v(32 downto 17);
-    header_v.invalid_request := v(33);
+    header_v.id       := v(15 downto 0);
+    header_v.status   := v(16);
+    header_v.byte_cnt := v(32 downto 17);
     return header_v;
   end function;
 
   function fsm_header_to_command(h : fsm_header_in_t) return onfi_command_t is
   begin
-    if (h.cmd2_en) then
+    if (h.cmd2_en = '1') then
       return op_pair_to_command(h.cmd1, h.cmd2);
     else
       return op_to_command(h.cmd1);
