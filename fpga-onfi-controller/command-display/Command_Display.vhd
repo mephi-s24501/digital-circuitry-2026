@@ -18,12 +18,11 @@ entity Command_Display is
     payload_i     : in std_logic_vector(63 downto 0);
     payload_req_i : in std_logic;
 
-    display_rst_no  : out   std_logic; -- Reset #
-    display_cs_no   : out   std_logic; -- Chip Select #
-    display_dc_no   : out   std_logic; -- Data/Command control pin
-    display_sda_io  : inout std_logic; -- I2C data OUT
-    display_sdai_io : inout std_logic; -- I2C data IN (hardwired to OUT)
-    display_scl_io  : inout std_logic; -- I2C clock
+    display_rst_no : out   std_logic; -- Reset #
+    display_cs_no  : out   std_logic; -- Chip Select #
+    display_dc_no  : out   std_logic; -- Data/Command control pin
+    display_sda_io : inout std_logic; -- I2C data IN
+    display_scl_io : inout std_logic; -- I2C clock
 
     clk_i  : in std_logic;
     rst_ni : in std_logic
@@ -42,8 +41,6 @@ architecture behavioral of Command_Display is
   signal framebuf_data_s : std_logic_vector(FONT_DATA_WIDTH_C - 1 downto 0);
 
 begin
-
-  display_sdai_io <= 'Z';
 
   u_receiver: entity work.Command_Receiver
     generic map (
