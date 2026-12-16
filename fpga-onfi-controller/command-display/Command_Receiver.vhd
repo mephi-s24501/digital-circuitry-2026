@@ -139,10 +139,12 @@ begin
       row_s <= (others => '0');
       col_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      header_v     := vector_to_fsm_header_in(header_i);
-      prefix_ptr_v := conv_integer(payload_prefix_ptr_s);
+      header_v     := vector_to_fsm_header_in((others => '0'));
+      prefix_ptr_v := 0;
 
       if (state_s /= ST_PAYLOAD and header_req_i = '1') then
+        header_v := vector_to_fsm_header_in(header_i);
+
         header_s      <= header_v;
         cmd_s         <= fsm_header_to_command(header_v);
         row_s         <= (others => '0');
@@ -166,6 +168,8 @@ begin
       end if;
 
       if (state_s = ST_PAYLOAD and payload_req_i = '1' and payload_prefix_ptr_s <= 3) then
+        prefix_ptr_v := conv_integer(payload_prefix_ptr_s);
+
         payload_prefix_ptr_s <= payload_prefix_ptr_s + 1;
         payload_prefix_s((prefix_ptr_v+1)*PAYLOAD_WIDTH_G - 1 downto prefix_ptr_v*PAYLOAD_WIDTH_G) <= payload_i;
       elsif (state_s /= ST_PAYLOAD) then
