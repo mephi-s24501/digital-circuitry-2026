@@ -13,12 +13,12 @@
   set page(paper: "a4", margin: (left: 3cm, right: 1.5cm, top: 2cm, bottom: 2cm))
   set text(font: ("Liberation Serif"), size: 12pt, lang: "ru")
   set par(leading: 0.8em)
-  
+
   align(center)[
     #text(size: 11pt)[МИНИСТЕРСТВО НАУКИ И ВЫСШЕГО ОБРАЗОВАНИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ]
     #v(0.3em)
     #text(size: 8pt)[ФЕДЕРАЛЬНОЕ ГОСУДАРСТВЕННОЕ АВТОНОМНОЕ ОБРАЗОВАТЕЛЬНОЕ УЧРЕЖДЕНИЕ ВЫСШЕГО ОБРАЗОВАНИЯ]
-  
+
     #v(0.5em)
     #text(size: 12pt, weight: "bold")[«Национальный исследовательский ядерный университет «МИФИ»]
     #text(size: 12pt, weight: "bold")[(НИЯУ МИФИ)]
@@ -28,22 +28,22 @@
     #v(0.5em)
     #text(size: 12pt)[КАФЕДРА «КОМПЬЮТЕРНЫЕ СИСТЕМЫ И ТЕХНОЛОГИИ» (№12)]
   ]
-  
-  
+
+
   align(center)[
     #v(1cm)
     #text(size: 16pt, weight: "bold")[ОТЧЕТ]
-    
+
     #text(size: 14pt, weight: "bold")[КУРСОВОЙ ПРОЕКТ]
 
     #text(size: 14pt, weight: "bold")[(#subjName)]
-    
+
     #text(size: 12pt, weight: "bold")[Семестр #semNum]
   ]
-  
-  
+
+
   v(1cm)
-  
+
   table(
     columns: (3.5cm, 9cm, 2.5cm, 1.8cm),
     stroke: none,
@@ -60,7 +60,7 @@
     [],
       table.cell(colspan: 3)[#align(center)[#v(-0.6cm)ФИО, должность, звание, степень#h(-5cm)]],
   )
-  
+
   table(
     columns: (5.5cm, 3.5cm, 2cm, 6cm),
     stroke: none,
@@ -73,7 +73,7 @@
     [#v(-0.6cm)Студент],          [#v(-0.6cm)],            [#v(-0.6cm)], [#v(-0.6cm)#studentInitials2],
     [],[#v(-0.6cm)\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_#h(-5.4cm)], [], [],
     [],                 [#v(-0.6cm)подпись#h(-2.2cm)],     [], [#v(-0.6cm)ФИО#h(0.7cm)],
-    
+
     [Руководитель],     [],            [], [#tutorInitials],
     [],[#v(-0.6cm)\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_#h(-5.4cm)], [], [],
     [],                 [#v(-0.6cm)подпись#h(-2.2cm)],     [], [#v(-0.6cm)ФИО#h(0.7cm)],
@@ -87,7 +87,7 @@
     align: (left, center, left, right),
     [], [#v(-0.1cm) «\_\_\_\_»\_\_\_\_\_\_\_\_\_\_#year г.]
   )
-  
+
   v(1.4cm)
   align(center)[
     #text(size: 12pt, weight: "bold")[Москва #year г.]
@@ -110,9 +110,9 @@
 ) = {
   set page(
     margin: (
-      top: 2cm, 
-      bottom: 2cm, 
-      left: 2cm, 
+      top: 2cm,
+      bottom: 2cm,
+      left: 2cm,
       right: 2cm,
     ),
   )
@@ -126,7 +126,7 @@
   )
   show heading: it => {
     it
-    set text(1pt) // these two lines are kostil' 
+    set text(1pt) // these two lines are kostil'
     linebreak()
   }
   set par(
@@ -159,9 +159,9 @@
 }
 
 #let dozen_image(
-  file, 
-  height: auto, 
-  width: auto, 
+  file,
+  height: auto,
+  width: auto,
   caption: [],
 ) = {
   set text(12pt)
@@ -169,12 +169,12 @@
     separator: [ -- ],
   )
   figure(
-    supplement: "Рисунок", 
+    supplement: "Рисунок",
     numbering: "1",
     caption: caption,
     image(
-      file, 
-      height: height, 
+      file,
+      height: height,
       width: width,
     )
   )
@@ -186,11 +186,11 @@
   lbl: none,
 ) = {
   set figure.caption(
-    separator: [ -- ], 
+    separator: [ -- ],
     position: top,
   )
   let fig = figure(
-    supplement: "Таблица", 
+    supplement: "Таблица",
     numbering: "1",
     caption: caption,
     body
@@ -199,7 +199,7 @@
 }
 
 #let dozen_code(
-  caption: [], 
+  caption: [],
   body
 ) = {
   set raw(
@@ -220,7 +220,7 @@
   show figure: set block(breakable: true)
   figure(
     kind: raw,
-    supplement: "Листинг", 
+    supplement: "Листинг",
     caption: caption,
     table(
       columns: (1fr),
