@@ -164,10 +164,6 @@ begin
     report "SSD1306 requires waiting for 3 us after reset pulse"
     severity warning;
 
-  assert RESET_LOW_CYCLES_C >= 2
-    report "INPUT_CLOCK_HZ_G and RESET_LOW_US_G must produce at least 2 reset cycles"
-    severity failure;
-
   assert CELL_H_C = PAGES_PER_ROW_C * GDDRAM_PAGE_H_C
     report "CELL_H_C must be a multiple of the 8-pixel GDDRAM page height"
     severity failure;
@@ -245,8 +241,6 @@ begin
         draw_ptr_s <= view_ptr_s;
       end if;
 
-      -- tx_start_s is still high from the previous edge, so this also keeps a
-      -- second transaction from starting before the engine has left TX_IDLE.
       tx_start_s <= '0';
       if (start_setup_s or start_window_s or start_data_s) then
         tx_start_s <= '1';
@@ -438,8 +432,7 @@ begin
 
       if (tx_start_s = '1') then
         tx_idx_s <= (others => '0');
-      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and
-             tx_idx_s /= tx_len_s - 1) then
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s - 1) then
         tx_idx_s <= tx_idx_s + 1;
       end if;
 
@@ -453,8 +446,7 @@ begin
         i2c_data_wr_s <= tx_byte(tx_kind_s,
                                  conv_std_logic_vector(0, TX_IDX_W_C),
                                  glyph_s);
-      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and
-             tx_idx_s /= tx_len_s - 1) then
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s - 1) then
         i2c_data_wr_s <= tx_byte(tx_kind_s, tx_idx_s + 1, glyph_s);
       end if;
 

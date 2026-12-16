@@ -65,7 +65,6 @@ begin
       display_cs_no   => open,
       display_dc_no   => open,
       display_sda_io  => sda_s,
-      display_sdai_io => sda_s,
       display_scl_io  => scl_s,
 
       clk_i  => clk_s,
