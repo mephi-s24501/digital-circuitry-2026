@@ -1,7 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.conv_integer;
+use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 

@@ -1,7 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.conv_integer;
+use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
@@ -78,6 +78,8 @@ architecture rtl of onfi_exchange is
   signal active_header_r : word_t;
   signal active_header_nr : word_t;
   signal payload_index_r : std_logic_vector(counter_width(PAYLOAD_WORDS_C - 1) - 1 downto 0);
+  -- Дополнительный бит сохраняет перенос при переходе через степень двойки.
+  signal next_payload_index_s : std_logic_vector(counter_width(PAYLOAD_WORDS_C - 1) downto 0);
   signal payload_index_nr : std_logic_vector(counter_width(PAYLOAD_WORDS_C - 1) - 1 downto 0);
   signal expected_bytes_r : std_logic_vector(counter_width(MAX_DATA_BYTES_G) - 1 downto 0);
   signal expected_bytes_nr : std_logic_vector(counter_width(MAX_DATA_BYTES_G) - 1 downto 0);
@@ -103,6 +105,8 @@ architecture rtl of onfi_exchange is
   signal source_sync_nr : std_logic;
   signal exchange_bank_r : std_logic;
   signal exchange_bank_nr : std_logic;
+  signal result_wr_base_s : std_logic_vector(result_wr_addr_o'range);
+  signal read_byte_offset_s : std_logic_vector(read_index_r'length + 2 downto 0);
 begin
   request_ready_o <= '1' when exchange_state_r = wait_request else '0';
   startup_done_o <= startup_done_r;
@@ -111,7 +115,8 @@ begin
   hdr_in_data_o <= active_header_r;
   payload_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_payload and
                                  payload_in_full_i = '0' else '0';
-  payload_in_data_o <= carry_i when conv_integer(payload_index_r) = conv_integer(buffered_words_i)
+  next_payload_index_s <= ('0' & payload_index_r) + 1;
+  payload_in_data_o <= carry_i when payload_index_r = buffered_words_i
     else payload_rd_data_i;
   hdr_out_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = wait_completion and
                               hdr_out_empty_i = '0' else '0';
@@ -126,12 +131,12 @@ begin
                                          (request_i.command = ONFI_READ or request_i.command = ONFI_PAGE_PROGRAM or
                                           request_i.command = ONFI_CHANGE_READ_COLUMN) and
                                          (request_i.odd_column = '1' or
-                                          conv_integer(request_i.length) mod 2 /= 0) else
+                                          request_i.length(0) = '1') else
                       SUCCESS_C;
 
-  payload_start_o <= '1' when dispatch_error_s = SUCCESS_C and conv_integer(payload_words_i) /= 0 else '0';
+  payload_start_o <= '1' when dispatch_error_s = SUCCESS_C and payload_words_i /= 0 else '0';
   payload_done_o <= '1' when payload_in_wr_en_o = '1' and
-    conv_integer(payload_index_r) + 1 = conv_integer(payload_words_i) else '0';
+    next_payload_index_s = payload_words_i else '0';
   completion_s <= vector_to_fsm_header_out(hdr_out_data_i);
   byte_count_s <= completion_s.byte_cnt when hdr_out_rd_en_o = '1' else (others => '0');
 
@@ -142,10 +147,12 @@ begin
   status_phase_o <= status_phase_r;
   result_bank_o <= exchange_bank_r;
   result_wr_en_o <= '1' when rdata_rd_en_o = '1' and error_code_r = SUCCESS_C and status_phase_r = '0' else '0';
-  result_wr_addr_o <= conv_std_logic_vector(conv_integer(exchange_bank_r) * DATA_WORDS_C + conv_integer(read_index_r),
-    result_wr_addr_o'length);
-  result_wr_data_o <= valid_bytes(rdata_data_i, conv_integer(expected_bytes_r) - 8 * conv_integer(read_index_r))
-    when conv_integer(expected_bytes_r) > 8 * conv_integer(read_index_r) else (others => '0');
+  result_wr_base_s <= conv_std_logic_vector(DATA_WORDS_C, result_wr_addr_o'length)
+    when exchange_bank_r = '1' else (others => '0');
+  result_wr_addr_o <= result_wr_base_s + read_index_r;
+  read_byte_offset_s <= read_index_r & "000";
+  result_wr_data_o <= valid_bytes(rdata_data_i, expected_bytes_r - read_byte_offset_s)
+    when expected_bytes_r > read_byte_offset_s else (others => '0');
 
   registers : process (clk_i, rst_ni) is
   begin
@@ -210,10 +217,10 @@ begin
 
     -- Синхронная RAM: при остановке оставляем адрес текущего слова.
     payload_rd_addr_o <= (others => '0');
-    if exchange_state_r = send_payload and conv_integer(payload_index_r) < conv_integer(buffered_words_i) then
-      payload_rd_addr_o <= conv_std_logic_vector(conv_integer(payload_index_r), payload_rd_addr_o'length);
-      if payload_in_wr_en_o = '1' and conv_integer(payload_index_r) + 1 < conv_integer(buffered_words_i) then
-        payload_rd_addr_o <= conv_std_logic_vector(conv_integer(payload_index_r) + 1, payload_rd_addr_o'length);
+    if exchange_state_r = send_payload and payload_index_r < buffered_words_i then
+      payload_rd_addr_o <= payload_index_r(payload_rd_addr_o'range);
+      if payload_in_wr_en_o = '1' and next_payload_index_s < buffered_words_i then
+        payload_rd_addr_o <= next_payload_index_s(payload_rd_addr_o'range);
       end if;
     end if;
 
@@ -230,11 +237,10 @@ begin
           if dispatch_error_s /= SUCCESS_C then
             exchange_state_nr <= result_ready;
           else
-            if is_read_command(request_i.command) and conv_integer(request_i.length) <= MAX_DATA_BYTES_G then
-              expected_bytes_nr <= conv_std_logic_vector(conv_integer(request_i.length),
-                expected_bytes_nr'length);
+            if is_read_command(request_i.command) and request_i.length <= MAX_DATA_BYTES_G then
+              expected_bytes_nr <= request_i.length(expected_bytes_nr'range);
             end if;
-            if conv_integer(payload_words_i) = 0 then
+            if payload_words_i = 0 then
               exchange_state_nr <= send_header;
             else
               exchange_state_nr <= send_payload;
@@ -245,10 +251,10 @@ begin
       -- Только после приёма последнего слова разрешаем заголовок.
       when send_payload =>
         if payload_in_wr_en_o = '1' then
-          if conv_integer(payload_index_r) + 1 = conv_integer(payload_words_i) then
+          if next_payload_index_s = payload_words_i then
             exchange_state_nr <= send_header;
           else
-            payload_index_nr <= conv_std_logic_vector(conv_integer(payload_index_r) + 1, payload_index_nr'length);
+            payload_index_nr <= next_payload_index_s(payload_index_nr'range);
           end if;
         end if;
 
@@ -260,7 +266,7 @@ begin
 
       when wait_completion =>
         if hdr_out_rd_en_o = '1' then
-          remaining_words_nr <= conv_std_logic_vector(words(conv_integer(byte_count_s)), remaining_words_nr'length);
+          remaining_words_nr <= words(byte_count_s, remaining_words_nr'length);
           read_index_nr <= (others => '0');
           wait_cycles_nr <= (others => '0');
           if completion_s.id /= active_request_r.id or
@@ -268,42 +274,42 @@ begin
             error_code_nr <= PHY_CONTRACT_C;
           elsif completion_s.status = '1' then
             error_code_nr <= PHY_TIMEOUT_C;
-          elsif conv_integer(byte_count_s) /= conv_integer(expected_bytes_r) then
+          elsif byte_count_s /= expected_bytes_r then
             error_code_nr <= PHY_CONTRACT_C;
           end if;
-          if conv_integer(byte_count_s) = 0 then
+          if byte_count_s = 0 then
             exchange_state_nr <= finish_command;
           else
             exchange_state_nr <= read_result_data;
           end if;
-        elsif conv_integer(hdr_wait_cycles_r) = HDR_OUT_WAIT_CYCLES_G - 1 then
+        elsif hdr_wait_cycles_r = HDR_OUT_WAIT_CYCLES_G - 1 then
           error_code_nr <= HDR_OUT_TIMEOUT_C;
           exchange_state_nr <= finish_command;
         else
-          hdr_wait_cycles_nr <= conv_std_logic_vector(conv_integer(hdr_wait_cycles_r) + 1, hdr_wait_cycles_nr'length);
+          hdr_wait_cycles_nr <= hdr_wait_cycles_r + 1;
         end if;
 
       when read_result_data =>
         -- Вычитываем объявленные слова и при ошибке заголовка.
         -- Приём слова на предельном такте имеет приоритет над истечением ожидания.
         if rdata_rd_en_o = '1' then
-          remaining_words_nr <= conv_std_logic_vector(conv_integer(remaining_words_r) - 1, remaining_words_nr'length);
+          remaining_words_nr <= remaining_words_r - 1;
           wait_cycles_nr <= (others => '0');
           if error_code_r = SUCCESS_C then
             if status_phase_r = '1' or active_request_r.command = ONFI_READ_STATUS then
               nand_status_nr <= rdata_data_i(7 downto 0);
-            elsif conv_integer(remaining_words_r) > 1 then
-              read_index_nr <= conv_std_logic_vector(conv_integer(read_index_r) + 1, read_index_nr'length);
+            elsif remaining_words_r > 1 then
+              read_index_nr <= read_index_r + 1;
             end if;
           end if;
-          if conv_integer(remaining_words_r) = 1 then
+          if remaining_words_r = 1 then
             exchange_state_nr <= finish_command;
           end if;
-        elsif conv_integer(wait_cycles_r) = RDATA_WAIT_CYCLES_G - 1 then
+        elsif wait_cycles_r = RDATA_WAIT_CYCLES_G - 1 then
           error_code_nr <= PHY_CONTRACT_C;
           exchange_state_nr <= finish_command;
         else
-          wait_cycles_nr <= conv_std_logic_vector(conv_integer(wait_cycles_r) + 1, wait_cycles_nr'length);
+          wait_cycles_nr <= wait_cycles_r + 1;
         end if;
 
       when finish_command =>

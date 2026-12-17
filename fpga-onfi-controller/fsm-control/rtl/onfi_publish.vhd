@@ -1,7 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.conv_integer;
+use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
@@ -37,6 +37,8 @@ end entity onfi_publish;
 
 architecture rtl of onfi_publish is
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
+  constant BANK_OFFSET_C : std_logic_vector(result_rd_addr_o'range) :=
+    conv_std_logic_vector(DATA_WORDS_C, result_rd_addr_o'length);
   type publish_state_t is (wait_result, write_data, write_word_0, write_word_1);
   signal response_header_s : word_t;
   signal write_header_s : std_logic;
@@ -49,6 +51,8 @@ architecture rtl of onfi_publish is
   signal publish_words_nr : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
   signal publish_index_r : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
   signal publish_index_nr : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
+  signal next_publish_index_s : std_logic_vector(counter_width(DATA_WORDS_C - 1) downto 0);
+  signal result_rd_base_s : std_logic_vector(result_rd_addr_o'range);
   signal publish_error_r : std_logic;
   signal publish_error_nr : std_logic;
   signal response_word_0_r : word_t;
@@ -70,6 +74,9 @@ begin
 
   response_length_s <= expected_bytes_i when error_code_i = SUCCESS_C and status_phase_i = '0'
     else (others => '0');
+
+  next_publish_index_s <= ('0' & publish_index_r) + 1;
+  result_rd_base_s <= BANK_OFFSET_C when publish_bank_r = '1' else (others => '0');
 
   registers : process (clk_i, rst_ni) is
   begin
@@ -103,15 +110,13 @@ begin
     response_word_1_nr <= response_word_1_r;
 
     -- Предвыборка первого слова из банка, который передаёт автомат обмена.
-    result_rd_addr_o <= conv_std_logic_vector(conv_integer(publish_bank_r) * DATA_WORDS_C, result_rd_addr_o'length);
+    result_rd_addr_o <= result_rd_base_s;
     if publish_state_r = wait_result then
-      result_rd_addr_o <= conv_std_logic_vector(conv_integer(result_bank_i) * DATA_WORDS_C, result_rd_addr_o'length);
+      result_rd_addr_o <= BANK_OFFSET_C when result_bank_i = '1' else (others => '0');
     elsif publish_state_r = write_data then
-      result_rd_addr_o <= conv_std_logic_vector(
-        conv_integer(publish_bank_r) * DATA_WORDS_C + conv_integer(publish_index_r), result_rd_addr_o'length);
-      if resp_rdata_wr_en_o = '1' and conv_integer(publish_index_r) + 1 < conv_integer(publish_words_r) then
-        result_rd_addr_o <= conv_std_logic_vector(
-          conv_integer(publish_bank_r) * DATA_WORDS_C + conv_integer(publish_index_r) + 1, result_rd_addr_o'length);
+      result_rd_addr_o <= result_rd_base_s + publish_index_r;
+      if resp_rdata_wr_en_o = '1' and next_publish_index_s < publish_words_r then
+        result_rd_addr_o <= result_rd_base_s + next_publish_index_s;
       end if;
     end if;
 
@@ -119,7 +124,7 @@ begin
       when wait_result =>
         if result_valid_i = '1' then
           response_word_0_nr <= (63 downto 42 => '0') & error_code_i &
-                               std_logic_vector(conv_unsigned(conv_integer(response_length_s), 10)) &
+                               response_length_s &
                                result_request_i.id & result_request_i.opcode;
           publish_error_nr <= '0';
           if error_code_i /= SUCCESS_C then
@@ -129,9 +134,9 @@ begin
             response_word_1_nr <= x"00000000FFFF" & nand_status_i & x"00";
           end if;
           publish_bank_nr <= result_bank_i;
-          publish_words_nr <= conv_std_logic_vector(words(conv_integer(response_length_s)), publish_words_nr'length);
+          publish_words_nr <= words(response_length_s, publish_words_nr'length);
           publish_index_nr <= (others => '0');
-          if conv_integer(response_length_s) = 0 then
+          if response_length_s = 0 then
             publish_state_nr <= write_word_0;
           else
             publish_state_nr <= write_data;
@@ -141,10 +146,10 @@ begin
       -- Сначала весь RESP_RDATA, затем оба слова RESP_HDR.
       when write_data =>
         if resp_rdata_wr_en_o = '1' then
-          if conv_integer(publish_index_r) + 1 = conv_integer(publish_words_r) then
+          if next_publish_index_s = publish_words_r then
             publish_state_nr <= write_word_0;
           else
-            publish_index_nr <= conv_std_logic_vector(conv_integer(publish_index_r) + 1, publish_index_nr'length);
+            publish_index_nr <= next_publish_index_s(publish_index_nr'range);
           end if;
         end if;
 
