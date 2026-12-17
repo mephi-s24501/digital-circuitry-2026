@@ -213,6 +213,13 @@ begin
       expect("00010", resp_s, x"00000000FFFF0000");
     end procedure;
   begin
+    -- Разрядности счётчиков включают максимальное значение, в том числе степени двойки.
+    assert work.onfi_fsm_pkg.counter_width(0) = 1 severity failure;
+    assert work.onfi_fsm_pkg.counter_width(1) = 1 severity failure;
+    assert work.onfi_fsm_pkg.counter_width(2) = 2 severity failure;
+    assert work.onfi_fsm_pkg.counter_width(127) = 7 severity failure;
+    assert work.onfi_fsm_pkg.counter_width(128) = 8 severity failure;
+    assert work.onfi_fsm_pkg.counter_width(8192) = 14 severity failure;
     assert work.Onfi_Pkg.command_to_internal_id(work.Onfi_Pkg.ONFI_READ_STATUS) = x"70" severity failure;
     assert work.Onfi_Pkg.internal_id_to_command(x"70") = work.Onfi_Pkg.ONFI_READ_STATUS severity failure;
     quiet(2);

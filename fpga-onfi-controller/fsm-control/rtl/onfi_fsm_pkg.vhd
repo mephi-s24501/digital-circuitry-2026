@@ -12,7 +12,7 @@ package onfi_fsm_pkg is
     opcode      : byte_t;
     command     : onfi_command_t;
     id          : id_t;
-    length      : request_length_t;
+    length      : std_logic_vector(9 downto 0);
     odd_column  : std_logic;
     validation_error : byte_t;
   end record request_t;
@@ -36,10 +36,12 @@ package onfi_fsm_pkg is
   constant NO_OPEN_PROGRAM_C : byte_t := x"90";
 
   constant EMPTY_REQUEST_C : request_t := (
-    opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => 0,
+    opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => (others => '0'),
     odd_column => '0', validation_error => SUCCESS_C
   );
 
+  function counter_width(maximum : natural) return positive;
+  function iv(data : std_logic_vector) return natural;
   function words(bytes : natural) return natural;
   function phy_header(
     id : id_t;
@@ -54,6 +56,22 @@ package onfi_fsm_pkg is
 end package onfi_fsm_pkg;
 
 package body onfi_fsm_pkg is
+  function counter_width(maximum : natural) return positive is
+    variable value_v : natural := maximum;
+    variable width_v : positive := 1;
+  begin
+    while value_v > 1 loop
+      value_v := value_v / 2;
+      width_v := width_v + 1;
+    end loop;
+    return width_v;
+  end function counter_width;
+
+  function iv(data : std_logic_vector) return natural is
+  begin
+    return conv_integer(unsigned(data));
+  end function iv;
+
   function words(bytes : natural) return natural is
   begin
     return (bytes + 7) / 8;
