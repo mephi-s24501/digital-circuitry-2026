@@ -68,6 +68,7 @@ architecture rtl of onfi_fsm_control is
 
   signal request_valid_s : std_logic;
   signal request_ready_s : std_logic;
+  signal startup_done_s : std_logic;
   signal request_s : request_t;
   signal header_s : word_t;
   signal payload_words_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G +
@@ -125,6 +126,7 @@ begin
       req_wdata_rd_en_o => req_wdata_rd_en_o,
       request_valid_o => request_valid_s,
       request_ready_i => request_ready_s,
+      startup_done_i => startup_done_s,
       request_o => request_s,
       header_o => header_s,
       payload_words_o => payload_words_s,
@@ -162,6 +164,7 @@ begin
       rdata_rd_en_o => rdata_rd_en_o,
       request_valid_i => request_valid_s,
       request_ready_o => request_ready_s,
+      startup_done_o => startup_done_s,
       request_i => request_s,
       header_i => header_s,
       payload_words_i => payload_words_s,

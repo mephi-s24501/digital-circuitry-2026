@@ -31,6 +31,7 @@ entity onfi_exchange is
     rdata_rd_en_o       : out std_logic;
     request_valid_i     : in  std_logic;
     request_ready_o     : out std_logic;
+    startup_done_o      : out std_logic;
     request_i           : in  request_t;
     header_i            : in  word_t;
     payload_words_i     : in  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G +
@@ -59,8 +60,10 @@ architecture rtl of onfi_exchange is
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
   constant PHY_WORDS_C      : positive := words(65535);
+  constant STARTUP_RESET_HEADER_C : word_t := phy_header(EMPTY_REQUEST_C.id, x"FF", x"00", '0', 0, 0, 0);
   type exchange_state_t is (
-    wait_request, send_payload, send_header, wait_completion, read_result_data, finish_command, result_ready
+    wait_request, send_payload, send_header, wait_completion, read_result_data, finish_command, result_ready,
+    startup_failed
   );
   type recovery_t is (normal, reset_required, restart_required);
   signal dispatch_error_s : byte_t;
@@ -68,6 +71,8 @@ architecture rtl of onfi_exchange is
   signal byte_count_s : std_logic_vector(counter_width(65535) - 1 downto 0);
   signal exchange_state_r : exchange_state_t;
   signal exchange_state_nr : exchange_state_t;
+  signal startup_done_r : std_logic;
+  signal startup_done_nr : std_logic;
   signal active_request_r : request_t;
   signal active_request_nr : request_t;
   signal active_header_r : word_t;
@@ -100,6 +105,7 @@ architecture rtl of onfi_exchange is
   signal exchange_bank_nr : std_logic;
 begin
   request_ready_o <= '1' when exchange_state_r = wait_request else '0';
+  startup_done_o <= startup_done_r;
   result_valid_o <= '1' when exchange_state_r = result_ready else '0';
   hdr_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_header and hdr_in_full_i = '0' else '0';
   hdr_in_data_o <= active_header_r;
@@ -144,9 +150,10 @@ begin
   registers : process (clk_i, rst_ni) is
   begin
     if rst_ni = '0' then
-      exchange_state_r <= wait_request;
+      exchange_state_r <= send_header;
+      startup_done_r <= '0';
       active_request_r <= EMPTY_REQUEST_C;
-      active_header_r <= (others => '0');
+      active_header_r <= STARTUP_RESET_HEADER_C;
       payload_index_r <= (others => '0');
       expected_bytes_r <= (others => '0');
       remaining_words_r <= (others => '0');
@@ -162,6 +169,7 @@ begin
       exchange_bank_r <= '0';
     elsif rising_edge(clk_i) then
       exchange_state_r <= exchange_state_nr;
+      startup_done_r <= startup_done_nr;
       active_request_r <= active_request_nr;
       active_header_r <= active_header_nr;
       payload_index_r <= payload_index_nr;
@@ -183,6 +191,7 @@ begin
   actions : process (all) is
   begin
     exchange_state_nr <= exchange_state_r;
+    startup_done_nr <= startup_done_r;
     active_request_nr <= active_request_r;
     active_header_nr <= active_header_r;
     payload_index_nr <= payload_index_r;
@@ -269,9 +278,7 @@ begin
           end if;
         elsif conv_integer(hdr_wait_cycles_r) = HDR_OUT_WAIT_CYCLES_G - 1 then
           error_code_nr <= HDR_OUT_TIMEOUT_C;
-          page_open_nr <= '0';
-          recovery_nr <= restart_required;
-          exchange_state_nr <= result_ready;
+          exchange_state_nr <= finish_command;
         else
           hdr_wait_cycles_nr <= conv_std_logic_vector(conv_integer(hdr_wait_cycles_r) + 1, hdr_wait_cycles_nr'length);
         end if;
@@ -294,20 +301,25 @@ begin
           end if;
         elsif conv_integer(wait_cycles_r) = RDATA_WAIT_CYCLES_G - 1 then
           error_code_nr <= PHY_CONTRACT_C;
-          page_open_nr <= '0';
-          recovery_nr <= restart_required;
-          exchange_state_nr <= result_ready;
+          exchange_state_nr <= finish_command;
         else
           wait_cycles_nr <= conv_std_logic_vector(conv_integer(wait_cycles_r) + 1, wait_cycles_nr'length);
         end if;
 
       when finish_command =>
-        if error_code_r /= SUCCESS_C then
-          page_open_nr <= '0';
-          if error_code_r = PHY_CONTRACT_C then
-            recovery_nr <= restart_required;
+        if startup_done_r = '0' then
+          if error_code_r = SUCCESS_C then
+            startup_done_nr <= '1';
+            exchange_state_nr <= wait_request;
           else
+            exchange_state_nr <= startup_failed;
+          end if;
+        elsif error_code_r /= SUCCESS_C then
+          page_open_nr <= '0';
+          if error_code_r = PHY_TIMEOUT_C then
             recovery_nr <= reset_required;
+          else
+            recovery_nr <= restart_required;
           end if;
           exchange_state_nr <= result_ready;
         elsif status_phase_r = '1' then
@@ -343,6 +355,9 @@ begin
           exchange_bank_nr <= not exchange_bank_r;
           exchange_state_nr <= wait_request;
         end if;
+
+      when startup_failed =>
+        null;
     end case;
   end process actions;
 end architecture rtl;
