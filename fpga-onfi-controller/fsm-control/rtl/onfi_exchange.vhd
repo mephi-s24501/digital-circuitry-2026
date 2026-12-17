@@ -1,6 +1,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
@@ -122,7 +122,7 @@ begin
   payload_start_o <= '1' when dispatch_error_s = SUCCESS_C and payload_words_i /= 0 else '0';
   payload_done_o <= '1' when payload_in_wr_en_o = '1' and payload_index_r + 1 = payload_words_i else '0';
   completion_s <= vector_to_fsm_header_out(hdr_out_data_i);
-  byte_count_s <= to_integer(unsigned(completion_s.byte_cnt)) when hdr_out_rd_en_o = '1' else 0;
+  byte_count_s <= conv_integer(unsigned(completion_s.byte_cnt)) when hdr_out_rd_en_o = '1' else 0;
 
   result_request_o <= active_request_r;
   expected_bytes_o <= expected_bytes_r;

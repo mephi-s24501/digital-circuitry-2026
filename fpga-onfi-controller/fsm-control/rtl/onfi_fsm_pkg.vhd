@@ -1,6 +1,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
 use work.Onfi_Pkg.all;
 
 package onfi_fsm_pkg is
@@ -74,9 +74,9 @@ package body onfi_fsm_pkg is
       cmd1 => cmd1,
       cmd2 => cmd2,
       cmd2_en => cmd2_en,
-      col_cnt => std_logic_vector(to_unsigned(col_count, 4)),
-      row_cnt => std_logic_vector(to_unsigned(row_count, 4)),
-      data_len => std_logic_vector(to_unsigned(data_len, 16))
+      col_cnt => std_logic_vector(conv_unsigned(col_count, 4)),
+      row_cnt => std_logic_vector(conv_unsigned(row_count, 4)),
+      data_len => std_logic_vector(conv_unsigned(data_len, 16))
     ));
   end function phy_header;
 

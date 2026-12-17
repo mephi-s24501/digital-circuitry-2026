@@ -1,6 +1,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
@@ -65,8 +65,8 @@ architecture rtl of onfi_intake is
 
   constant PAGE_SHIFT_C     : natural := clog2(PAGE_DATA_BYTES_G);
   constant LUN_PAGES_C      : unsigned(63 downto 0) :=
-    to_unsigned(PAGES_PER_BLOCK_G, 32) * to_unsigned(BLOCKS_PER_LUN_G, 32);
-  constant BLOCK_ROW_MASK_C : unsigned(47 downto 0) := to_unsigned(PAGES_PER_BLOCK_G - 1, 48);
+    conv_unsigned(PAGES_PER_BLOCK_G, 32) * conv_unsigned(BLOCKS_PER_LUN_G, 32);
+  constant BLOCK_ROW_MASK_C : unsigned(47 downto 0) := conv_unsigned(PAGES_PER_BLOCK_G - 1, 48);
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
   constant REQ_WORDS_C      : positive := words(request_length_t'high);
@@ -79,7 +79,7 @@ architecture rtl of onfi_intake is
     column : unsigned(47 downto 0);
     length : request_length_t
   ) return byte_t is
-    constant PAGE_BYTES_C : unsigned(48 downto 0) := to_unsigned(PAGE_DATA_BYTES_G, 49);
+    constant PAGE_BYTES_C : unsigned(48 downto 0) := conv_unsigned(PAGE_DATA_BYTES_G, 49);
   begin
     if length > MAX_DATA_BYTES_G then
       return REQUEST_LEN_C;
@@ -89,20 +89,21 @@ architecture rtl of onfi_intake is
       when ONFI_READ | ONFI_PAGE_PROGRAM =>
         if row >= LUN_PAGES_C then
           return REQUEST_ADDR_C;
-        elsif length = 0 or resize(column, 49) + length > PAGE_BYTES_C then
+        elsif length = 0 or conv_unsigned(column, 49) + length > PAGE_BYTES_C then
           return REQUEST_LEN_C;
         end if;
       when ONFI_CHANGE_READ_COLUMN | ONFI_CHANGE_WRITE_COLUMN =>
         if address >= PAGE_BYTES_C then
           return REQUEST_ADDR_C;
-        elsif length = 0 or resize(address, 49) + length > PAGE_BYTES_C then
+        elsif length = 0 or conv_unsigned(address, 49) + length > PAGE_BYTES_C then
           return REQUEST_LEN_C;
         elsif command = ONFI_CHANGE_WRITE_COLUMN then
           -- Page Program всегда подтверждается 10h в той же транзакции.
           return NO_OPEN_PROGRAM_C;
         end if;
       when ONFI_BLOCK_ERASE =>
-        if row >= LUN_PAGES_C or column /= 0 or (row and BLOCK_ROW_MASK_C) /= 0 then
+        if row >= LUN_PAGES_C or column /= 0 or
+           unsigned(std_logic_vector(row) and std_logic_vector(BLOCK_ROW_MASK_C)) /= 0 then
           return REQUEST_ADDR_C;
         elsif length /= 0 then
           return REQUEST_LEN_C;
@@ -149,7 +150,7 @@ architecture rtl of onfi_intake is
     if count_v = 0 then
       return x"FF";
     end if;
-    return std_logic_vector(to_unsigned(2 ** count_v - 1, 8));
+    return std_logic_vector(conv_unsigned(2 ** count_v - 1, 8));
   end function payload_mask;
 
   signal opcodes_s : nand_opcodes_t;
@@ -210,14 +211,14 @@ begin
     ROW_CYCLES_G when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
     0 when others;
   address_s <= unsigned(req_hdr_data_i(47 downto 0));
-  row_s <= shift_right(address_s, PAGE_SHIFT_C);
-  column_s <= address_s - shift_left(row_s, PAGE_SHIFT_C);
+  row_s <= shr(address_s, conv_unsigned(PAGE_SHIFT_C, 8));
+  column_s <= address_s - shl(row_s, conv_unsigned(PAGE_SHIFT_C, 8));
 
   remaining_s <= intake_request_r.length - 8 * intake_index_r when intake_state_r = read_write_data else 0;
   wdata_s <= valid_bytes(req_wdata_data_i, remaining_s);
 
   -- Младшая часть заполняет текущее слово, старшая переносится в следующее.
-  packed_s <= shift_left(resize(unsigned(wdata_s), 128), 8 * address_bytes_r);
+  packed_s <= shl(conv_unsigned(unsigned(wdata_s), 128), conv_unsigned(8 * address_bytes_r, 8));
   payload_wr_addr_o <= intake_index_r;
   payload_wr_data_o <= std_logic_vector(packed_s(63 downto 0)) or carry_word_r;
 
@@ -278,7 +279,7 @@ begin
         if req_hdr_rd_en_o = '1' then
           intake_request_nr.opcode <= req_hdr_data_i(7 downto 0);
           intake_request_nr.id <= req_hdr_data_i(23 downto 8);
-          intake_request_nr.length <= to_integer(unsigned(req_hdr_data_i(33 downto 24)));
+          intake_request_nr.length <= conv_integer(unsigned(req_hdr_data_i(33 downto 24)));
           if req_hdr_data_i(63 downto 34) /= (63 downto 34 => '0') then
             intake_request_nr.validation_error <= REQUEST_RSV_C;
           else

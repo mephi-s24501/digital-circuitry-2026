@@ -1,6 +1,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
@@ -58,7 +58,7 @@ architecture rtl of onfi_fsm_control is
   -- Геометрия NAND и размеры буферов в 64-битных словах.
   constant PAGE_SHIFT_C     : natural := clog2(PAGE_DATA_BYTES_G);
   constant LUN_PAGES_C      : unsigned(63 downto 0) :=
-    to_unsigned(PAGES_PER_BLOCK_G, 32) * to_unsigned(BLOCKS_PER_LUN_G, 32);
+    conv_unsigned(PAGES_PER_BLOCK_G, 32) * conv_unsigned(BLOCKS_PER_LUN_G, 32);
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   type write_buffer_t is array (0 to DATA_WORDS_C - 1) of word_t;
   type result_buffers_t is array (0 to 2 * DATA_WORDS_C - 1) of word_t;
@@ -93,13 +93,13 @@ architecture rtl of onfi_fsm_control is
   signal result_rd_addr_s : natural range 0 to 2 * words(MAX_DATA_BYTES_G) - 1;
   signal result_rd_data_s : word_t;
 begin
-  assert to_unsigned(PAGE_DATA_BYTES_G, 64) = shift_left(to_unsigned(1, 64), PAGE_SHIFT_C) and
-         to_unsigned(PAGES_PER_BLOCK_G, 64) = shift_left(to_unsigned(1, 64), clog2(PAGES_PER_BLOCK_G))
+  assert conv_unsigned(PAGE_DATA_BYTES_G, 64) = shl(conv_unsigned(1, 64), conv_unsigned(PAGE_SHIFT_C, 8)) and
+         conv_unsigned(PAGES_PER_BLOCK_G, 64) = shl(conv_unsigned(1, 64), conv_unsigned(clog2(PAGES_PER_BLOCK_G), 8))
     report "Page size and pages per block must be powers of two" severity failure;
   assert PAGE_SHIFT_C <= 8 * COL_CYCLES_G
     report "Column does not fit the configured address cycles" severity failure;
-  assert LUN_PAGES_C <= shift_left(to_unsigned(1, 64), 8 * ROW_CYCLES_G) and
-         LUN_PAGES_C <= shift_left(to_unsigned(1, 64), 48 - PAGE_SHIFT_C)
+  assert LUN_PAGES_C <= shl(conv_unsigned(1, 64), conv_unsigned(8 * ROW_CYCLES_G, 8)) and
+         LUN_PAGES_C <= shl(conv_unsigned(1, 64), conv_unsigned(48 - PAGE_SHIFT_C, 8))
     report "LUN geometry exceeds the row or linear address range" severity failure;
 
   -- Этап передаёт работу на фронте, когда valid и ready одновременно равны единице.
