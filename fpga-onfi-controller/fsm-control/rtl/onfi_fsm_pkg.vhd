@@ -1,6 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 use ieee.math_real.all;
 use work.Onfi_Pkg.all;
 
@@ -44,6 +45,7 @@ package onfi_fsm_pkg is
 
   function counter_width(maximum : natural) return positive;
   function words(bytes : natural) return natural;
+  function words(bytes : std_logic_vector; width : positive) return std_logic_vector;
   function phy_header(
     id : id_t;
     cmd1 : byte_t;
@@ -53,7 +55,16 @@ package onfi_fsm_pkg is
     row_count : natural;
     data_len : natural
   ) return word_t;
-  function valid_bytes(data : word_t; byte_count : natural) return word_t;
+  function phy_header(
+    id : id_t;
+    cmd1 : byte_t;
+    cmd2 : byte_t;
+    cmd2_en : std_logic;
+    col_count : std_logic_vector;
+    row_count : std_logic_vector;
+    data_len : std_logic_vector
+  ) return word_t;
+  function valid_bytes(data : word_t; byte_count : std_logic_vector) return word_t;
 end package onfi_fsm_pkg;
 
 package body onfi_fsm_pkg is
@@ -71,6 +82,17 @@ package body onfi_fsm_pkg is
     return (bytes + 7) / 8;
   end function words;
 
+  function words(bytes : std_logic_vector; width : positive) return std_logic_vector is
+    alias bytes_v : std_logic_vector(bytes'length - 1 downto 0) is bytes;
+    variable whole_words_v : std_logic_vector(width - 1 downto 0);
+  begin
+    whole_words_v := conv_std_logic_vector(unsigned('0' & bytes_v(bytes_v'high downto 3)), width);
+    if bytes_v(2 downto 0) /= 0 then
+      return whole_words_v + 1;
+    end if;
+    return whole_words_v;
+  end function words;
+
   function phy_header(
     id : id_t;
     cmd1 : byte_t;
@@ -81,30 +103,41 @@ package body onfi_fsm_pkg is
     data_len : natural
   ) return word_t is
   begin
+    return phy_header(id, cmd1, cmd2, cmd2_en, conv_std_logic_vector(col_count, 4),
+      conv_std_logic_vector(row_count, 4), conv_std_logic_vector(data_len, 16));
+  end function phy_header;
+
+  function phy_header(
+    id : id_t;
+    cmd1 : byte_t;
+    cmd2 : byte_t;
+    cmd2_en : std_logic;
+    col_count : std_logic_vector;
+    row_count : std_logic_vector;
+    data_len : std_logic_vector
+  ) return word_t is
+  begin
     return fsm_header_to_vector(fsm_header_in_t'(
       id => id,
       cmd1 => cmd1,
       cmd2 => cmd2,
       cmd2_en => cmd2_en,
-      col_cnt => std_logic_vector(conv_unsigned(col_count, 4)),
-      row_cnt => std_logic_vector(conv_unsigned(row_count, 4)),
-      data_len => std_logic_vector(conv_unsigned(data_len, 16))
+      col_cnt => conv_std_logic_vector(unsigned(col_count), 4),
+      row_cnt => conv_std_logic_vector(unsigned(row_count), 4),
+      data_len => conv_std_logic_vector(unsigned(data_len), 16)
     ));
   end function phy_header;
 
   -- Полезные байты занимают младшие позиции слова. Остальные байты обнуляем.
-  function valid_bytes(data : word_t; byte_count : natural) return word_t is
+  function valid_bytes(data : word_t; byte_count : std_logic_vector) return word_t is
+    variable masked_data_v : word_t := (others => '0');
   begin
-    case byte_count is
-      when 0 => return (others => '0');
-      when 1 => return x"00000000000000" & data(7 downto 0);
-      when 2 => return x"000000000000" & data(15 downto 0);
-      when 3 => return x"0000000000" & data(23 downto 0);
-      when 4 => return x"00000000" & data(31 downto 0);
-      when 5 => return x"000000" & data(39 downto 0);
-      when 6 => return x"0000" & data(47 downto 0);
-      when 7 => return x"00" & data(55 downto 0);
-      when others => return data;
-    end case;
+    for byte_index in 0 to 7 loop
+      if byte_count > byte_index then
+        masked_data_v(8 * byte_index + 7 downto 8 * byte_index) :=
+          data(8 * byte_index + 7 downto 8 * byte_index);
+      end if;
+    end loop;
+    return masked_data_v;
   end function valid_bytes;
 end package body onfi_fsm_pkg;
