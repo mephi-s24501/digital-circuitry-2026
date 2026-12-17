@@ -1,18 +1,20 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
+use ieee.math_real.all;
 use work.Onfi_Pkg.all;
 
 package onfi_fsm_pkg is
   subtype id_t is std_logic_vector(15 downto 0);
   subtype word_t is std_logic_vector(63 downto 0);
-  subtype request_length_t is natural range 0 to 1023;
+  subtype request_length_vector_t is std_logic_vector(9 downto 0);
+  subtype request_length_t is natural range 0 to 2 ** request_length_vector_t'length - 1;
 
   type request_t is record
     opcode      : byte_t;
     command     : onfi_command_t;
     id          : id_t;
-    length      : std_logic_vector(9 downto 0);
+    length      : request_length_vector_t;
     odd_column  : std_logic;
     validation_error : byte_t;
   end record request_t;
@@ -41,7 +43,6 @@ package onfi_fsm_pkg is
   );
 
   function counter_width(maximum : natural) return positive;
-  function iv(data : std_logic_vector) return natural;
   function words(bytes : natural) return natural;
   function phy_header(
     id : id_t;
@@ -57,20 +58,13 @@ end package onfi_fsm_pkg;
 
 package body onfi_fsm_pkg is
   function counter_width(maximum : natural) return positive is
-    variable value_v : natural := maximum;
-    variable width_v : positive := 1;
   begin
-    while value_v > 1 loop
-      value_v := value_v / 2;
-      width_v := width_v + 1;
-    end loop;
-    return width_v;
+    if maximum = 0 then
+      return 1;
+    end if;
+    -- Полушаг даёт ширину для включительной границы и исключает округление на степенях двойки.
+    return natural(ceil(log2(real(maximum) + 0.5)));
   end function counter_width;
-
-  function iv(data : std_logic_vector) return natural is
-  begin
-    return conv_integer(unsigned(data));
-  end function iv;
 
   function words(bytes : natural) return natural is
   begin
