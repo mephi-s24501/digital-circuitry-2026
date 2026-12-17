@@ -1,10 +1,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
 
--- Интеграционный стенд Avalon-ST Master с реальными асинхронными FIFO
--- из модуля buffering. Каждая очередь собрана на отдельном экземпляре
--- async_fifo; тестер пишет в FIFO по write-стороне, мастер читает их
--- по read-стороне и выдаёт пакеты в Avalon-ST.
 entity avalon_stream_master_fifo_tb is
 end entity avalon_stream_master_fifo_tb;
 

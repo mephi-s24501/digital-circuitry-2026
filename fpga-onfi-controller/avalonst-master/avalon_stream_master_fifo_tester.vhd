@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 -- Интеграционный тестер Avalon-ST Master.
--- В отличие от avalon_stream_master_tester, здесь FIFO не моделируются:
 -- тестер только пишет слова в реальные async_fifo по их write-сторонам,
 -- наблюдает read-сторону и проверяет выход Avalon-ST.
 -- Сценарии 1-6 повторяют unit-тестер, но из-за синхронизаторов реальных
