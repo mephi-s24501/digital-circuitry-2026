@@ -1,6 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
@@ -27,13 +28,14 @@ entity onfi_intake is
     request_ready_i     : in  std_logic;
     request_o           : out request_t;
     header_o            : out word_t;
-    payload_words_o     : out natural range 0 to words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
-    buffered_words_o    : out natural range 0 to words(MAX_DATA_BYTES_G);
+    payload_words_o     : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G +
+      COL_CYCLES_G + ROW_CYCLES_G)) - 1 downto 0);
+    buffered_words_o    : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
     carry_o             : out word_t;
     payload_start_i     : in  std_logic;
     payload_done_i      : in  std_logic;
     payload_wr_en_o     : out std_logic;
-    payload_wr_addr_o   : out natural range 0 to words(MAX_DATA_BYTES_G) - 1;
+    payload_wr_addr_o   : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
     payload_wr_data_o   : out word_t
   );
 end entity onfi_intake;
@@ -154,14 +156,14 @@ architecture rtl of onfi_intake is
   end function payload_mask;
 
   signal opcodes_s : nand_opcodes_t;
-  signal col_count_s : natural range 0 to 2;
-  signal row_count_s : natural range 0 to 4;
-  signal remaining_s : natural range 0 to MAX_DATA_BYTES_G;
-  signal address_s : unsigned(47 downto 0);
-  signal row_s : unsigned(47 downto 0);
-  signal column_s : unsigned(47 downto 0);
+  signal col_count_s : std_logic_vector(1 downto 0);
+  signal row_count_s : std_logic_vector(2 downto 0);
+  signal remaining_s : std_logic_vector(9 downto 0);
+  signal address_s : std_logic_vector(47 downto 0);
+  signal row_s : std_logic_vector(47 downto 0);
+  signal column_s : std_logic_vector(47 downto 0);
   signal wdata_s : word_t;
-  signal packed_s : unsigned(127 downto 0);
+  signal packed_s : std_logic_vector(127 downto 0);
   signal intake_state_r : intake_state_t;
   signal intake_state_nr : intake_state_t;
   signal intake_request_r : request_t;
@@ -172,16 +174,16 @@ architecture rtl of onfi_intake is
   signal intake_cmd2_en_nr : std_logic;
   signal intake_header_r : word_t;
   signal intake_header_nr : word_t;
-  signal address_bytes_r : natural range 0 to 6;
-  signal address_bytes_nr : natural range 0 to 6;
-  signal payload_words_r : natural range 0 to PAYLOAD_WORDS_C;
-  signal payload_words_nr : natural range 0 to PAYLOAD_WORDS_C;
-  signal intake_index_r : natural range 0 to DATA_WORDS_C - 1;
-  signal intake_index_nr : natural range 0 to DATA_WORDS_C - 1;
-  signal discard_words_r : natural range 0 to REQ_WORDS_C;
-  signal discard_words_nr : natural range 0 to REQ_WORDS_C;
-  signal buffered_words_r : natural range 0 to DATA_WORDS_C;
-  signal buffered_words_nr : natural range 0 to DATA_WORDS_C;
+  signal address_bytes_r : std_logic_vector(counter_width(6) - 1 downto 0);
+  signal address_bytes_nr : std_logic_vector(counter_width(6) - 1 downto 0);
+  signal payload_words_r : std_logic_vector(counter_width(PAYLOAD_WORDS_C) - 1 downto 0);
+  signal payload_words_nr : std_logic_vector(counter_width(PAYLOAD_WORDS_C) - 1 downto 0);
+  signal intake_index_r : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
+  signal intake_index_nr : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
+  signal discard_words_r : std_logic_vector(counter_width(REQ_WORDS_C) - 1 downto 0);
+  signal discard_words_nr : std_logic_vector(counter_width(REQ_WORDS_C) - 1 downto 0);
+  signal buffered_words_r : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
+  signal buffered_words_nr : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
   signal carry_word_r : word_t;
   signal carry_word_nr : word_t;
   signal payload_busy_r : std_logic;
@@ -204,21 +206,22 @@ begin
 
   opcodes_s <= nand_opcodes(req_hdr_data_i(7 downto 0));
   with intake_request_r.command select col_count_s <=
-    COL_CYCLES_G when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_CHANGE_READ_COLUMN,
-    1 when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES,
-    0 when others;
+    conv_std_logic_vector(COL_CYCLES_G, 2) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_CHANGE_READ_COLUMN,
+    "01" when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES,
+    "00" when others;
   with intake_request_r.command select row_count_s <=
-    ROW_CYCLES_G when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
-    0 when others;
-  address_s <= unsigned(req_hdr_data_i(47 downto 0));
-  row_s <= shr(address_s, conv_unsigned(PAGE_SHIFT_C, 8));
-  column_s <= address_s - shl(row_s, conv_unsigned(PAGE_SHIFT_C, 8));
+    conv_std_logic_vector(ROW_CYCLES_G, 3) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
+    "000" when others;
+  address_s <= req_hdr_data_i(47 downto 0);
+  row_s <= std_logic_vector(shr(unsigned(address_s), conv_unsigned(PAGE_SHIFT_C, 8)));
+  column_s <= address_s - std_logic_vector(shl(unsigned(row_s), conv_unsigned(PAGE_SHIFT_C, 8)));
 
-  remaining_s <= intake_request_r.length - 8 * intake_index_r when intake_state_r = read_write_data else 0;
-  wdata_s <= valid_bytes(req_wdata_data_i, remaining_s);
+  remaining_s <= conv_std_logic_vector(conv_integer(unsigned(intake_request_r.length)) - 8 * iv(intake_index_r), 10)
+    when intake_state_r = read_write_data else (others => '0');
+  wdata_s <= valid_bytes(req_wdata_data_i, conv_integer(remaining_s));
 
   -- Младшая часть заполняет текущее слово, старшая переносится в следующее.
-  packed_s <= shl(conv_unsigned(unsigned(wdata_s), 128), conv_unsigned(8 * address_bytes_r, 8));
+  packed_s <= std_logic_vector(shl(conv_unsigned(unsigned(wdata_s), 128), conv_unsigned(8 * iv(address_bytes_r), 8)));
   payload_wr_addr_o <= intake_index_r;
   payload_wr_data_o <= std_logic_vector(packed_s(63 downto 0)) or carry_word_r;
 
@@ -230,11 +233,11 @@ begin
       intake_opcodes_r <= (cmd1 => x"00", cmd2 => x"00");
       intake_cmd2_en_r <= '0';
       intake_header_r <= (others => '0');
-      address_bytes_r <= 0;
-      payload_words_r <= 0;
-      intake_index_r <= 0;
-      discard_words_r <= 0;
-      buffered_words_r <= 0;
+      address_bytes_r <= conv_std_logic_vector(0, address_bytes_r'length);
+      payload_words_r <= conv_std_logic_vector(0, payload_words_r'length);
+      intake_index_r <= conv_std_logic_vector(0, intake_index_r'length);
+      discard_words_r <= conv_std_logic_vector(0, discard_words_r'length);
+      buffered_words_r <= conv_std_logic_vector(0, buffered_words_r'length);
       payload_busy_r <= '0';
       carry_word_r <= (others => '0');
     elsif rising_edge(clk_i) then
@@ -279,7 +282,7 @@ begin
         if req_hdr_rd_en_o = '1' then
           intake_request_nr.opcode <= req_hdr_data_i(7 downto 0);
           intake_request_nr.id <= req_hdr_data_i(23 downto 8);
-          intake_request_nr.length <= conv_integer(unsigned(req_hdr_data_i(33 downto 24)));
+          intake_request_nr.length <= req_hdr_data_i(33 downto 24);
           if req_hdr_data_i(63 downto 34) /= (63 downto 34 => '0') then
             intake_request_nr.validation_error <= REQUEST_RSV_C;
           else
@@ -307,13 +310,14 @@ begin
             validation_error_v := REQUEST_RSV_C;
           else
             validation_error_v := check_parameters(
-              intake_request_r.command, address_s, row_s, column_s, intake_request_r.length
+              intake_request_r.command, unsigned(address_s), unsigned(row_s), unsigned(column_s),
+              conv_integer(unsigned(intake_request_r.length))
             );
           end if;
           write_length_v := 0;
           if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES or
              intake_request_r.command = ONFI_CHANGE_WRITE_COLUMN then
-            write_length_v := intake_request_r.length;
+            write_length_v := conv_integer(unsigned(intake_request_r.length));
           end if;
           if (validation_error_v = SUCCESS_C or validation_error_v = NO_OPEN_PROGRAM_C) and write_length_v > 0 then
             if req_hdr_data_i(55 downto 48) /= payload_mask(write_length_v) then
@@ -340,25 +344,28 @@ begin
           end case;
           intake_header_nr <= phy_header(
             intake_request_r.id, intake_opcodes_r.cmd1, intake_opcodes_r.cmd2, intake_cmd2_en_r,
-            col_count_s, row_count_s, intake_request_r.length
+            conv_integer(col_count_s), conv_integer(row_count_s), conv_integer(unsigned(intake_request_r.length))
           );
-          address_bytes_nr <= col_count_s + row_count_s;
-          intake_index_nr <= 0;
-          buffered_words_nr <= 0;
+          address_bytes_nr <= conv_std_logic_vector(
+            conv_integer(col_count_s) + conv_integer(row_count_s), address_bytes_nr'length);
+          intake_index_nr <= conv_std_logic_vector(0, intake_index_nr'length);
+          buffered_words_nr <= conv_std_logic_vector(0, buffered_words_nr'length);
           if validation_error_v /= SUCCESS_C then
-            payload_words_nr <= 0;
+            payload_words_nr <= conv_std_logic_vector(0, payload_words_nr'length);
             if write_length_v = 0 then
               intake_state_nr <= request_ready;
             else
               -- LENGTH в заголовке определяет границу данных даже при ошибке.
-              discard_words_nr <= words(write_length_v);
+              discard_words_nr <= conv_std_logic_vector(words(write_length_v), discard_words_nr'length);
               intake_state_nr <= discard_write_data;
             end if;
           elsif write_length_v = 0 then
-            payload_words_nr <= words(col_count_s + row_count_s);
+            payload_words_nr <= conv_std_logic_vector(
+              words(conv_integer(col_count_s) + conv_integer(row_count_s)), payload_words_nr'length);
             intake_state_nr <= request_ready;
           else
-            payload_words_nr <= words(col_count_s + row_count_s + write_length_v);
+            payload_words_nr <= conv_std_logic_vector(
+              words(conv_integer(col_count_s) + conv_integer(row_count_s) + write_length_v), payload_words_nr'length);
             intake_state_nr <= read_write_data;
           end if;
         end if;
@@ -369,20 +376,20 @@ begin
           -- Для Set Features заголовок уже подтвердил длину 4.
           if intake_request_r.command = ONFI_SET_FEATURES and req_wdata_data_i(31 downto 0) /= x"00000010" then
             intake_request_nr.validation_error <= REQUEST_DATA_C;
-            payload_words_nr <= 0;
+            payload_words_nr <= conv_std_logic_vector(0, payload_words_nr'length);
           end if;
-          if intake_index_r + 1 = words(intake_request_r.length) then
-            buffered_words_nr <= intake_index_r + 1;
+          if iv(intake_index_r) + 1 = words(conv_integer(unsigned(intake_request_r.length))) then
+            buffered_words_nr <= conv_std_logic_vector(iv(intake_index_r) + 1, buffered_words_nr'length);
             intake_state_nr <= request_ready;
           else
-            intake_index_nr <= intake_index_r + 1;
+            intake_index_nr <= conv_std_logic_vector(iv(intake_index_r) + 1, intake_index_nr'length);
           end if;
         end if;
 
       when discard_write_data =>
         if req_wdata_rd_en_o = '1' then
-          discard_words_nr <= discard_words_r - 1;
-          if discard_words_r = 1 then
+          discard_words_nr <= conv_std_logic_vector(iv(discard_words_r) - 1, discard_words_nr'length);
+          if iv(discard_words_r) = 1 then
             intake_state_nr <= request_ready;
           end if;
         end if;

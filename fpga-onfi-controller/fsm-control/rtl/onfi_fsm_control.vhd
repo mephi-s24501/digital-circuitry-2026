@@ -69,28 +69,29 @@ architecture rtl of onfi_fsm_control is
   signal request_ready_s : std_logic;
   signal request_s : request_t;
   signal header_s : word_t;
-  signal payload_words_s : natural range 0 to words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
-  signal buffered_words_s : natural range 0 to words(MAX_DATA_BYTES_G);
+  signal payload_words_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G +
+      COL_CYCLES_G + ROW_CYCLES_G)) - 1 downto 0);
+  signal buffered_words_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
   signal carry_s : word_t;
   signal payload_start_s : std_logic;
   signal payload_done_s : std_logic;
   signal payload_wr_en_s : std_logic;
-  signal payload_wr_addr_s : natural range 0 to words(MAX_DATA_BYTES_G) - 1;
+  signal payload_wr_addr_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal payload_wr_data_s : word_t;
-  signal payload_rd_addr_s : natural range 0 to words(MAX_DATA_BYTES_G) - 1;
+  signal payload_rd_addr_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal payload_rd_data_s : word_t;
   signal result_valid_s : std_logic;
   signal result_ready_s : std_logic;
   signal result_request_s : request_t;
-  signal expected_bytes_s : natural range 0 to MAX_DATA_BYTES_G;
+  signal expected_bytes_s : std_logic_vector(counter_width(MAX_DATA_BYTES_G) - 1 downto 0);
   signal error_code_s : byte_t;
   signal nand_status_s : byte_t;
   signal status_phase_s : std_logic;
-  signal result_bank_s : natural range 0 to 1;
+  signal result_bank_s : std_logic_vector(counter_width(1) - 1 downto 0);
   signal result_wr_en_s : std_logic;
-  signal result_wr_addr_s : natural range 0 to 2 * words(MAX_DATA_BYTES_G) - 1;
+  signal result_wr_addr_s : std_logic_vector(counter_width(2 * words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal result_wr_data_s : word_t;
-  signal result_rd_addr_s : natural range 0 to 2 * words(MAX_DATA_BYTES_G) - 1;
+  signal result_rd_addr_s : std_logic_vector(counter_width(2 * words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal result_rd_data_s : word_t;
 begin
   assert conv_unsigned(PAGE_DATA_BYTES_G, 64) = shl(conv_unsigned(1, 64), conv_unsigned(PAGE_SHIFT_C, 8)) and
@@ -216,14 +217,14 @@ begin
   begin
     if rising_edge(clk_i) then
       if payload_wr_en_s = '1' then
-        write_buffer_r(payload_wr_addr_s) <= payload_wr_data_s;
+        write_buffer_r(iv(payload_wr_addr_s)) <= payload_wr_data_s;
       end if;
-      payload_rd_data_s <= write_buffer_r(payload_rd_addr_s);
+      payload_rd_data_s <= write_buffer_r(iv(payload_rd_addr_s));
 
       if result_wr_en_s = '1' then
-        result_buffers_r(result_wr_addr_s) <= result_wr_data_s;
+        result_buffers_r(iv(result_wr_addr_s)) <= result_wr_data_s;
       end if;
-      result_rd_data_s <= result_buffers_r(result_rd_addr_s);
+      result_rd_data_s <= result_buffers_r(iv(result_rd_addr_s));
     end if;
   end process buffers;
 end architecture rtl;
