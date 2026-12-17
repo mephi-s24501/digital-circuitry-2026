@@ -3,9 +3,9 @@ use ieee.std_logic_1164.all;
 
 entity tb_async_fifo is
   generic (
-    DATA_WIDTH_G    : positive := 8;
-    ADDRESS_WIDTH_G : positive := 2;
-    PROFILE_G       : natural range 0 to 8 := 0
+    DATA_WIDTH_G    : positive := 16;
+    ADDRESS_WIDTH_G : positive := 9;
+    PROFILE_G       : natural range 0 to 8 := 1
   );
 end entity;
 
