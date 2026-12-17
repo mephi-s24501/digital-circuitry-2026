@@ -16,6 +16,65 @@
 #set text(font: "Liberation Serif", size: 12pt)
 #set math.equation(numbering: "(1)")
 
+// Подсветка VHDL и нумерация строк в листинге приложения.
+#let vhdl-keywords = (
+  "abs", "access", "after", "alias", "all", "and", "architecture", "array", "assert",
+  "attribute", "begin", "block", "body", "buffer", "bus", "case", "component",
+  "configuration", "constant", "disconnect", "downto", "else", "elsif", "end",
+  "entity", "exit", "file", "for", "function", "generate", "generic", "group",
+  "guarded", "if", "impure", "in", "inertial", "inout", "is", "label", "library",
+  "linkage", "literal", "loop", "map", "mod", "nand", "new", "next", "nor", "not",
+  "null", "of", "on", "open", "or", "others", "out", "package", "port", "postponed",
+  "procedure", "process", "pure", "range", "record", "register", "reject", "rem",
+  "report", "return", "rol", "ror", "select", "severity", "signal", "shared", "sla",
+  "sll", "sra", "srl", "subtype", "then", "to", "transport", "type", "unaffected",
+  "units", "until", "use", "variable", "wait", "when", "while", "with", "xnor", "xor",
+)
+#let vhdl-types = (
+  "std_logic", "std_logic_vector", "std_logic_1164", "std_logic_arith",
+  "std_logic_unsigned", "unsigned", "signed", "integer", "natural", "positive",
+  "boolean", "bit", "bit_vector", "character", "string", "time", "severity_level",
+  "real", "rising_edge", "falling_edge", "to_integer", "conv_integer",
+  "conv_std_logic_vector",
+)
+
+#let vhdl-token-re = regex(
+  "(--.*)" +
+  "|(\"(?:[^\"]|\"\")*\")" +
+  "|('(?:[^']|'')*')" +
+  "|(?i)\\b(" + vhdl-keywords.join("|") + "|" + vhdl-types.join("|") + ")\\b" +
+  "|(\\b\\d+#[0-9A-Fa-f_]+#\\b|\\b\\d[0-9_]*\\b)" +
+  "|([<>=:/&+*\\-]+)"
+)
+
+#let vhdl-token-fill(m) = {
+  let c = m.captures
+  if c.at(0) != none {
+    luma(120)
+  } else if c.at(1) != none or c.at(2) != none {
+    rgb("#A31515")
+  } else if c.at(3) != none {
+    if lower(m.text) in vhdl-types { rgb("#267F99") } else { rgb("#0000B0") }
+  } else if c.at(4) != none {
+    rgb("#098658")
+  } else if c.at(5) != none {
+    rgb("#795E26")
+  } else {
+    black
+  }
+}
+
+#let vhdl-highlight(line) = {
+  let pos = 0
+  for m in line.matches(vhdl-token-re) {
+    if m.start > pos { text(line.slice(pos, m.start)) }
+    text(fill: vhdl-token-fill(m), m.text)
+    pos = m.end
+  }
+  if pos < line.len() { text(line.slice(pos)) }
+  if line.len() == 0 { text(" ") }
+}
+
 #align(center)[#text(size: 16pt, weight: "bold")[ОГЛАВЛЕНИЕ]]
 #outline(title: [], depth: 3)
 #pagebreak()
@@ -94,6 +153,12 @@
     [Выходные данные и управление передачей],
   ),
   caption: [Порты модуля `avalon_stream_master`],
+)
+
+#dozen_image(
+  "static/schematic_symbol.png",
+  width: 74%,
+  caption: [Условное графическое обозначение модуля `avalon_stream_master`],
 )
 
 #dozen_table(
@@ -224,6 +289,12 @@ data_fifo ─> чтение и маски ───────┘
   caption: [Состояния конечного автомата],
 )
 
+#dozen_image(
+  "static/fsm.png",
+  width: 58%,
+  caption: [Граф переходов конечного автомата `avalon_stream_master`],
+)
+
 == Выходной регистр и управление потоком
 
 Выходные данные и признаки хранятся в регистрах `data_r`, `valid_r`, `sop_r`,
@@ -347,6 +418,38 @@ FIFO работают в режиме show-ahead. Модуль читает за
 такта. Стилевые проверки VSG и editorconfig для новых файлов интеграционного
 стенда пройдены.
 
+#dozen_image(
+  "static/wave_unit.pdf",
+  width: 100%,
+  caption: [Временная диаграмма unit-теста, лист 1],
+)
+
+#{
+  set figure.caption(separator: [ -- ])
+  figure(
+    image("static/wave_unit.pdf", page: 2, width: 92%),
+    supplement: "Рисунок",
+    numbering: "1",
+    caption: [Временная диаграмма unit-теста, лист 2],
+  )
+}
+
+#dozen_image(
+  "static/wave_integration.pdf",
+  width: 92%,
+  caption: [Временная диаграмма интеграционного теста, лист 1],
+)
+
+#{
+  set figure.caption(separator: [ -- ])
+  figure(
+    image("static/wave_integration.pdf", page: 2, width: 90%),
+    supplement: "Рисунок",
+    numbering: "1",
+    caption: [Временная диаграмма интеграционного теста, лист 2],
+  )
+}
+
 = Компиляция и синтез
 
 Модуль `avalon_stream_master` синтезирован в Quartus Prime 20.1.1 Lite для ПЛИС
@@ -355,6 +458,18 @@ Cyclone 10 LP `10CL080YF780C6G`. Синтез и размещение завер
 0 блоков памяти, 0 PLL. В проекте верхним уровнем являлся сам модуль без внешних
 FIFO, а временные ограничения не задавались, поэтому результаты Timing Analyzer
 для оценки рабочей частоты не использовались.
+
+#dozen_image(
+  "static/compilation_report.png",
+  width: 58%,
+  caption: [Сводка ресурсов проекта `avalon_stream_master` в Quartus Prime],
+)
+
+#dozen_image(
+  "static/rtl_schematic.pdf",
+  height: 99%,
+  caption: [RTL-схема модуля `avalon_stream_master` в Quartus Prime],
+)
 
 = Ограничения и допущения
 
@@ -386,6 +501,17 @@ FIFO, а временные ограничения не задавались, п
 = Приложение
 
 #dozen_code(caption: [Модуль `avalon_stream_master.vhd`])[
+  #show raw.line: it => block(
+    above: 0pt,
+    below: 0pt,
+    grid(
+      columns: (1.5em, 1fr),
+      column-gutter: 0.6em,
+      align: (right, left),
+      text(fill: luma(130), str(it.number)),
+      vhdl-highlight(it.text),
+    ),
+  )
   ```vhdl
 library ieee;
 use ieee.std_logic_1164.all;
