@@ -25,6 +25,8 @@
 --     в функции fsm_header_to_command для поддержки VHDL-93.
 --  v4 :
 --   - Добавлен internal_id для ONFI_READ_STATUS.
+--  v5 :
+--   - Добавлены определения интерфейса Avalon-ST.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -34,6 +36,15 @@ package Onfi_Pkg is
 
   subtype byte_t is std_logic_vector(7 downto 0);
   type byte_array_t is array(natural range <>) of byte_t;
+
+  -- Project Avalon-ST interface configuration.
+  constant AVLST_SYMBOLS_PER_BEAT_C : positive := 8;
+  constant AVLST_LENGTH_WIDTH_C     : positive := 10;
+
+  -- byte_t'length here corresponds to dataBitsPerSymbol in the Avalon-ST specification.
+  subtype avlst_word_t is std_logic_vector(
+    AVLST_SYMBOLS_PER_BEAT_C * byte_t'length - 1 downto 0
+  );
 
   type onfi_command_t is (
     ONFI_EMPTY,
