@@ -369,4 +369,4 @@ stateDiagram-v2
 
 ## Проверка в симуляторе
 
-Запустите `bash fpga-onfi-controller/fsm-control/test/run.sh` из корня репозитория. Скрипт компилирует файлы из `onfi_fsm_control.qsf` и выполняет базовые тесты и проверку геометрии 16384 × 512 × 2192 с GHDL и `--std=08 -fsynopsys`.
+Запустите `bash fpga-onfi-controller/fsm-control/test/run.sh` из корня репозитория. Скрипт компилирует файлы из `onfi_fsm_control.qsf` и выполняет базовые тесты и проверку 48-битной адресации и границ LUN с GHDL и `--std=08 -fsynopsys`.
