@@ -42,9 +42,6 @@ entity Display_Driver is
     pgdown_ni : in std_logic;
     draw_ni   : in std_logic;
 
-    display_rst_no : out std_logic;
-    display_cs_no  : out std_logic;
-    display_dc_no  : out std_logic;
     display_scl_io : inout std_logic;
     display_sda_io : inout std_logic
   );
@@ -167,11 +164,6 @@ begin
   assert CELL_H_C = PAGES_PER_ROW_C * GDDRAM_PAGE_H_C
     report "CELL_H_C must be a multiple of the 8-pixel GDDRAM page height"
     severity failure;
-
-  display_cs_no  <= '0'; -- I2C mode: CS# tied low
-  display_dc_no  <= '0'; -- I2C mode: D/C# is SA0, 0 selects 0111100
-  display_rst_no <= '0' when reset_cnt_s /= 0 else
-                    '1';
 
   framebuf_addr_o <= rd_addr_s;
 
