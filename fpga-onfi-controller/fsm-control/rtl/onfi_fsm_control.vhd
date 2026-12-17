@@ -1,6 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.conv_integer;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
@@ -87,7 +88,7 @@ architecture rtl of onfi_fsm_control is
   signal error_code_s : byte_t;
   signal nand_status_s : byte_t;
   signal status_phase_s : std_logic;
-  signal result_bank_s : std_logic_vector(counter_width(1) - 1 downto 0);
+  signal result_bank_s : std_logic;
   signal result_wr_en_s : std_logic;
   signal result_wr_addr_s : std_logic_vector(counter_width(2 * words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal result_wr_data_s : word_t;
@@ -217,14 +218,14 @@ begin
   begin
     if rising_edge(clk_i) then
       if payload_wr_en_s = '1' then
-        write_buffer_r(iv(payload_wr_addr_s)) <= payload_wr_data_s;
+        write_buffer_r(conv_integer(payload_wr_addr_s)) <= payload_wr_data_s;
       end if;
-      payload_rd_data_s <= write_buffer_r(iv(payload_rd_addr_s));
+      payload_rd_data_s <= write_buffer_r(conv_integer(payload_rd_addr_s));
 
       if result_wr_en_s = '1' then
-        result_buffers_r(iv(result_wr_addr_s)) <= result_wr_data_s;
+        result_buffers_r(conv_integer(result_wr_addr_s)) <= result_wr_data_s;
       end if;
-      result_rd_data_s <= result_buffers_r(iv(result_rd_addr_s));
+      result_rd_data_s <= result_buffers_r(conv_integer(result_rd_addr_s));
     end if;
   end process buffers;
 end architecture rtl;
