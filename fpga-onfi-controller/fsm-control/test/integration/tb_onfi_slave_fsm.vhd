@@ -223,7 +223,7 @@ begin
             expected_payload_v(0) := x"0000000000000012";
             expected_words_v := 1;
             response_bytes_v := 4;
-          when x"0002" =>
+          when x"0000" | x"0002" =>
             expected_header_v := x"0000000000FF" & hdr_in_s(15 downto 0);
           when x"0010" | x"0020" | x"0041" =>
             if hdr_in_s(23 downto 16) = x"70" then

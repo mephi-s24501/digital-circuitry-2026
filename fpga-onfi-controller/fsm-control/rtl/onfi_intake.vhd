@@ -26,6 +26,7 @@ entity onfi_intake is
     req_wdata_rd_en_o   : out std_logic;
     request_valid_o     : out std_logic;
     request_ready_i     : in  std_logic;
+    startup_done_i       : in  std_logic;
     request_o           : out request_t;
     header_o            : out word_t;
     payload_words_o     : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G +
@@ -200,7 +201,7 @@ begin
 
   -- Разрешения FIFO учитывают сброс, наличие входного слова и место для записи.
   req_hdr_rd_en_o <= '1' when rst_ni = '1' and req_hdr_empty_i = '0' and
-                              ((intake_state_r = wait_word_0 and payload_busy_r = '0') or
+                              ((intake_state_r = wait_word_0 and startup_done_i = '1' and payload_busy_r = '0') or
                                intake_state_r = wait_word_1) else '0';
   req_wdata_rd_en_o <= '1' when rst_ni = '1' and req_wdata_empty_i = '0' and
                                (intake_state_r = read_write_data or intake_state_r = discard_write_data) else '0';

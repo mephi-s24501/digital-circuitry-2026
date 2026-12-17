@@ -152,6 +152,28 @@ begin
       full <= '0';
     end procedure;
 
+    procedure expect_startup_reset is
+    begin
+      expect("01000", hdr_s, x"0000000000FF0000");
+      assert req_rd_s = '0' and wdata_rd_s = '0'
+        report "Host request read during startup Reset" severity failure;
+    end procedure;
+
+    procedure complete_startup_reset is
+    begin
+      expect_startup_reset;
+      complete(x"0000000000000000");
+    end procedure;
+
+    procedure expect_startup_blocked(cycles : positive) is
+    begin
+      for i in 1 to cycles loop
+        quiet;
+        assert req_rd_s = '0' and wdata_rd_s = '0'
+          report "Host request read before successful startup Reset" severity failure;
+      end loop;
+    end procedure;
+
     procedure program_done(id : std_logic_vector(15 downto 0)) is
     begin
       complete(x"000000000000" & id);
@@ -223,12 +245,19 @@ begin
     assert work.Onfi_Pkg.command_to_internal_id(work.Onfi_Pkg.ONFI_READ_STATUS) = x"70" severity failure;
     assert work.Onfi_Pkg.internal_id_to_command(x"70") = work.Onfi_Pkg.ONFI_READ_STATUS severity failure;
     quiet(2);
-    rst_n_s <= '1';
-
     -- Page Program из спецификации. REQ_WDATA доступна раньше REQ_HDR.
     wdata_s <= x"AAAAAA5544332211";
     wdata_empty_s <= '0';
-    quiet(2);
+    req_s <= x"0000000005123480";
+    req_empty_s <= '0';
+    hdr_full_s <= '1';
+    rst_n_s <= '1';
+    expect_startup_blocked(35);
+    hdr_full_s <= '0';
+    expect_startup_reset;
+    expect_startup_blocked(4);
+    complete(x"0000000000000000");
+    assert req_rd_s = '0' report "Host request read on startup completion edge" severity failure;
     request(x"0000000005123480", x"001F000000012345");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AAAAAA5544332211");
     stall(payload_full_s, 5);
@@ -542,6 +571,7 @@ begin
     rst_n_s <= '0';
     quiet(2);
     rst_n_s <= '1';
+    complete_startup_reset;
     command(x"FF", x"0347", 0, x"00000000");
     expect("01000", hdr_s, x"0000000000FF0347");
     complete(x"0000000200030347");
@@ -553,6 +583,7 @@ begin
     rst_n_s <= '0';
     quiet(2);
     rst_n_s <= '1';
+    complete_startup_reset;
     command(x"80", x"0349", 1, x"00000000");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0000000000000044");
     expect("10000", payload_s, x"0000440000000000");
@@ -567,6 +598,7 @@ begin
     rst_n_s <= '0';
     quiet(2);
     rst_n_s <= '1';
+    complete_startup_reset;
     command(x"FF", x"0354", 0, x"00000000");
     expect("01000", hdr_s, x"0000000000FF0354");
     quiet(31);
@@ -585,6 +617,7 @@ begin
     rst_n_s <= '0';
     quiet(2);
     rst_n_s <= '1';
+    complete_startup_reset;
     command(x"FF", x"0357", 0, x"00000000");
     expect("01000", hdr_s, x"0000000000FF0357");
     complete(x"0000000000000357");
@@ -602,8 +635,48 @@ begin
     expect_error(x"80", x"0358", 16#8F#);
     reject_request(x"FF", x"0359", 0, x"00000000", 16#87#);
 
+    -- Ошибка PHY, неожиданные данные и пропавший HDR_OUT удерживают запрос в FIFO.
+    rst_n_s <= '0';
+    quiet(2);
+    req_s <= x"00000000000000FF";
+    req_empty_s <= '0';
+    rst_n_s <= '1';
+    expect_startup_reset;
+    complete(x"0000000000010000");
+    expect_startup_blocked(35);
+
+    rst_n_s <= '0';
+    quiet(2);
+    rst_n_s <= '1';
+    expect_startup_reset;
+    complete(x"0000000000020000");
+    pop(rdata_s, rdata_empty_s, rdata_rd_s, x"00000000000000AA");
+    expect_startup_blocked(35);
+
+    rst_n_s <= '0';
+    quiet(2);
+    rst_n_s <= '1';
+    expect_startup_reset;
+    expect_startup_blocked(35);
+    completion_s <= x"0000000000000000";
+    completion_empty_s <= '0';
+    expect_startup_blocked(3);
+    assert completion_rd_s = '0' report "Late startup completion accepted after timeout" severity failure;
+
+    rst_n_s <= '0';
+    quiet(2);
+    completion_empty_s <= '1';
+    rst_n_s <= '1';
+    complete_startup_reset;
+    command(x"FF", x"0000", 0, x"00000000");
+    expect("01000", hdr_s, x"0000000000FF0000");
+    complete(x"0000000000000000");
+    expect("00010", resp_s, x"00000000000000FF");
+    expect("00010", resp_s, x"00000000FFFF0000");
+
     quiet(5);
-    report "PASS: ONFI validation, FIFO ordering, Async/SS transitions, status and recovery" severity note;
+    report "PASS: ONFI startup Reset, validation, FIFO ordering, Async/SS transitions, status and recovery"
+      severity note;
     std.env.finish;
   end process stimulus;
 end architecture;
