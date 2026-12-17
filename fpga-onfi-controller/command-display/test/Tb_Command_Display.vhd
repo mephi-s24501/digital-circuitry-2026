@@ -61,9 +61,6 @@ begin
       payload_i     => payload_s,
       payload_req_i => payload_req_s,
 
-      display_rst_no  => open,
-      display_cs_no   => open,
-      display_dc_no   => open,
       display_sda_io  => sda_s,
       display_scl_io  => scl_s,
 

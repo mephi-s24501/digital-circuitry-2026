@@ -97,9 +97,6 @@ begin
       pgdown_ni => pgdown_n_s,
       draw_ni   => '1',
 
-      display_rst_no => open,
-      display_cs_no  => open,
-      display_dc_no  => open,
       display_scl_io => scl_s,
       display_sda_io => sda_s
     );

@@ -18,11 +18,8 @@ entity Command_Display is
     payload_i     : in std_logic_vector(63 downto 0);
     payload_req_i : in std_logic;
 
-    display_rst_no : out   std_logic; -- Reset #
-    display_cs_no  : out   std_logic; -- Chip Select #
-    display_dc_no  : out   std_logic; -- Data/Command control pin
-    display_sda_io : inout std_logic; -- I2C data IN
-    display_scl_io : inout std_logic; -- I2C clock
+    display_sda_io : inout std_logic;
+    display_scl_io : inout std_logic;
 
     clk_i  : in std_logic;
     rst_ni : in std_logic
@@ -97,9 +94,6 @@ begin
       pgdown_ni => ctrl_pgdown_ni,
       draw_ni   => ctrl_draw_ni,
 
-      display_rst_no => display_rst_no,
-      display_cs_no  => display_cs_no,
-      display_dc_no  => display_dc_no,
       display_scl_io => display_scl_io,
       display_sda_io => display_sda_io
     );
