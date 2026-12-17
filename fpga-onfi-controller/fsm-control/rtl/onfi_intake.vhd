@@ -66,7 +66,7 @@ architecture rtl of onfi_intake is
   constant PAGE_SHIFT_C     : natural := clog2(PAGE_DATA_BYTES_G);
   constant LUN_PAGES_C      : unsigned(63 downto 0) :=
     to_unsigned(PAGES_PER_BLOCK_G, 32) * to_unsigned(BLOCKS_PER_LUN_G, 32);
-  constant BLOCK_ROW_MASK_C : unsigned(31 downto 0) := to_unsigned(PAGES_PER_BLOCK_G - 1, 32);
+  constant BLOCK_ROW_MASK_C : unsigned(47 downto 0) := to_unsigned(PAGES_PER_BLOCK_G - 1, 48);
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
   constant REQ_WORDS_C      : positive := words(request_length_t'high);
@@ -74,12 +74,12 @@ architecture rtl of onfi_intake is
 
   function check_parameters(
     command : onfi_command_t;
-    address : unsigned(31 downto 0);
-    row : unsigned(31 downto 0);
-    column : unsigned(31 downto 0);
+    address : unsigned(47 downto 0);
+    row : unsigned(47 downto 0);
+    column : unsigned(47 downto 0);
     length : request_length_t
   ) return byte_t is
-    constant PAGE_BYTES_C : unsigned(32 downto 0) := to_unsigned(PAGE_DATA_BYTES_G, 33);
+    constant PAGE_BYTES_C : unsigned(48 downto 0) := to_unsigned(PAGE_DATA_BYTES_G, 49);
   begin
     if length > MAX_DATA_BYTES_G then
       return REQUEST_LEN_C;
@@ -89,13 +89,13 @@ architecture rtl of onfi_intake is
       when ONFI_READ | ONFI_PAGE_PROGRAM =>
         if row >= LUN_PAGES_C then
           return REQUEST_ADDR_C;
-        elsif length = 0 or resize(column, 33) + length > PAGE_BYTES_C then
+        elsif length = 0 or resize(column, 49) + length > PAGE_BYTES_C then
           return REQUEST_LEN_C;
         end if;
       when ONFI_CHANGE_READ_COLUMN | ONFI_CHANGE_WRITE_COLUMN =>
         if address >= PAGE_BYTES_C then
           return REQUEST_ADDR_C;
-        elsif length = 0 or resize(address, 33) + length > PAGE_BYTES_C then
+        elsif length = 0 or resize(address, 49) + length > PAGE_BYTES_C then
           return REQUEST_LEN_C;
         elsif command = ONFI_CHANGE_WRITE_COLUMN then
           -- Page Program всегда подтверждается 10h в той же транзакции.
@@ -156,9 +156,9 @@ architecture rtl of onfi_intake is
   signal col_count_s : natural range 0 to 2;
   signal row_count_s : natural range 0 to 4;
   signal remaining_s : natural range 0 to MAX_DATA_BYTES_G;
-  signal address_s : unsigned(31 downto 0);
-  signal row_s : unsigned(31 downto 0);
-  signal column_s : unsigned(31 downto 0);
+  signal address_s : unsigned(47 downto 0);
+  signal row_s : unsigned(47 downto 0);
+  signal column_s : unsigned(47 downto 0);
   signal wdata_s : word_t;
   signal packed_s : unsigned(127 downto 0);
   signal intake_state_r : intake_state_t;
@@ -209,7 +209,7 @@ begin
   with intake_request_r.command select row_count_s <=
     ROW_CYCLES_G when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
     0 when others;
-  address_s <= unsigned(req_hdr_data_i(31 downto 0));
+  address_s <= unsigned(req_hdr_data_i(47 downto 0));
   row_s <= shift_right(address_s, PAGE_SHIFT_C);
   column_s <= address_s - shift_left(row_s, PAGE_SHIFT_C);
 
@@ -304,8 +304,6 @@ begin
           end if;
           if intake_request_r.validation_error /= SUCCESS_C or req_hdr_data_i(63 downto 56) /= x"00" then
             validation_error_v := REQUEST_RSV_C;
-          elsif req_hdr_data_i(47 downto 32) /= x"0000" then
-            validation_error_v := REQUEST_ADDR_C;
           else
             validation_error_v := check_parameters(
               intake_request_r.command, address_s, row_s, column_s, intake_request_r.length
