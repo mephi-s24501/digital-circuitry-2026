@@ -1,6 +1,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
@@ -115,7 +115,7 @@ begin
       when wait_result =>
         if result_valid_i = '1' then
           response_word_0_nr <= (63 downto 42 => '0') & error_code_i &
-                               std_logic_vector(to_unsigned(response_length_s, 10)) &
+                               std_logic_vector(conv_unsigned(response_length_s, 10)) &
                                result_request_i.id & result_request_i.opcode;
           publish_error_nr <= '0';
           if error_code_i /= SUCCESS_C then
