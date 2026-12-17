@@ -35,7 +35,7 @@ SOURCES := $(abspath                       \
 )
 
 .PHONY: all test e2e receiver framebuffer display render clean
-.PHONY: snapshot snapshot-display snapshot-framebuffer snapshot-e2e
+.PHONY: snapshot snapshot-display snapshot-framebuffer snapshot-e2e integration
 
 all: e2e receiver snapshot render
 test: all
@@ -116,3 +116,6 @@ snapshot-e2e : $(addprefix $(BUILD)/,$(E2E_HEX)) $(addprefix $(SNAPSHOTS)/,$(E2E
 
 clean:
 	rm -rf $(BUILD)
+
+integration:
+	$(MAKE) -C integration
