@@ -67,10 +67,10 @@ architecture rtl of Display_Driver is
 
   constant FB_PTR_W_C : natural := clog2(DISPLAY_FRAMEBUFFER_LEN_C);
   constant DATA_LEN_C : natural := 1 + GDDRAM_PAGES_C * GDDRAM_COLS_C;
-  constant TX_IDX_W_C : natural := clog2(DATA_LEN_C);
+  constant TX_IDX_W_C : natural := clog2(DATA_LEN_C + 1);
 
   constant RESET_LOW_CYCLES_C : natural := (INPUT_CLOCK_HZ_G / 1_000_000) * RESET_LOW_US_G;
-  constant RESET_CNT_W_C      : natural := clog2(RESET_LOW_CYCLES_C);
+  constant RESET_CNT_W_C      : natural := clog2(RESET_LOW_CYCLES_C + 1);
 
   constant RESET_LOW_LOAD_C : std_logic_vector(RESET_CNT_W_C - 1 downto 0)
     := conv_std_logic_vector(RESET_LOW_CYCLES_C, RESET_CNT_W_C);
