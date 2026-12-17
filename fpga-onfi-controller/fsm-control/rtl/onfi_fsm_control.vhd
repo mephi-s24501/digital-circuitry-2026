@@ -99,7 +99,7 @@ begin
   assert PAGE_SHIFT_C <= 8 * COL_CYCLES_G
     report "Column does not fit the configured address cycles" severity failure;
   assert LUN_PAGES_C <= shift_left(to_unsigned(1, 64), 8 * ROW_CYCLES_G) and
-         LUN_PAGES_C <= shift_left(to_unsigned(1, 64), 32 - PAGE_SHIFT_C)
+         LUN_PAGES_C <= shift_left(to_unsigned(1, 64), 48 - PAGE_SHIFT_C)
     report "LUN geometry exceeds the row or linear address range" severity failure;
 
   -- Этап передаёт работу на фронте, когда valid и ready одновременно равны единице.

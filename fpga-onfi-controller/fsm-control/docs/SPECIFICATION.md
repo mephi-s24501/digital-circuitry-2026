@@ -118,7 +118,7 @@ PHY хранит текущий режим и определяет перехо�
 
 Для Read, Page Program и Block Erase FSM допускает только адреса основной области LUN. Для Read и Page Program она проверяет `1 <= LENGTH` и `LENGTH <= PAGE_DATA_BYTES_G - (ADDRESS mod PAGE_DATA_BYTES_G)`. Для Block Erase FSM проверяет, что `ADDRESS` кратен `PAGE_DATA_BYTES_G * PAGES_PER_BLOCK_G`. Для Change Read Column FSM проверяет `ADDRESS < PAGE_DATA_BYTES_G` и `1 <= LENGTH <= PAGE_DATA_BYTES_G - ADDRESS`. Общий предел нагрузки равен `MAX_DATA_BYTES_G`.
 
-При настройке проекта диапазоны `column` и `row` должны целиком помещаться в указанные адресные циклы. Предельный размер основной области LUN равен `2**32` байт. Старшие биты `ADDRESS[47:32]` проверяются и при ненулевом значении приводят к ошибке адреса `8Ah`.
+При настройке проекта диапазоны `column` и `row` должны целиком помещаться в указанные адресные циклы. Линейный адрес занимает 48 бит; допустимый диапазон определяется геометрией NAND, заданной дженериками, а размер основной области LUN не может превышать `2**48` байт.
 
 ## Интерфейс ONFI PHY
 
@@ -369,4 +369,4 @@ stateDiagram-v2
 
 ## Проверка в симуляторе
 
-Для компиляции используйте файлы из `onfi_fsm_control.qsf` и `test/tb_onfi_fsm_control.vhd` с GHDL и `--std=08 -fsynopsys`.
+Запустите `bash fpga-onfi-controller/fsm-control/test/run.sh` из корня репозитория. Скрипт компилирует файлы из `onfi_fsm_control.qsf` и выполняет базовые тесты и проверку геометрии 16384 × 512 × 2192 с GHDL и `--std=08 -fsynopsys`.

@@ -10,6 +10,7 @@
 - [`rtl/onfi_publish.vhd`](rtl/onfi_publish.vhd) — формирует заголовки, данные и ошибки для Avalon-ST Master.
 - [`rtl/onfi_fsm_pkg.vhd`](rtl/onfi_fsm_pkg.vhd) — типы запросов, коды ошибок и функции упаковки данных.
 - [`test/tb_onfi_fsm_control.vhd`](test/tb_onfi_fsm_control.vhd) — тестовый стенд FSM.
+- [`test/tb_onfi_fsm_large_geometry.vhd`](test/tb_onfi_fsm_large_geometry.vhd) — проверка 48-битной адресации и границ LUN размером 16384 × 512 × 2192.
 - [`test/integration/`](test/integration/) — сквозные тесты Slave → FIFO → FSM → Master; инструкции по запуску — в [README тестов](test/integration/README.md).
 - [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) — контракт команд, форматы FIFO, правила проверки запросов и обработки ответов PHY.
 - [`onfi_fsm_control.qpf`](onfi_fsm_control.qpf), [`onfi_fsm_control.qsf`](onfi_fsm_control.qsf) — файлы проекта Quartus.
