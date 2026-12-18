@@ -5,12 +5,15 @@ use ieee.std_logic_unsigned.all;
 use ieee.math_real.all;
 use work.Onfi_Pkg.all;
 
+-- package собирает общие определения, доступные всем этапам FSM через use.
 package onfi_fsm_pkg is
+  -- subtype задаёт удобные имена существующим типам и диапазонам битов.
   subtype id_t is std_logic_vector(15 downto 0);
   subtype word_t is std_logic_vector(63 downto 0);
   subtype request_length_vector_t is std_logic_vector(9 downto 0);
   subtype request_length_t is natural range 0 to 2 ** request_length_vector_t'length - 1;
 
+  -- record объединяет поля одного запроса; доступ к полю записывается через точку.
   type request_t is record
     opcode      : byte_t;
     command     : onfi_command_t;
@@ -38,14 +41,19 @@ package onfi_fsm_pkg is
   constant REQUEST_OPCODE_C : byte_t := x"8E";
   constant NO_OPEN_PROGRAM_C : byte_t := x"90";
 
+  -- Начальное значение записи; => связывает имя поля с его значением.
   constant EMPTY_REQUEST_C : request_t := (
     opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => (others => '0'),
     odd_column => '0', validation_error => SUCCESS_C
   );
 
+  -- Здесь объявлены интерфейсы функций; их реализация находится в package body.
+  -- counter_width подбирает число битов для счётчика с включительной границей.
   function counter_width(maximum : natural) return positive;
+  -- words округляет число байтов вверх до количества 64-битных слов.
   function words(bytes : natural) return natural;
   function words(bytes : std_logic_vector; width : positive) return std_logic_vector;
+  -- Две версии phy_header принимают числа разных типов и собирают заголовок PHY.
   function phy_header(
     id : id_t;
     cmd1 : byte_t;
@@ -67,6 +75,7 @@ package onfi_fsm_pkg is
   function valid_bytes(data : word_t; byte_count : std_logic_vector) return word_t;
 end package onfi_fsm_pkg;
 
+-- Тела функций описывают вычисления, объявленные в интерфейсе пакета.
 package body onfi_fsm_pkg is
   function counter_width(maximum : natural) return positive is
   begin
@@ -83,9 +92,12 @@ package body onfi_fsm_pkg is
   end function words;
 
   function words(bytes : std_logic_vector; width : positive) return std_logic_vector is
+    -- alias задаёт альтернативное имя с удобной нумерацией разрядов.
     alias bytes_v : std_logic_vector(bytes'length - 1 downto 0) is bytes;
     variable whole_words_v : std_logic_vector(width - 1 downto 0);
   begin
+    -- Старшие биты дают целые слова; ненулевой остаток добавляет ещё одно.
+    -- := присваивает значение переменной внутри процесса или функции.
     whole_words_v := conv_std_logic_vector(unsigned('0' & bytes_v(bytes_v'high downto 3)), width);
     if bytes_v(2 downto 0) /= 0 then
       return whole_words_v + 1;
@@ -117,6 +129,7 @@ package body onfi_fsm_pkg is
     data_len : std_logic_vector
   ) return word_t is
   begin
+    -- Создаём запись с именованными полями и упаковываем её в слово PHY.
     return fsm_header_to_vector(fsm_header_in_t'(
       id => id,
       cmd1 => cmd1,
