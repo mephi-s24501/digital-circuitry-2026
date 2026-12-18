@@ -114,7 +114,20 @@ PHY подтверждает переход только после выполн
 | `HDR_OUT_WAIT_CYCLES_G` | Положительное, задаёт интеграция | Предельное число тактов `clk_i` ожидания `HDR_OUT` после записи `HDR_IN` |
 | `RDATA_WAIT_CYCLES_G` | Положительное, задаёт интеграция | Предельное число подряд идущих тактов `clk_i` без принятого слова `RDATA` при ожидании данных по полученному `HDR_OUT` |
 
-Для Read, Page Program и Block Erase адрес соответствует линейному смещению от начала основной области LUN. Из проверенного адреса FSM вычисляет `row = ADDRESS / PAGE_DATA_BYTES_G` и `column = ADDRESS mod PAGE_DATA_BYTES_G`. Для Block Erase в PHY передаётся `row` первой страницы блока.
+### Преобразование линейного адреса в адрес NAND
+
+Для Read, Page Program и Block Erase поле `ADDRESS` задаёт байтовое смещение от начала основной области LUN. FSM преобразует его в номер страницы `ROW` и смещение байта внутри страницы `COLUMN`:
+
+```text
+ROW    = ADDRESS div PAGE_DATA_BYTES_G
+COLUMN = ADDRESS mod PAGE_DATA_BYTES_G
+```
+
+Для Read и Page Program FSM записывает в начало `PAYLOAD_IN` `COL_CYCLES_G` байтов `COLUMN`, затем `ROW_CYCLES_G` байтов `ROW`. В каждом поле первым идёт младший байт: например, при двух байтах `COLUMN` и трёх байтах `ROW` порядок такой: `COLUMN[7:0]`, `COLUMN[15:8]`, `ROW[7:0]`, `ROW[15:8]`, `ROW[23:16]`. Первый байт занимает `[7:0]` первого слова FIFO. Для Page Program сразу за адресом следуют байты данных; граница между адресом и данными может находиться внутри слова.
+
+Block Erase принимает линейный адрес начала блока. FSM вычисляет для него `ROW` первой страницы блока и передаёт только байты `ROW`, начиная с младшего; `COLUMN` не передаётся. Для Change Read Column поле `ADDRESS` уже задаёт смещение в открытой странице: FSM передаёт его как `COLUMN` без `ROW`. Адреса Read ID и Features являются селекторами, а не линейными адресами памяти.
+
+Пример преобразования и упаковки Page Program приведён в [разделе ниже](#пример-page-program).
 
 Для Read, Page Program и Block Erase FSM допускает только адреса основной области LUN. Для Read и Page Program она проверяет `1 <= LENGTH` и `LENGTH <= PAGE_DATA_BYTES_G - (ADDRESS mod PAGE_DATA_BYTES_G)`. Для Block Erase FSM проверяет, что `ADDRESS` кратен `PAGE_DATA_BYTES_G * PAGES_PER_BLOCK_G`. Для Change Read Column FSM проверяет `ADDRESS < PAGE_DATA_BYTES_G` и `1 <= LENGTH <= PAGE_DATA_BYTES_G - ADDRESS`. Общий предел нагрузки равен `MAX_DATA_BYTES_G`.
 
