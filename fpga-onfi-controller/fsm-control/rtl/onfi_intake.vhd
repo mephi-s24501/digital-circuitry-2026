@@ -5,6 +5,8 @@ use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
+-- Intake читает запрос из FIFO, проверяет его и готовит данные для exchange.
+-- generic задаёт параметры NAND; порты _i являются входами, _o — выходами.
 entity onfi_intake is
   generic (
     PAGE_DATA_BYTES_G    : positive := 2048;
@@ -24,6 +26,7 @@ entity onfi_intake is
     req_wdata_data_i    : in  std_logic_vector(63 downto 0);
     req_wdata_empty_i   : in  std_logic;
     req_wdata_rd_en_o   : out std_logic;
+    -- Дескриптор передаётся на фронте, когда valid и ready одновременно равны '1'.
     request_valid_o     : out std_logic;
     request_ready_i     : in  std_logic;
     startup_done_i       : in  std_logic;
@@ -33,6 +36,7 @@ entity onfi_intake is
       COL_CYCLES_G + ROW_CYCLES_G)) - 1 downto 0);
     buffered_words_o    : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
     carry_o             : out word_t;
+    -- Exchange сообщает о начале и завершении использования буфера нагрузки.
     payload_start_i     : in  std_logic;
     payload_done_i      : in  std_logic;
     payload_wr_en_o     : out std_logic;
@@ -42,6 +46,7 @@ entity onfi_intake is
 end entity onfi_intake;
 
 architecture rtl of onfi_intake is
+  -- record объединяет два возможных командных байта одной операции NAND.
   type nand_opcodes_t is record
     cmd1 : byte_t;
     cmd2 : byte_t;
@@ -66,6 +71,7 @@ architecture rtl of onfi_intake is
     end case;
   end function nand_opcodes;
 
+  -- Константы описывают геометрию, размеры буферов и положение поля длины.
   constant PAGE_SHIFT_C     : natural := clog2(PAGE_DATA_BYTES_G);
   constant LUN_PAGES_C      : unsigned(63 downto 0) :=
     conv_unsigned(PAGES_PER_BLOCK_G, 32) * conv_unsigned(BLOCKS_PER_LUN_G, 32);
@@ -75,8 +81,11 @@ architecture rtl of onfi_intake is
   constant REQ_WORDS_C      : positive := words(request_length_t'high);
   constant LENGTH_LSB_C     : natural := 24;
   constant LENGTH_MSB_C     : natural := LENGTH_LSB_C + request_length_vector_t'length - 1;
+  -- Два слова заголовка, затем при необходимости чтение или отбрасывание нагрузки.
   type intake_state_t is (wait_word_0, wait_word_1, read_write_data, discard_write_data, request_ready);
 
+  -- Проверки зависят от команды: возвращаем код первой обнаруженной ошибки.
+  -- row — номер страницы, column — смещение байта внутри страницы.
   function check_parameters(
     command : onfi_command_t;
     address : unsigned(47 downto 0);
@@ -149,6 +158,7 @@ architecture rtl of onfi_intake is
     return SUCCESS_C;
   end function check_parameters;
 
+  -- Маска отмечает действительные байты последнего 64-битного слова записи.
   function payload_mask(length : request_length_vector_t) return byte_t is
   begin
     if length(2 downto 0) = 0 then
@@ -157,6 +167,7 @@ architecture rtl of onfi_intake is
     return shl(x"01", length(2 downto 0)) - 1;
   end function payload_mask;
 
+  -- _s — вычисляемый сигнал; _r — регистр; _nr — следующее значение регистра.
   signal opcodes_s : nand_opcodes_t;
   signal col_count_s : std_logic_vector(1 downto 0);
   signal row_count_s : std_logic_vector(2 downto 0);
@@ -193,6 +204,7 @@ architecture rtl of onfi_intake is
   signal payload_busy_r : std_logic;
   signal payload_busy_nr : std_logic;
 begin
+  -- Пока запрос готов, удерживаем valid и его поля до принятия этапом exchange.
   request_valid_o <= '1' when intake_state_r = request_ready else '0';
   request_o <= intake_request_r;
   header_o <= intake_header_r;
@@ -208,6 +220,8 @@ begin
                                (intake_state_r = read_write_data or intake_state_r = discard_write_data) else '0';
   payload_wr_en_o <= req_wdata_rd_en_o when intake_state_r = read_write_data else '0';
 
+  -- Выбор командных байтов и числа адресных циклов зависит от операции.
+  -- with ... select задаёт одно значение для каждого перечисленного варианта.
   opcodes_s <= nand_opcodes(req_hdr_data_i(7 downto 0));
   with intake_request_r.command select col_count_s <=
     conv_std_logic_vector(COL_CYCLES_G, 2) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_CHANGE_READ_COLUMN,
@@ -216,6 +230,7 @@ begin
   with intake_request_r.command select row_count_s <=
     conv_std_logic_vector(ROW_CYCLES_G, 3) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
     "000" when others;
+  -- Делим линейный адрес на номер страницы и смещение в ней сдвигами.
   address_s <= req_hdr_data_i(47 downto 0);
   row_s <= shr(address_s, conv_std_logic_vector(PAGE_SHIFT_C, 8));
   column_s <= address_s - shl(row_s, conv_std_logic_vector(PAGE_SHIFT_C, 8));
@@ -231,6 +246,7 @@ begin
   payload_wr_addr_o <= intake_index_r;
   payload_wr_data_o <= std_logic_vector(packed_s(63 downto 0)) or carry_word_r;
 
+  -- Асинхронный активный ноль сбрасывает регистры; иначе они обновляются по фронту.
   registers : process (clk_i, rst_ni) is
   begin
     if rst_ni = '0' then
@@ -262,12 +278,15 @@ begin
     end if;
   end process registers;
 
+  -- Комбинационная логика рассчитывает следующие значения, не ожидая фронта.
+  -- Переменные _v используются для промежуточных вычислений внутри процесса.
   actions : process (all) is
     variable validation_error_v : byte_t;
     variable write_length_v : request_length_vector_t;
     -- LENGTH + COLUMN + ROW может превысить 1023 байта.
     variable payload_bytes_v : std_logic_vector(request_length_vector_t'length downto 0);
   begin
+    -- По умолчанию сохраняем все значения; ветки ниже меняют нужные из них.
     intake_state_nr <= intake_state_r;
     intake_request_nr <= intake_request_r;
     intake_opcodes_nr <= intake_opcodes_r;
@@ -287,6 +306,7 @@ begin
     end if;
     case intake_state_r is
       when wait_word_0 =>
+        -- Из первого слова извлекаем код операции, ID и длину и проверяем резерв.
         if req_hdr_rd_en_o = '1' then
           intake_request_nr.opcode <= req_hdr_data_i(7 downto 0);
           intake_request_nr.id <= req_hdr_data_i(23 downto 8);
@@ -309,6 +329,7 @@ begin
         end if;
 
       when wait_word_1 =>
+        -- Второе слово содержит адрес и маску; проверяем поля с учётом команды.
         if req_hdr_rd_en_o = '1' then
           intake_request_nr.odd_column <= column_s(0);
           if intake_request_r.command = ONFI_CHANGE_READ_COLUMN then
@@ -377,6 +398,7 @@ begin
         end if;
 
       when read_write_data =>
+        -- Принимаем данные записи и формируем слова нагрузки для PHY.
         if req_wdata_rd_en_o = '1' then
           carry_word_nr <= std_logic_vector(packed_s(127 downto 64));
           -- Для Set Features заголовок уже подтвердил длину 4.
@@ -393,6 +415,7 @@ begin
         end if;
 
       when discard_write_data =>
+        -- Вычитываем отклонённую нагрузку, чтобы сохранить границу следующего пакета.
         if req_wdata_rd_en_o = '1' then
           discard_words_nr <= discard_words_r - 1;
           if discard_words_r = 1 then
@@ -401,6 +424,7 @@ begin
         end if;
 
       when request_ready =>
+        -- Удерживаем подготовленный запрос, пока exchange не выставит ready.
         if request_ready_i = '1' then
           if payload_start_i = '1' then
             payload_busy_nr <= '1';
