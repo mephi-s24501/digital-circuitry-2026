@@ -5,8 +5,11 @@ use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
+-- Верхний уровень задаёт интерфейс и соединяет приём, обмен и публикацию.
+-- _i и _o обозначают вход и выход, _ni — вход сброса с активным нулём.
 entity onfi_fsm_control is
   generic (
+    -- Размеры NAND и пределы ожидания задаются при подключении модуля.
     PAGE_DATA_BYTES_G    : positive := 2048;
     PAGES_PER_BLOCK_G    : positive := 64;
     BLOCKS_PER_LUN_G     : positive := 1024;
@@ -61,11 +64,13 @@ architecture rtl of onfi_fsm_control is
   constant LUN_PAGES_C      : unsigned(63 downto 0) :=
     conv_unsigned(PAGES_PER_BLOCK_G, 32) * conv_unsigned(BLOCKS_PER_LUN_G, 32);
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
+  -- array — массив слов: один буфер нагрузки и два банка результатов чтения.
   type write_buffer_t is array (0 to DATA_WORDS_C - 1) of word_t;
   type result_buffers_t is array (0 to 2 * DATA_WORDS_C - 1) of word_t;
   signal write_buffer_r : write_buffer_t;
   signal result_buffers_r : result_buffers_t;
 
+  -- Сигналы передачи подготовленного запроса от intake к exchange.
   signal request_valid_s : std_logic;
   signal request_ready_s : std_logic;
   signal startup_done_s : std_logic;
@@ -77,11 +82,13 @@ architecture rtl of onfi_fsm_control is
   signal carry_s : word_t;
   signal payload_start_s : std_logic;
   signal payload_done_s : std_logic;
+  -- Порты записи и чтения внутреннего буфера нагрузки для PHY.
   signal payload_wr_en_s : std_logic;
   signal payload_wr_addr_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal payload_wr_data_s : word_t;
   signal payload_rd_addr_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal payload_rd_data_s : word_t;
+  -- Сигналы результата от exchange к publish и доступ к буферам результата.
   signal result_valid_s : std_logic;
   signal result_ready_s : std_logic;
   signal result_request_s : request_t;
@@ -96,6 +103,7 @@ architecture rtl of onfi_fsm_control is
   signal result_rd_addr_s : std_logic_vector(counter_width(2 * words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal result_rd_data_s : word_t;
 begin
+  -- assert останавливает симуляцию при недопустимой геометрии или ширине адреса.
   assert conv_unsigned(PAGE_DATA_BYTES_G, 64) = shl(conv_unsigned(1, 64), conv_unsigned(PAGE_SHIFT_C, 8)) and
          conv_unsigned(PAGES_PER_BLOCK_G, 64) = shl(conv_unsigned(1, 64), conv_unsigned(clog2(PAGES_PER_BLOCK_G), 8))
     report "Page size and pages per block must be powers of two" severity failure;
@@ -106,6 +114,8 @@ begin
     report "LUN geometry exceeds the row or linear address range" severity failure;
 
   -- Этап передаёт работу на фронте, когда valid и ready одновременно равны единице.
+  -- generic map передаёт параметры экземпляру, port map соединяет его порты.
+  -- В записи «порт => сигнал» имя слева принадлежит подключаемому блоку.
   u_intake : entity work.onfi_intake
     generic map (
       PAGE_DATA_BYTES_G => PAGE_DATA_BYTES_G,
@@ -139,6 +149,7 @@ begin
       payload_wr_data_o => payload_wr_data_s
     );
 
+  -- Exchange использует те же внутренние сигналы для связи с intake и publish.
   u_exchange : entity work.onfi_exchange
     generic map (
       COL_CYCLES_G => COL_CYCLES_G,
@@ -187,6 +198,7 @@ begin
       result_wr_data_o => result_wr_data_s
     );
 
+  -- Publish принимает результат обмена и выдаёт его в FIFO для Master.
   u_publish : entity work.onfi_publish
     generic map (
       MAX_DATA_BYTES_G => MAX_DATA_BYTES_G
@@ -217,6 +229,7 @@ begin
 
   -- В RAM не нужен сброс: доступ разрешается только для подготовленных слов.
   -- Банк предыдущего результата читается параллельно с записью следующего.
+  -- Чтение и разрешённая запись выполняются на нарастающем фронте clk_i.
   buffers : process (clk_i) is
   begin
     if rising_edge(clk_i) then

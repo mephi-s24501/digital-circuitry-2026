@@ -5,6 +5,8 @@ use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
+-- Exchange выполняет одну транзакцию PHY и передаёт её результат в publish.
+-- Порты _i — входы, _o — выходы; rst_ni активен при нуле.
 entity onfi_exchange is
   generic (
     COL_CYCLES_G         : positive range 1 to 2 := 2;
@@ -60,12 +62,15 @@ architecture rtl of onfi_exchange is
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
   constant PHY_WORDS_C      : positive := words(65535);
+  -- После общего сброса первым отправляется внутренний Reset без данных.
   constant STARTUP_RESET_HEADER_C : word_t := phy_header(EMPTY_REQUEST_C.id, x"FF", x"00", '0', 0, 0, 0);
   type exchange_state_t is (
     wait_request, send_payload, send_header, wait_completion, read_result_data, finish_command, result_ready,
     startup_failed
   );
+  -- Состояние восстановления определяет, можно ли выполнять следующие запросы.
   type recovery_t is (normal, reset_required, restart_required);
+  -- _r хранит текущее значение, _nr — подготовленное следующее, _s — вычисление.
   signal dispatch_error_s : byte_t;
   signal completion_s : fsm_header_out_t;
   signal byte_count_s : std_logic_vector(counter_width(65535) - 1 downto 0);
@@ -87,6 +92,7 @@ architecture rtl of onfi_exchange is
   signal remaining_words_nr : std_logic_vector(counter_width(PHY_WORDS_C) - 1 downto 0);
   signal read_index_r : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
   signal read_index_nr : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
+  -- Отдельные счётчики ограничивают ожидание заголовка и очередного слова данных.
   signal hdr_wait_cycles_r : std_logic_vector(counter_width(HDR_OUT_WAIT_CYCLES_G - 1) - 1 downto 0);
   signal hdr_wait_cycles_nr : std_logic_vector(counter_width(HDR_OUT_WAIT_CYCLES_G - 1) - 1 downto 0);
   signal wait_cycles_r : std_logic_vector(counter_width(RDATA_WAIT_CYCLES_G - 1) - 1 downto 0);
@@ -108,9 +114,11 @@ architecture rtl of onfi_exchange is
   signal result_wr_base_s : std_logic_vector(result_wr_addr_o'range);
   signal read_byte_offset_s : std_logic_vector(read_index_r'length + 2 downto 0);
 begin
+  -- Соседние этапы передают данные на фронте при одновременных valid и ready.
   request_ready_o <= '1' when exchange_state_r = wait_request else '0';
   startup_done_o <= startup_done_r;
   result_valid_o <= '1' when exchange_state_r = result_ready else '0';
+  -- Запись разрешена только в нужном состоянии и при незаполненной FIFO.
   hdr_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_header and hdr_in_full_i = '0' else '0';
   hdr_in_data_o <= active_header_r;
   payload_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_payload and
@@ -118,6 +126,7 @@ begin
   next_payload_index_s <= ('0' & payload_index_r) + 1;
   payload_in_data_o <= carry_i when payload_index_r = buffered_words_i
     else payload_rd_data_i;
+  -- Чтение разрешено только при наличии слова: empty = '0'.
   hdr_out_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = wait_completion and
                               hdr_out_empty_i = '0' else '0';
   rdata_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = read_result_data and rdata_empty_i = '0' else '0';
@@ -140,6 +149,7 @@ begin
   completion_s <= vector_to_fsm_header_out(hdr_out_data_i);
   byte_count_s <= completion_s.byte_cnt when hdr_out_rd_en_o = '1' else (others => '0');
 
+  -- Поля результата удерживаются для publish; данные чтения сохраняются в выбранный банк.
   result_request_o <= active_request_r;
   expected_bytes_o <= expected_bytes_r;
   error_code_o <= error_code_r;
@@ -154,6 +164,7 @@ begin
   result_wr_data_o <= valid_bytes(rdata_data_i, expected_bytes_r - read_byte_offset_s)
     when expected_bytes_r > read_byte_offset_s else (others => '0');
 
+  -- Сброс асинхронный; в обычной работе регистры обновляются на фронте clk_i.
   registers : process (clk_i, rst_ni) is
   begin
     if rst_ni = '0' then
@@ -195,8 +206,10 @@ begin
     end if;
   end process registers;
 
+  -- Комбинационная логика готовит следующие значения для регистров.
   actions : process (all) is
   begin
+    -- Без выполненного условия регистры и состояние сохраняют прежние значения.
     exchange_state_nr <= exchange_state_r;
     startup_done_nr <= startup_done_r;
     active_request_nr <= active_request_r;
@@ -226,6 +239,7 @@ begin
 
     case exchange_state_r is
       when wait_request =>
+        -- Захватываем запрос; при ошибке сразу готовим результат без обращения к PHY.
         if request_valid_i = '1' then
           active_request_nr <= request_i;
           active_header_nr <= header_i;
@@ -259,12 +273,14 @@ begin
         end if;
 
       when send_header =>
+        -- После записи дескриптора начинаем ограниченное по времени ожидание PHY.
         if hdr_in_wr_en_o = '1' then
           hdr_wait_cycles_nr <= (others => '0');
           exchange_state_nr <= wait_completion;
         end if;
 
       when wait_completion =>
+        -- Проверяем ID, резервные биты, статус и объявленную длину ответа PHY.
         if hdr_out_rd_en_o = '1' then
           remaining_words_nr <= words(byte_count_s, remaining_words_nr'length);
           read_index_nr <= (others => '0');
@@ -313,6 +329,7 @@ begin
         end if;
 
       when finish_command =>
+        -- Завершаем стартовый Reset, обрабатываем ошибки либо результат команды.
         if startup_done_r = '0' then
           if error_code_r = SUCCESS_C then
             startup_done_nr <= '1';
@@ -357,12 +374,14 @@ begin
         end if;
 
       when result_ready =>
+        -- После передачи результата переключаем банк для следующего чтения.
         if result_ready_i = '1' then
           exchange_bank_nr <= not exchange_bank_r;
           exchange_state_nr <= wait_request;
         end if;
 
       when startup_failed =>
+        -- null означает отсутствие действий: повтор возможен после общего сброса.
         null;
     end case;
   end process actions;
