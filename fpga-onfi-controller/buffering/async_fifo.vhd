@@ -27,7 +27,7 @@ architecture rtl of async_fifo is
   type memory_t is array (0 to 2 ** ADDRESS_WIDTH_G - 1) of
     std_logic_vector(DATA_WIDTH_G - 1 downto 0);
 
-  -- Содержимое RAM после сброса скрыто до появления первого слова.
+  -- Содержимое RAM после сброса скрыто до первого принятого чтения.
   signal memory_r : memory_t;
 
   -- Сторона записи: wr_clk.
@@ -143,7 +143,7 @@ begin
       rd_gray_r <= rd_gray_next_s;
       rd_empty_r <= rd_empty_next_s;
       rd_usedw_o <= gray_to_binary(wr_gray_rd_sync2_r) - rd_bin_next_s;
-      if rd_empty_next_s = '0' then
+      if rd_accept_s = '1' then
         read_data_valid_r <= '1';
       end if;
     end if;
@@ -152,9 +152,9 @@ begin
   memory_read : process(rd_clk_i)
   begin
     if rising_edge(rd_clk_i) then
-      -- После фронта на выходе должно быть первое доступное слово.
-      if rd_empty_next_s = '0' then
-        memory_read_r <= memory_r(CONV_INTEGER(rd_bin_next_s(ADDRESS_WIDTH_G - 1 downto 0)));
+      -- Принятое чтение выставляет текущее слово после фронта.
+      if rd_accept_s = '1' then
+        memory_read_r <= memory_r(CONV_INTEGER(rd_bin_r(ADDRESS_WIDTH_G - 1 downto 0)));
       end if;
     end if;
   end process memory_read;

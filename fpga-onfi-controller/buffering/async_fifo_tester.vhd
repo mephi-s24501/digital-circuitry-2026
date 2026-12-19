@@ -82,6 +82,8 @@ architecture test of async_fifo_tester is
   signal max_read_run_s : natural := 0;
   signal burst_write_test_s : boolean := false;
   signal burst_write_accepted_s : natural := 0;
+  signal read_expected_s : word_t := (others => '0');
+  signal read_valid_s : boolean := false;
 begin
 
   wr_clk_o <= not wr_clk_o after WR_PERIOD_C / 2;
@@ -186,15 +188,22 @@ begin
       read_s <= 0;
       ones_v := (others => '0');
       zeros_v := (others => '0');
+      read_expected_s <= (others => '0');
+      read_valid_s <= false;
     else
       if rising_edge(rd_clk_o) and rd_req_o = '1' and rd_empty_i = '0' then
         assert count_v > 0 report "Scoreboard: accepted read from empty queue" severity failure;
-        assert dout_i = queue_v(head_v) report "Scoreboard: data ordering mismatch" severity failure;
+        read_expected_s <= queue_v(head_v);
+        read_valid_s <= true;
+        if overlap_s then
+          assert queue_v(head_v) = word(overlap_reads_s + 1)
+            report "Overlap read sequence mismatch" severity failure;
+        end if;
         if stream_s then
-          assert read_s < STREAM_WORDS_C and dout_i = stream_word(read_s)
+          assert read_s < STREAM_WORDS_C and queue_v(head_v) = stream_word(read_s)
             report "Stream: dropped, duplicated or reordered word" severity failure;
-          ones_v := ones_v or dout_i;
-          zeros_v := zeros_v or not dout_i;
+          ones_v := ones_v or queue_v(head_v);
+          zeros_v := zeros_v or not queue_v(head_v);
           if read_s + 1 = STREAM_WORDS_C then
             assert (ones_v and zeros_v) = word_t'(others => '1')
               report "Stream: not all data bits toggled" severity failure;
@@ -217,6 +226,23 @@ begin
       end if;
     end if;
   end process scoreboard;
+
+  -- Проверяем после обновления регистра: значение остаётся валидным и при empty.
+  -- До первого принятого чтения после сброса выход должен сохранять ноль.
+  check_read_data : process
+  begin
+    wait until rising_edge(rd_clk_o);
+    wait for SETTLE_C / 2;
+    if nrst_no = '1' then
+      if read_valid_s then
+        assert dout_i = read_expected_s
+          report "Scoreboard: registered read data mismatch or output did not hold" severity failure;
+      else
+        assert dout_i = word_t'(others => '0')
+          report "Read output changed before first accepted read" severity failure;
+      end if;
+    end if;
+  end process check_read_data;
 
   overlap_check : process(wr_clk_o, rd_clk_o, wr_req_o, rd_req_o)
     variable writes_v : natural := 0;
@@ -242,7 +268,7 @@ begin
       end if;
       if rising_edge(rd_clk_o) and rd_req_o = '1' and rd_empty_i = '0' then
         reads_v := reads_v + 1;
-        assert reads_v <= DEPTH_C and dout_i = word(reads_v)
+        assert reads_v <= DEPTH_C
           report "Overlap read sequence mismatch" severity failure;
         if reads_v = DEPTH_C then
           assert wr_req_o = '0' report "Overlap read finished before write burst" severity failure;
@@ -439,10 +465,11 @@ begin
     end procedure;
     procedure read_word(expected : natural) is
     begin
-      assert rd_empty_i = '0' and dout_i = word(expected)
-        report "Incorrect show-ahead word, expected " & integer'image(expected) severity failure;
+      assert rd_empty_i = '0' report "Read requested before data available" severity failure;
       start_read;
       finish_read;
+      assert dout_i = word(expected)
+        report "Incorrect registered word, expected " & integer'image(expected) severity failure;
     end procedure;
     procedure reset_fifo is
     begin
@@ -474,12 +501,12 @@ begin
       end loop;
       wait_rd_clk(1);
       wait for SETTLE_C;
-      assert rd_empty_i = '0' and unsigned(rd_usedw_i) = 1 and dout_i = word(1)
-        report "First word did not appear before rd_req" severity failure;
+      assert rd_empty_i = '0' and unsigned(rd_usedw_i) = 1 and dout_i = word(0)
+        report "First word availability or idle output incorrect" severity failure;
       wait_rd_clk(1);
       wait for SETTLE_C;
-      assert dout_i = word(1) and unsigned(rd_usedw_i) = 1
-        report "Head changed while reader was idle" severity failure;
+      assert dout_i = word(0) and unsigned(rd_usedw_i) = 1
+        report "Output changed while reader was idle" severity failure;
       read_word(1);
       assert rd_empty_i = '1' and unsigned(rd_usedw_i) = 0
         report "Single read did not drain FIFO" severity failure;
@@ -500,14 +527,14 @@ begin
       finish_read;
       wait_rd_clk(3);
       wait for SETTLE_C;
-      assert rd_empty_i = '0' and unsigned(rd_usedw_i) = 1 and dout_i = word(2)
+      assert rd_empty_i = '0' and unsigned(rd_usedw_i) = 1 and dout_i = word(1)
         report "Concurrent requests lost replacement word" severity failure;
       read_word(2);
       wait_wr_clk(3);
       wait for SETTLE_C;
       assert wr_full_i = '0' and unsigned(wr_usedw_i) = 0
         report "Writer did not observe the read" severity failure;
-      report "PASS show-ahead, pause and concurrent requests";
+      report "PASS registered read, pause and concurrent requests";
     end procedure test_single_word;
 
     procedure test_burst is
