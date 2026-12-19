@@ -18,7 +18,7 @@ entity Command_Receiver is
     rst_ni : in std_logic;
 
     -- ..._req_i are connected to rd_req_i of queues and pulsed by PHY.
-    -- Command_Receiver latches queue data in the same cycle.
+    -- Command_Receiver latches queue data in the next cycle.
 
     header_i     : in std_logic_vector(63 downto 0);
     header_req_i : in std_logic;
@@ -50,6 +50,10 @@ architecture rtl of Command_Receiver is
   signal col_s    : std_logic_vector(15 downto 0);
   signal cmd_s    : onfi_command_t;
 
+  -- Registers to delay queue data latch for one cycle.
+  signal header_req_s  : std_logic;
+  signal payload_req_s : std_logic;
+
 begin
 
   assert (PAYLOAD_WIDTH_G mod 8) = 0
@@ -70,7 +74,7 @@ begin
       case state_s is
 
         when ST_IDLE =>
-          if (header_req_i = '1') then
+          if (header_req_s = '1') then
             state_s <= ST_PAYLOAD;
           end if;
 
@@ -80,7 +84,7 @@ begin
           end if;
 
         when ST_SEND =>
-          if (header_req_i = '1') then
+          if (header_req_s = '1') then
             state_s <= ST_PAYLOAD;
           else
             state_s <= ST_IDLE;
@@ -134,6 +138,8 @@ begin
       payload_prefix_ptr_s <= (others => '0');
       payload_prefix_s     <= (others => '0');
       payload_cnt_s        <= (others => '0');
+      header_req_s         <= '0';
+      payload_req_s        <= '0';
 
       cmd_s <= ONFI_EMPTY;
       row_s <= (others => '0');
@@ -142,7 +148,10 @@ begin
       header_v     := vector_to_fsm_header_in((others => '0'));
       prefix_ptr_v := 0;
 
-      if (state_s /= ST_PAYLOAD and header_req_i = '1') then
+      header_req_s  <= header_req_i;
+      payload_req_s <= payload_req_i;
+
+      if (state_s /= ST_PAYLOAD and header_req_s = '1') then
         header_v := vector_to_fsm_header_in(header_i);
 
         header_s      <= header_v;
@@ -155,7 +164,7 @@ begin
         );
       end if;
 
-      if (state_s = ST_PAYLOAD and payload_req_i = '1') then
+      if (state_s = ST_PAYLOAD and payload_req_s = '1') then
         if (payload_cnt_s >= PAYLOAD_BYTES_C) then
           payload_cnt_s <= payload_cnt_s - PAYLOAD_BYTES_C;
         else
@@ -167,7 +176,7 @@ begin
         parse_address(header_s.row_cnt, header_s.col_cnt);
       end if;
 
-      if (state_s = ST_PAYLOAD and payload_req_i = '1' and payload_prefix_ptr_s <= 3) then
+      if (state_s = ST_PAYLOAD and payload_req_s = '1' and payload_prefix_ptr_s <= 3) then
         prefix_ptr_v := conv_integer(payload_prefix_ptr_s);
 
         payload_prefix_ptr_s <= payload_prefix_ptr_s + 1;
