@@ -12,6 +12,7 @@ VSIM_FLAGS ?= -c -quiet
 SOURCES := $(abspath                          \
   ../../ip/i2c_master_flow_mmode_behavior.vhd \
   ../ip/Demo_Framebuffer_Memory.vhd           \
+  ../ip/PLL.vhd                               \
   ../../Onfi_Pkg.vhd                          \
   ../../Command_Display_Pkg.vhd               \
   ../../Display_Driver.vhd                    \
