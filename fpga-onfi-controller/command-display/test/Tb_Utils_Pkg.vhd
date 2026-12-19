@@ -41,7 +41,8 @@ package Tb_Utils_Pkg is
     constant col_val : in  std_logic_vector(15 downto 0));
 
   -- Drive the PHY-side header/payload interface of Command_Receiver with a
-  -- two-byte column and two-byte row address.
+  -- two-byte column and two-byte row address.  The queues are not show-ahead:
+  -- each request is asserted for one cycle and its data follows on the next.
   procedure send_receiver_command(
     signal clk         : in  std_logic;
     signal header      : out std_logic_vector(63 downto 0);
@@ -186,15 +187,23 @@ package body Tb_Utils_Pkg is
     word_v(31 downto 24) := row_val(15 downto 8);
 
     wait until falling_edge(clk);
-    header      <= fsm_header_to_vector(header_v);
-    header_req  <= '1';
+    header_req <= '1';
+    wait until rising_edge(clk);
     wait until falling_edge(clk);
-    header_req  <= '0';
+    header_req <= '0';
+    header     <= fsm_header_to_vector(header_v);
+    wait until rising_edge(clk);
+    wait until falling_edge(clk);
+    header     <= (others => '0');
 
-    payload     <= word_v;
     payload_req <= '1';
+    wait until rising_edge(clk);
     wait until falling_edge(clk);
     payload_req <= '0';
+    payload     <= word_v;
+    wait until rising_edge(clk);
+    wait until falling_edge(clk);
+    payload     <= (others => '0');
 
     -- Give Command_Receiver and Framebuffer time to store the page.
     wait_cycles(clk, 64);
