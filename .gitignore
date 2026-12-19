@@ -42,9 +42,12 @@ output_files/
 
 # Simulation outputs
 simulation/
+work/
+transcript
 *.sdo
 *.vcd
 *.vwf
+*.wlf
 
 # Programming files
 *.cdf

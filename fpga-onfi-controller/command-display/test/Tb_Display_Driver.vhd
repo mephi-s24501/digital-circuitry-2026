@@ -1,9 +1,6 @@
 library ieee;
   use ieee.std_logic_1164.all;
-  use ieee.std_logic_arith.all;
-  use ieee.std_logic_unsigned.all;
-  use std.env.all;
-  use std.textio.all;
+  use work.Onfi_Pkg.all;
   use work.Command_Display_Pkg.all;
   use work.Tb_Utils_Pkg.all;
 
@@ -22,8 +19,11 @@ end entity Tb_Display_Driver;
 architecture sim of Tb_Display_Driver is
 
   constant CLK_PERIOD_C   : time     := 20 ns;
-  constant I2C_CLOCK_HZ_C : positive := 1_000_000;
-  constant RESET_MS_C     : positive := 1;
+
+  -- This is an unrealistic clock rate for I2C,
+  -- but it makes the testing faster, so why not? (10 MHz breaks it tho)
+  constant I2C_CLOCK_HZ_C : positive := 5_000_000;
+  constant RESET_US_C     : positive := 1;
 
   signal clk_s          : std_logic := '0';
   signal fb_rst_ns      : std_logic := '0';
@@ -44,6 +44,7 @@ architecture sim of Tb_Display_Driver is
 
   signal pgup_n_s   : std_logic;
   signal pgdown_n_s : std_logic;
+  signal sda_ack_s  : std_logic := 'Z';
 
   signal shot_s : natural range 0 to 3 := 0;
 
@@ -51,6 +52,14 @@ begin
 
   scl_s <= 'H';
   sda_s <= 'H';
+  sda_s <= sda_ack_s;
+
+  u_ack_model : entity work.SSD1306_Model
+    port map (
+      sda_i => sda_s,
+      scl_i => scl_s,
+      ack_o => sda_ack_s
+    );
 
   u_framebuffer : entity work.Framebuffer
     port map (
@@ -73,8 +82,7 @@ begin
     generic map (
       INPUT_CLOCK_HZ_G => 50_000_000,
       I2C_CLOCK_HZ_G   => I2C_CLOCK_HZ_C,
-      RESET_LOW_MS_G   => RESET_MS_C,
-      RESET_WAIT_MS_G  => RESET_MS_C
+      RESET_LOW_US_G   => RESET_US_C
     )
     port map (
       clk_i  => clk_s,
@@ -89,9 +97,6 @@ begin
       pgdown_ni => pgdown_n_s,
       draw_ni   => '1',
 
-      display_rst_no => open,
-      display_cs_no  => open,
-      display_dc_no  => open,
       display_scl_io => scl_s,
       display_sda_io => sda_s
     );
