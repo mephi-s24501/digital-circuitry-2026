@@ -18,28 +18,24 @@ entity avalon_stream_master is
         -- Очередь корректных заголовков.
         hdr_fifo_data_i  : in  std_logic_vector(63 downto 0);
         hdr_fifo_empty_i : in  std_logic;
-        hdr_fifo_full_i  : in  std_logic;
         hdr_fifo_count_i : in  std_logic_vector(10 downto 0);
         hdr_fifo_rd_en_o : out std_logic;
 
         -- Очередь заголовков пакетов с ошибками от slave.
         err_fifo_data_i  : in  std_logic_vector(63 downto 0);
         err_fifo_empty_i : in  std_logic;
-        err_fifo_full_i  : in  std_logic;
         err_fifo_count_i : in  std_logic_vector(10 downto 0);
         err_fifo_rd_en_o : out std_logic;
 
         -- Очередь заголовков пакетов с ошибками от FSM (ошибка ONFI PHY).
         fsm_err_fifo_data_i  : in  std_logic_vector(63 downto 0);
         fsm_err_fifo_empty_i : in  std_logic;
-        fsm_err_fifo_full_i  : in  std_logic;
         fsm_err_fifo_count_i : in  std_logic_vector(10 downto 0);
         fsm_err_fifo_rd_en_o : out std_logic;
 
         -- Очередь полезных данных корректных пакетов.
         data_fifo_data_i  : in  std_logic_vector(63 downto 0);
         data_fifo_empty_i : in  std_logic;
-        data_fifo_full_i  : in  std_logic;
         data_fifo_count_i : in  std_logic_vector(10 downto 0);
         data_fifo_rd_en_o : out std_logic;
 
@@ -91,8 +87,8 @@ architecture rtl of avalon_stream_master is
     constant HEADER_SRC_FSM_ERR_C   : std_logic_vector(1 downto 0) := "11";
     signal header_src_r : std_logic_vector(1 downto 0);
     -- Эти имена используются в FSM и на временных диаграммах.
-    alias from_error_fifo_reg     : std_logic is header_src_r(0);
-    alias from_fsm_error_fifo_reg : std_logic is header_src_r(1);
+    alias from_error_fifo_r     : std_logic is header_src_r(0);
+    alias from_fsm_error_fifo_r : std_logic is header_src_r(1);
 
     -- Одно слово и его признаки хранятся здесь до приёма получателем.
     signal data_r  : std_logic_vector(63 downto 0);
@@ -165,10 +161,10 @@ architecture rtl of avalon_stream_master is
 
 begin
     -- Читаем только ту очередь заголовков, из которой взят текущий пакет.
-    hdr_fifo_rd_en_o     <= header_read_cmb_s and not from_error_fifo_reg;
-    err_fifo_rd_en_o     <= header_read_cmb_s and from_error_fifo_reg and
-                            not from_fsm_error_fifo_reg;
-    fsm_err_fifo_rd_en_o <= header_read_cmb_s and from_fsm_error_fifo_reg;
+    hdr_fifo_rd_en_o     <= header_read_cmb_s and not from_error_fifo_r;
+    err_fifo_rd_en_o     <= header_read_cmb_s and from_error_fifo_r and
+                            not from_fsm_error_fifo_r;
+    fsm_err_fifo_rd_en_o <= header_read_cmb_s and from_fsm_error_fifo_r;
     data_fifo_rd_en_o    <= data_read_cmb_s;
     avlstm_dout_o          <= data_r;
     avlstm_valid_o         <= valid_r;
@@ -179,17 +175,17 @@ begin
 
     -- Данные выбранной очереди заголовков. Это мультиплексор, а не условие:
     -- результат нужен сразу в процессах захвата WORD 0 и WORD 1.
-    header_data_cmb_s <= fsm_err_fifo_data_i when from_fsm_error_fifo_reg = '1'
-                       else err_fifo_data_i when from_error_fifo_reg = '1'
+    header_data_cmb_s <= fsm_err_fifo_data_i when from_fsm_error_fifo_r = '1'
+                       else err_fifo_data_i when from_error_fifo_r = '1'
                        else hdr_fifo_data_i;
 
     -- Читаем заголовок, когда выбранная очередь не пуста.
     header_read_cmb_s <= '1'
         when state_master_state_r = READ_HEADERS_MASTER_STATE and
-             ((from_fsm_error_fifo_reg = '1' and fsm_err_fifo_empty_i = '0') or
-              (from_fsm_error_fifo_reg = '0' and from_error_fifo_reg = '1' and
+             ((from_fsm_error_fifo_r = '1' and fsm_err_fifo_empty_i = '0') or
+              (from_fsm_error_fifo_r = '0' and from_error_fifo_r = '1' and
                err_fifo_empty_i = '0') or
-              (from_error_fifo_reg = '0' and hdr_fifo_empty_i = '0'))
+              (from_error_fifo_r = '0' and hdr_fifo_empty_i = '0'))
         else '0';
 
     -- Регистр можно заполнить, когда он пуст или старое слово примут.
@@ -219,7 +215,7 @@ begin
                 when READ_HEADERS_MASTER_STATE =>
                     if header_read_cmb_s = '1' and hdr_word_cnt_r = "01" then
                         -- Для пакета из FIFO ошибок отправляем только его заголовок.
-                        if from_error_fifo_reg = '1' or
+                        if from_error_fifo_r = '1' or
                            payload_words_cnt_r = 0 then
                             state_master_state_r <= SEND_WORD_0_MASTER_STATE;
                         else
@@ -242,7 +238,7 @@ begin
 
                 when SEND_WORD_1_MASTER_STATE =>
                     if output_free_cmb_s = '1' then
-                        if from_error_fifo_reg = '1' or
+                        if from_error_fifo_r = '1' or
                            payload_words_cnt_r = 0 then
                             state_master_state_r <= FINISH_PACKET_MASTER_STATE;
                         else
@@ -476,7 +472,7 @@ begin
 
                 if state_master_state_r = SEND_WORD_1_MASTER_STATE then
                     if payload_words_cnt_r = 0 or
-                       from_error_fifo_reg = '1' then
+                       from_error_fifo_r = '1' then
                         eop_r <= '1';
                     end if;
 
