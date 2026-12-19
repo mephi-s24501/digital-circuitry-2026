@@ -64,14 +64,13 @@ set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
 set_global_assignment -name POWER_PRESET_COOLING_SOLUTION "23 MM HEAT SINK WITH 200 LFPM AIRFLOW"
 set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"
 set_global_assignment -name MIF_FILE Demo_Framebuffer_Memory.mif
-set_global_assignment -name QIP_FILE ip/Demo_Framebuffer_Memory.qip
+set_global_assignment -name QIP_FILE ../ip/demo/Demo_Framebuffer_Memory.qip
 set_global_assignment -name VHDL_FILE ../ip/i2c_master_flow_mmode_behavior.vhd
 set_global_assignment -name VHDL_FILE ../Onfi_Pkg.vhd
 set_global_assignment -name VHDL_FILE ../Command_Display_Pkg.vhd
 set_global_assignment -name VHDL_FILE ../Display_Driver.vhd
 set_global_assignment -name VHDL_FILE Command_Display_Demo.vhd
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 12
-set_location_assignment PIN_P2 -to rst_ni
 set_location_assignment PIN_M2 -to clk_i
 set_location_assignment PIN_P1 -to display_scl_io
 set_location_assignment PIN_L2 -to display_sda_io
@@ -85,7 +84,5 @@ set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -rise
 set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -fall
 set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -rise
 set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -fall
-set_location_assignment PIN_N6 -to ctrl_pgup_ni
-set_location_assignment PIN_N2 -to ctrl_draw_ni
-set_location_assignment PIN_N1 -to ctrl_pgdown_ni
+set_global_assignment -name QIP_FILE ../ip/demo/PLL.qip
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
