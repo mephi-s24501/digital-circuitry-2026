@@ -18,28 +18,24 @@ entity avalon_stream_master is
         -- Очередь корректных заголовков.
         hdr_fifo_data_i  : in  std_logic_vector(63 downto 0);
         hdr_fifo_empty_i : in  std_logic;
-        hdr_fifo_full_i  : in  std_logic;
         hdr_fifo_count_i : in  std_logic_vector(10 downto 0);
         hdr_fifo_rd_en_o : out std_logic;
 
         -- Очередь заголовков пакетов с ошибками от slave.
         err_fifo_data_i  : in  std_logic_vector(63 downto 0);
         err_fifo_empty_i : in  std_logic;
-        err_fifo_full_i  : in  std_logic;
         err_fifo_count_i : in  std_logic_vector(10 downto 0);
         err_fifo_rd_en_o : out std_logic;
 
         -- Очередь заголовков пакетов с ошибками от FSM (ошибка ONFI PHY).
         fsm_err_fifo_data_i  : in  std_logic_vector(63 downto 0);
         fsm_err_fifo_empty_i : in  std_logic;
-        fsm_err_fifo_full_i  : in  std_logic;
         fsm_err_fifo_count_i : in  std_logic_vector(10 downto 0);
         fsm_err_fifo_rd_en_o : out std_logic;
 
         -- Очередь полезных данных корректных пакетов.
         data_fifo_data_i  : in  std_logic_vector(63 downto 0);
         data_fifo_empty_i : in  std_logic;
-        data_fifo_full_i  : in  std_logic;
         data_fifo_count_i : in  std_logic_vector(10 downto 0);
         data_fifo_rd_en_o : out std_logic;
 
