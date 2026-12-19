@@ -75,9 +75,10 @@ architecture rtl of onfi_controller is
   -- 1 word = 8B
   -- FIFO_DEPTH[words] = 2**(FIFO_WIDTH)
   --
-  -- max data = 1023B (10 bit for length field)
-  --   => (2**7)*8=1024
-  --   => 7 is min value for data fifo
+  -- 10-bit length
+  --   => max data = 2**10 - 1 = 1023 B (maybe limit to 1016 B)
+  --   => max data < ceil(1023/8) words = 128 words = 2**7 words
+  --   => 7 is min value of width for data fifo
   --
   -- headers ... ?
 
