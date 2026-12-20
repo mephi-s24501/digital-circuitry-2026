@@ -161,7 +161,7 @@ Avalon Stream Slave принимает запросы, которые буфер
 
 #dozen_table(
   table(
-    columns: (1.45fr, 2fr),
+    columns: (auto, 2fr),
     stroke: 0.5pt,
     inset: 4pt,
     align: (left, left),
@@ -202,7 +202,7 @@ Avalon Stream Slave принимает запросы, которые буфер
 
 #dozen_image(
   "static/schematic_symbol.png",
-  width: 74%,
+  width: 115%,
   caption: [Условное графическое обозначение модуля `avalon_stream_master`],
 )
 
@@ -358,7 +358,7 @@ data_fifo ─> чтение и маски ───────┘
 
 #dozen_table(
   table(
-    columns: (2.45fr, 1.8fr, 0.85fr),
+    columns: (auto, 2.3fr, 0.85fr),
     stroke: 0.5pt,
     inset: 4pt,
     align: (left, left, left),
@@ -453,92 +453,120 @@ FIFO работают в обычном режиме чтения: принят�
 в интеграционном окружении дополнительно считаются фактические чтения каждой
 очереди.
 
+#set figure.caption(separator: [ -- ])
+
+#let compact-figure-refs(..labels) = context {
+  let numbers = labels.pos().map(label => counter(figure.where(kind: image)).at(label).first())
+  [#numbers.map(str).join(", ")]
+}
+
+#let wave-image(file, page: 1, width: 92%, caption: []) = figure(
+  supplement: "Рисунок",
+  numbering: "1",
+  caption: caption,
+  image(file, page: page, width: width),
+)
+
 #dozen_table(
   table(
-    columns: (auto, 1.15fr, 1.85fr),
+    columns: (0.1fr, 0.9fr, 1.6fr, 0.2fr),
     stroke: 0.5pt,
     inset: 4pt,
-    align: (center, left, left),
-    [*№*], [*Сценарий*], [*Проверяемые условия*],
+    align: (center, left, left, center),
+    [*№*], [*Сценарий*], [*Проверяемые условия*], [*Рис.*],
     [1], [Пакет без данных и остановка],
     [При наличии только `WORD 0` сигнал `valid = 0`; после прихода `WORD 1` выдаётся `WORD 0` с `sop = 1`, при `ready = 0` выход удерживается и `data_fifo` не читается; затем `WORD 1` с `eop = 1`],
+    [—],
     [2], [Задержка данных и маски],
     [При одном слове данных в `data_fifo` мастер ждёт в `WAIT_DATA`; после поступления всех слов выдаются 9 байт с `FIRST_MASK` и `LAST_MASK`, проверяется удержание при `ready = 0`; для пакета 1 байт обе маски применяются к одному байту],
+    [#compact-figure-refs(<fig:unit-test-2>, <fig:integration-test-2>)],
     [3], [Пакеты разной длины],
     [Пакеты 5, 8 и 16 байт: проверяются `LAST_MASK`, `sop` и `eop`, два слова данных последнего пакета],
+    [#compact-figure-refs(<fig:unit-test-3>, <fig:integration-test-3>)],
     [4], [Приоритет очередей и ошибки],
     [Одновременно готовы `hdr_fifo`, `err_fifo`, `fsm_err_fifo`; порядок выдачи `hdr` → `err` → `fsm_err`; пакеты ошибок заканчиваются `eop` на `WORD 1`, `data_fifo` не читается],
+    [#compact-figure-refs(<fig:unit-test-4-1>, <fig:unit-test-4-2>, <fig:integration-test-4-1>, <fig:integration-test-4-2>)],
     [5], [Последнее слово при длине 2, 3, 4, 6, 7 байт],
     [Для каждого пакета выдаются два слова заголовка и одно слово данных; `eop = 1` на слове данных, байты не искажаются],
+    [—],
     [6], [Сброс во время передачи],
     [После выдачи первого слова данных при `ready = 0` выход удерживается; асинхронный сброс сбрасывает активный пакет, `valid` и счётчики чтения; после снятия сброса передаётся новый пакет без данных, лишних передач нет],
+    [—],
   ),
   caption: [Сценарии unit- и интеграционного тестирования],
 )
 
-Все шесть сценариев пройдены в обоих окружениях. Unit-тест завершился на 1595 нс,
-интеграционный тест — на 2335 нс.
+#wave-image(
+  "static/wave_unit_test_2.pdf",
+  caption: [Временная диаграмма unit-теста, сценарий 2, интервал 195–435 нс],
+) <fig:unit-test-2>
 
-#dozen_table(
-  table(
-    columns: (auto, 1fr, 1fr),
-    stroke: 0.5pt,
-    inset: 4pt,
-    align: (center, center, center),
-    [*Тест*], [*Интервал unit-теста, нс*], [*Интервал интеграционного теста, нс*],
-    [1], [25–195], [25–295],
-    [2], [195–435], [295–665],
-    [3], [435–715], [665–1045],
-    [4], [715–925], [1045–1305],
-    [5], [925–1375], [1305–2005],
-    [6], [1375–1595], [2005–2335],
-  ),
-  caption: [Временные интервалы моделирования],
-)
+#wave-image(
+  "static/wave_unit_test_3.pdf",
+  caption: [Временная диаграмма unit-теста, сценарий 3, интервал 435–715 нс],
+) <fig:unit-test-3>
 
-Рост длительности интеграционного теста объясняется задержкой 2–3 такта на
-синхронизацию указателей `async_fifo`.
+#wave-image(
+  "static/wave_unit_test_4.pdf",
+  page: 1,
+  caption: [Временная диаграмма unit-теста, сценарий 4, интервал 715–925 нс],
+) <fig:unit-test-4-1>
 
-#dozen_image(
-  "static/wave_unit.pdf",
-  width: 92%,
-  caption: [Временная диаграмма unit-теста, лист 1],
-)
+#wave-image(
+  "static/wave_unit_test_4.pdf",
+  page: 2,
+  caption: [Временная диаграмма unit-теста, сценарий 4, интервал 715–925 нс],
+) <fig:unit-test-4-2>
 
-#{
-  set figure.caption(separator: [ -- ])
-  figure(
-    image("static/wave_unit.pdf", page: 2, width: 92%),
-    supplement: "Рисунок",
-    numbering: "1",
-    caption: [Временная диаграмма unit-теста, лист 2],
-  )
-}
+#wave-image(
+  "static/wave_integration_test_2.pdf",
+  caption: [Временная диаграмма интеграционного теста, сценарий 2, интервал 295–665 нс],
+) <fig:integration-test-2>
 
-#dozen_image(
-  "static/wave_integration.pdf",
-  width: 92%,
-  caption: [Временная диаграмма интеграционного теста, лист 1],
-)
+#wave-image(
+  "static/wave_integration_test_3.pdf",
+  caption: [Временная диаграмма интеграционного теста, сценарий 3, интервал 665–1045 нс],
+) <fig:integration-test-3>
 
-#{
-  set figure.caption(separator: [ -- ])
-  figure(
-    image("static/wave_integration.pdf", page: 2, width: 90%),
-    supplement: "Рисунок",
-    numbering: "1",
-    caption: [Временная диаграмма интеграционного теста, лист 2],
-  )
-}
+#wave-image(
+  "static/wave_integration_test_4.pdf",
+  page: 1,
+  caption: [Временная диаграмма интеграционного теста, сценарий 4, интервал 1045–1305 нс],
+) <fig:integration-test-4-1>
+
+#wave-image(
+  "static/wave_integration_test_4.pdf",
+  page: 2,
+  caption: [Временная диаграмма интеграционного теста, сценарий 4, интервал 1045–1305 нс],
+) <fig:integration-test-4-2>
 
 = Компиляция и синтез
 
 Модуль `avalon_stream_master` синтезирован в Quartus Prime 20.1.1 Lite для
 Cyclone 10 LP `10CL080YF780C6G`: синтез и размещение завершены успешно. Верхний
-уровень — сам модуль без внешних FIFO, временные ограничения не задавались,
-поэтому результаты Timing Analyzer для оценки рабочей частоты не использовались.
-Ресурсы: 424 логических элемента (< 1 %), 385 комбинационных функций,
-226 регистров, 0 блоков памяти, 0 PLL.
+уровень — сам модуль без внешних FIFO. Для Timing Analyzer подключён файл
+ограничений `avalon_stream_master.sdc`: задан такт `clk_i` с периодом 20 нс
+(50 МГц), асинхронный сброс `rst_ni` исключён из анализа, для внешних
+синхронных входов и выходов принят бюджет задержек 2.0 нс (max) и 0.5 нс (min).
+Результаты анализа приведены в таблице. Ресурсы: 424 логических элемента
+(< 1 %), 385 комбинационных функций, 226 регистров, 0 блоков памяти, 0 PLL.
+
+#dozen_table(
+  table(
+    columns: (1.25fr, 1.2fr, 0.95fr),
+    stroke: 0.5pt,
+    inset: 4pt,
+    align: (left, center, center),
+    [*Показатель*], [*Угол*], [*Значение*],
+    [Setup slack], [Slow 1200 мВ, 85 °C], [+4.471 нс],
+    [Hold slack], [Fast 1200 мВ, 0 °C], [+0.183 нс],
+    [Minimum pulse width slack], [Fast 1200 мВ, 0 °C], [+9.420 нс],
+    [Fmax], [Slow 1200 мВ, 85 °C], [64.4 МГц],
+    [TNS], [все углы], [0.000 нс],
+    [Неограниченные пути], [—], [0],
+  ),
+  caption: [Результаты Timing Analyzer для частоты 50 МГц],
+)
 
 #dozen_image(
   "static/compilation_report.png",
@@ -559,8 +587,8 @@ Cyclone 10 LP `10CL080YF780C6G`: синтез и размещение завер
 формирование `sop`/`eop` и управление потоком `valid`/`ready`. Все шесть
 сценариев пройдены в unit-тесте с поведенческими FIFO и в интеграционном тесте с
 реальными `async_fifo`. Синтез в Quartus Prime для Cyclone 10 LP выполнен
-успешно; модуль готов к использованию в составе контроллера с очередями
-`buffering`.
+успешно, временные ограничения 50 МГц выполнены с положительным slack; модуль
+готов к использованию в составе контроллера с очередями `buffering`.
 
 = Приложение
 
