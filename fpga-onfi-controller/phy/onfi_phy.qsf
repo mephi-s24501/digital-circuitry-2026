@@ -84,3 +84,7 @@ set_global_assignment -name VHDL_FILE src/fsm/phy_fsm.vhd
 set_global_assignment -name VHDL_FILE src/onfi_phy.vhd
 set_global_assignment -name VHDL_FILE src/onfi_phy_top.vhd
 set_global_assignment -name SDC_FILE onfi_phy.sdc
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
+set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
+set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
+set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top

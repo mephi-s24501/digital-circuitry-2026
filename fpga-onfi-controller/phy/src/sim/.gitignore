@@ -1,0 +1,7 @@
+# Артефакты Questa (сборку запускать во временном каталоге вне репозитория).
+modelsim.ini
+transcript
+vsim.wlf
+*.wlf
+work/
+nand_sim/

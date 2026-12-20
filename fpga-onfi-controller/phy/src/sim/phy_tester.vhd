@@ -8,19 +8,22 @@ library work;
 
 -- Сквозной тестер `onfi_phy` через FIFO-интерфейс FSM.
 --
--- Тестер общается с PHY только через FIFO-порты FSM-стороны:
+-- Тестер общается с PHY через FIFO-порты FSM-стороны:
 --   HDR_IN / PAYLOAD_IN   — запись;
 --   HDR_OUT / RDATA       — чтение.
 -- Сценарий покрывает все команды PHY в async и sync, переходы режимов,
--- Repeat Bytes, tCCS, границы 64-битных слов и таймаут R/B#.
+-- Repeat Bytes, tCCS, границы 64-битных слов, таймаут R/B# и стартовый tCS.
 --
--- `rb_n_i` нужен только для проверки, что PHY не публикует HDR_OUT раньше
--- готовности NAND, и для сценария таймаута.
+-- `rb_n_i` нужен для проверки, что PHY не публикует HDR_OUT раньше
+-- готовности NAND, и для сценария таймаута. `ce_n_i`/`we_n_i` — только для
+-- проверки стартового интервала CE# low -> WE# rising после общего сброса.
 entity phy_tester is
   port (
     clk_i  : in std_logic;
     rst_ni : in std_logic;
     rb_n_i : in std_logic;
+    ce_n_i : in std_logic;
+    we_n_i : in std_logic;
 
     rb_force_low_o   : out std_logic;
     rb_force_ready_o : out std_logic;
@@ -49,7 +52,6 @@ end entity;
 
 architecture sim of phy_tester is
 
-  constant C_POWER_UP_TIME_C     : time := 60 us;
   constant C_TXN_TIMEOUT_C       : time := 20 ms;
   constant C_PARAM_PAGE_LEN_C    : natural := 256;
   constant C_PARAM_PAGE_SUM_C    : natural := 6129;  -- сумма 256 байт эталонной Parameter Page
@@ -430,6 +432,37 @@ begin
       read_rdata_bytes(bytes1(expected));
     end procedure;
 
+    -- Проверка tCS после общего сброса: первый заголовок уже лежит в HDR_IN,
+    -- но PHY обязан выдержать CE# low -> WE# rising не менее 70 нс.
+    procedure wait_startup_tcs is
+      variable start_v : time;
+    begin
+      start_v := now;
+      while ce_n_i /= '0' loop
+        assert now - start_v < 10 us
+          report "Startup: CE# did not assert after reset" severity failure;
+        wait until rising_edge(clk_i);
+      end loop;
+      while we_n_i /= '0' loop
+        assert now - start_v < 20 us
+          report "Startup: WE# did not assert for first command" severity failure;
+        wait until rising_edge(clk_i);
+      end loop;
+      while we_n_i /= '1' loop
+        assert now - start_v < 30 us
+          report "Startup: WE# did not release after first command" severity failure;
+        wait until rising_edge(clk_i);
+      end loop;
+      assert ce_n_i = '0'
+        report "Startup: CE# released before first WE# rising" severity failure;
+      assert ce_n_i'last_event >= 70 ns
+        report "Startup tCS violation: CE# setup to WE# rising = " &
+               time'image(ce_n_i'last_event)
+        severity failure;
+      report "Startup tCS OK: CE# setup to WE# rising = " &
+             time'image(ce_n_i'last_event) severity note;
+    end procedure;
+
     -- Ускоренная проверка Block Erase: команда реально уходит в NAND-модель,
     -- но ожидание R/B# маскируется, чтобы не моделировать tBERS = 10…30 мс.
     procedure block_erase_fast(id : natural; row : natural) is
@@ -458,10 +491,11 @@ begin
     rb_force_low_s       <= '0';
 
     wait until rst_ni = '1';
-    wait for C_POWER_UP_TIME_C;
 
-    -- 1. Async: Reset, Read Status, Read ID, Read Parameter Page.
+    -- 1. Общий сброс: заголовок ставится в очередь сразу после снятия сброса.
+    -- PHY должен выдержать стартовый tCS перед первым WE#.
     push_header(1, x"FF", x"00", '0', 0, 0, 0);
+    wait_startup_tcs;
     expect_header(1, '0', 0);
 
     read_status(2, x"E0");

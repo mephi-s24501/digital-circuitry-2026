@@ -194,6 +194,8 @@ begin
       clk_i  => clk_logic_s,
       rst_ni => rst_n_s,
       rb_n_i => phy_rb_n_s,
+      ce_n_i => nand_ce_n_s,
+      we_n_i => nand_clk_we_n_s,
 
       rb_force_low_o   => rb_force_low_s,
       rb_force_ready_o => rb_force_ready_s,

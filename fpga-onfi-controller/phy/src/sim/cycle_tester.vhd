@@ -638,7 +638,7 @@ begin
     read_page_sync;
 
     report "TEST PASSED" severity note;
-    std.env.finish;
+    wait;
   end process;
 
 end architecture;
