@@ -61,6 +61,7 @@ architecture sim of CycleTester is
 
   constant C_ASYNC_PAGE_START_C : byte_t := x"10";
   constant C_SYNC_PAGE_START_C  : byte_t := x"20";
+  constant C_SYNC_DELAYED_START_C : byte_t := x"40";
 
   signal mode_ss_s : std_logic := '0';
 
@@ -69,17 +70,24 @@ architecture sim of CycleTester is
   signal tx_index_s : natural range 0 to 256 := 0;
   signal tx_active_s : std_logic := '0';
   signal tx_new_s    : std_logic := '0';
+  signal tx_valid_s  : std_logic;
+  signal tx_gate_s   : std_logic := '1';
 
   signal rx_buffer_s : byte_array_t(0 to 255) := (others => (others => '0'));
   signal rx_count_s  : natural range 0 to 256 := 0;
   signal rx_clear_s  : std_logic := '0';
+  signal rx_ready_s  : std_logic := '1';
+  signal rx_backpressure_s : std_logic := '0';
+  signal rx_stall_s  : std_logic := '0';
+  signal bp_count_s  : natural range 0 to 6 := 0;
 
 begin
 
   mode_ss_o <= mode_ss_s;
-  rx_ready_o <= '1';
+  rx_ready_o <= rx_ready_s;
   tx_data_o  <= tx_queue_s(tx_index_s);
-  tx_valid_o <= tx_active_s;
+  tx_valid_s <= tx_active_s and tx_gate_s;
+  tx_valid_o <= tx_valid_s;
 
   -- Передача байт в cycle-движки.
   tx_process : process (clk_i, rst_ni)
@@ -89,10 +97,38 @@ begin
     elsif rising_edge(clk_i) then
       if tx_new_s = '1' then
         tx_index_s <= 0;
-      elsif tx_active_s = '1' and tx_ready_i = '1' then
+      elsif tx_valid_s = '1' and tx_ready_i = '1' then
         if tx_index_s + 1 < tx_len_s then
           tx_index_s <= tx_index_s + 1;
         end if;
+      end if;
+    end if;
+  end process;
+
+  -- Управляемые паузы rx_ready для проверки backpressure Sync DOUT.
+  rx_backpressure_clock : process (clk_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      bp_count_s <= 0;
+      rx_ready_s <= '1';
+    elsif rising_edge(clk_i) then
+      if rx_stall_s = '1' then
+        rx_ready_s <= '0';
+      elsif rx_backpressure_s = '1' then
+        -- Период 7 тактов: 3 такта паузы, 4 такта готовности.
+        if bp_count_s = 6 then
+          bp_count_s <= 0;
+        else
+          bp_count_s <= bp_count_s + 1;
+        end if;
+        if bp_count_s < 3 then
+          rx_ready_s <= '0';
+        else
+          rx_ready_s <= '1';
+        end if;
+      else
+        bp_count_s <= 0;
+        rx_ready_s <= '1';
       end if;
     end if;
   end process;
@@ -105,9 +141,11 @@ begin
     elsif rising_edge(clk_i) then
       if rx_clear_s = '1' then
         rx_count_s <= 0;
-      elsif rx_valid_i = '1' then
-        rx_buffer_s(rx_count_s) <= rx_data_i;
-        rx_count_s <= rx_count_s + 1;
+      elsif rx_valid_i = '1' and rx_ready_s = '1' then
+        if rx_count_s < 256 then
+          rx_buffer_s(rx_count_s) <= rx_data_i;
+          rx_count_s <= rx_count_s + 1;
+        end if;
       end if;
     end if;
   end process;
@@ -227,7 +265,7 @@ begin
       wait until rising_edge(clk_i);
     end procedure;
 
-    procedure sync_cycle(
+    procedure sync_cycle_begin(
       kind     : onfi_cycle_t;
       len      : natural;
       delay_ns : natural;
@@ -249,13 +287,45 @@ begin
       req_sync_o.start    <= '1';
       wait until rising_edge(clk_i);
       req_sync_o.start    <= '0';
-      loop
+    end procedure;
+
+    procedure sync_cycle_wait(
+      expect_error : boolean;
+      context_msg  : string
+    ) is
+      variable done_v : boolean := false;
+    begin
+      for timeout_i in 0 to 20000 loop
         wait until rising_edge(clk_i);
-        exit when rsp_sync_i.done = '1';
+        if rsp_sync_i.done = '1' then
+          done_v := true;
+          exit;
+        end if;
       end loop;
-      assert rsp_sync_i.error = '0'
-        report "Sync cycle error" severity failure;
+      assert done_v
+        report "Sync cycle timeout: " & context_msg
+        severity failure;
+      if expect_error then
+        assert rsp_sync_i.error = '1'
+          report "Sync cycle expected error: " & context_msg
+          severity failure;
+      else
+        assert rsp_sync_i.error = '0'
+          report "Sync cycle unexpected error: " & context_msg
+          severity failure;
+      end if;
       wait until rising_edge(clk_i);
+    end procedure;
+
+    procedure sync_cycle(
+      kind     : onfi_cycle_t;
+      len      : natural;
+      delay_ns : natural;
+      rep      : std_logic
+    ) is
+    begin
+      sync_cycle_begin(kind, len, delay_ns, rep);
+      sync_cycle_wait(false, "sync cycle");
     end procedure;
 
     -- Обёртки над отдельными циклами.
@@ -550,10 +620,33 @@ begin
       wait_rb_ready;
     end procedure;
 
-    procedure read_page_sync is
+    -- Программирование страницы с задержкой tx_valid на старте DIN:
+    -- SyncDinCycleFsm должен ждать в ALIGN2, не запускать DATA/DQS и затем
+    -- корректно передать весь payload, когда tx_valid появится.
+    procedure program_page_sync_delayed_tx is
+    begin
+      sync_cmd(x"80");
+      sync_addr_5(x"00", x"00", x"02", x"00", x"00");
+      sync_idle(200);
+      set_tx_pattern(8, C_SYNC_DELAYED_START_C);
+      tx_gate_s <= '0';
+      sync_cycle_begin(CYCLE_DIN, 8, 0, '0');
+      wait for 350 ns;
+      assert rsp_sync_i.done = '0'
+        report "Sync DIN: cycle must not finish without tx_valid"
+        severity failure;
+      tx_gate_s <= '1';
+      sync_cycle_wait(false, "Sync DIN delayed tx_valid");
+      tx_active_s <= '0';
+      sync_cmd(x"10");
+      wait for 300 ns;
+      wait_rb_ready;
+    end procedure;
+
+    procedure read_page_sync(page : byte_t; first : byte_t) is
     begin
       sync_cmd(x"00");
-      sync_addr_5(x"00", x"00", x"01", x"00", x"00");
+      sync_addr_5(x"00", x"00", page, x"00", x"00");
       sync_cmd(x"30");
       -- tWB: дать R/B# успеть стать busy, затем ждать tR.
       wait for 300 ns;
@@ -571,11 +664,59 @@ begin
              to_hstring(rx_buffer_s(6)) & " " & to_hstring(rx_buffer_s(7));
       for i in 0 to 7 loop
         assert rx_buffer_s(i) =
-               conv_std_logic_vector(conv_integer(C_SYNC_PAGE_START_C) + i, 8)
+               conv_std_logic_vector(conv_integer(first) + i, 8)
           report "Sync Page Read: byte " & integer'image(i) &
                  " mismatch, got " & to_hstring(rx_buffer_s(i))
           severity failure;
       end loop;
+    end procedure;
+
+    -- Пропажа tx_valid уже в DATA (в т.ч. Repeat Bytes): цикл должен
+    -- завершиться с error=1, не передавая stale repeat_hold.
+    procedure test_sync_din_missing_mid(
+      rep : std_logic;
+      len : natural
+    ) is
+      variable fired_v : natural := 0;
+    begin
+      if rep = '1' then
+        set_tx_const(len, x"A5");
+      else
+        set_tx_const(len, x"5A");
+      end if;
+      tx_gate_s <= '1';
+      sync_cycle_begin(CYCLE_DIN, len, 0, rep);
+      while fired_v = 0 loop
+        wait until rising_edge(clk_i);
+        if tx_valid_s = '1' and tx_ready_i = '1' then
+          fired_v := fired_v + 1;
+        end if;
+      end loop;
+      tx_gate_s <= '0';
+      sync_cycle_wait(true, "Sync DIN missing tx_valid mid-DATA");
+      tx_gate_s <= '1';
+      tx_active_s <= '0';
+      wait until rising_edge(clk_i);
+    end procedure;
+
+    -- Переполнение skid-буфера Sync DOUT при длительной паузе rx_ready:
+    -- должен появиться error=1, а не тихая потеря байта.
+    procedure test_sync_dout_overflow is
+    begin
+      sync_cmd(x"EC");
+      sync_addr(x"00");
+      wait_rb_ready;
+      sync_idle(200);
+      rx_clear_s <= '1';
+      wait until rising_edge(clk_i);
+      rx_clear_s <= '0';
+      rx_stall_s <= '1';
+      wait until rising_edge(clk_i);
+      sync_cycle_begin(CYCLE_DOUT, 8, 0, '0');
+      sync_cycle_wait(true, "Sync DOUT skid buffer overflow");
+      rx_stall_s <= '0';
+      wait until rising_edge(clk_i);
+      wait for 100 ns;
     end procedure;
 
     -- Граничные случаи: len=0 для DOUT/DIN и delay_ns=0 для IDLE.
@@ -636,7 +777,22 @@ begin
     set_features_sync;
     read_status_sync;
     program_page_sync;
-    read_page_sync;
+    read_page_sync(x"01", C_SYNC_PAGE_START_C);
+
+    -- Sync DOUT с периодическими паузами rx_ready (skid-буфер).
+    rx_backpressure_s <= '1';
+    read_page_sync(x"01", C_SYNC_PAGE_START_C);
+    rx_backpressure_s <= '0';
+    wait until rising_edge(clk_i);
+
+    -- Sync DIN с пропажей tx_valid на старте ALIGN2/ALIGN1.
+    program_page_sync_delayed_tx;
+    read_page_sync(x"02", C_SYNC_DELAYED_START_C);
+
+    -- Нарушение контракта tx_valid в середине DATA и переполнение DOUT.
+    test_sync_din_missing_mid('0', 6);
+    test_sync_din_missing_mid('1', 4);
+    test_sync_dout_overflow;
 
     report "TEST PASSED" severity note;
     wait;

@@ -18,6 +18,7 @@ entity SyncDinCycleFsm is
     len_i    : in  natural range 0 to 65535;
     repeat_i : in  std_logic;
     done_o   : out std_logic;
+    error_o  : out std_logic;
 
     tx_data_i  : in  byte_t;
     tx_valid_i : in  std_logic;
@@ -55,10 +56,12 @@ architecture rtl of SyncDinCycleFsm is
   signal tail_cnt_s   : natural range 0 to 3;
   signal post_cnt_s   : natural range 0 to 15;
   signal done_s       : std_logic;
+  signal error_s      : std_logic;
 
   signal dq_h_s : byte_t;
   signal dq_l_s : byte_t;
   signal repeat_hold_s        : byte_t;
+  signal repeat_hold_valid_s  : std_logic;
   signal dq_h_pending_s       : byte_t;
   signal dq_h_pending_valid_s : std_logic;
 
@@ -79,6 +82,7 @@ architecture rtl of SyncDinCycleFsm is
   signal last_fetch_cmb_s : std_logic;
   signal post_last_cmb_s  : std_logic;
   signal zero_len_cmb_s   : std_logic;
+  signal data_missing_cmb_s : std_logic;
 
 begin
 
@@ -109,7 +113,17 @@ begin
       else '0';
 
   fetch_l_cmb_s <= need_l_cmb_s and tx_valid_i;
-  fetch_h_cmb_s <= need_h_cmb_s and (tx_valid_i or repeat_i);
+  fetch_h_cmb_s <= '1' when need_h_cmb_s = '1' and
+      ((repeat_i = '0' and tx_valid_i = '1') or
+       (repeat_i = '1' and repeat_hold_valid_s = '1')) else '0';
+
+  -- В DATA пропажа байта на нужном слоте — нарушение контракта потока.
+  -- В ALIGN2 отсутствие tx_valid просто удерживает DQS в преамбуле.
+  data_missing_cmb_s <= '1' when state_s = DATA_STATE and bytes_left_s > 0 and
+      ((onfi_rise_tick_cmb_s = '1' and tx_valid_i = '0') or
+       (onfi_fall_tick_cmb_s = '1' and
+        ((repeat_i = '0' and tx_valid_i = '0') or
+         (repeat_i = '1' and repeat_hold_valid_s = '0')))) else '0';
 
   last_fetch_cmb_s <= '1' when
       (fetch_l_cmb_s = '1' or fetch_h_cmb_s = '1') and
@@ -119,6 +133,7 @@ begin
   tx_ready_o <= '1' when need_l_cmb_s = '1' or
                          (need_h_cmb_s = '1' and repeat_i = '0') else '0';
   done_o     <= done_s;
+  error_o    <= error_s;
 
   -- Процесс 1. Синхронизация clk_onfi и детект фронтов.
   onfi_edge_clock : process (clk_i, rst_ni) is
@@ -157,12 +172,14 @@ begin
         end if;
 
       elsif (state_s = ALIGN2_STATE) then
-        if (onfi_rise_tick_cmb_s = '1') then
+        if (onfi_rise_tick_cmb_s = '1' and fetch_l_cmb_s = '1') then
           state_s <= DATA_STATE;
         end if;
 
       elsif (state_s = DATA_STATE) then
         if (onfi_fall_tick_cmb_s = '1' and tail_cnt_s = 1) then
+          state_s <= POSTAMBLE_STATE;
+        elsif (error_s = '1' or data_missing_cmb_s = '1') then
           state_s <= POSTAMBLE_STATE;
         end if;
 
@@ -214,6 +231,9 @@ begin
       if (state_s = DATA_STATE and onfi_fall_tick_cmb_s = '1' and
           tail_cnt_s = 1) then
         post_cnt_s <= T_WPST_PERIODS_C;
+      elsif (state_s = DATA_STATE and
+             (data_missing_cmb_s = '1' or error_s = '1')) then
+        post_cnt_s <= T_WPST_PERIODS_C;
       elsif (state_s = POSTAMBLE_STATE and onfi_fall_tick_cmb_s = '1' and
              post_cnt_s > 1) then
         post_cnt_s <= post_cnt_s - 1;
@@ -237,10 +257,15 @@ begin
   repeat_hold_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      repeat_hold_s <= (others => '0');
+      repeat_hold_s       <= (others => '0');
+      repeat_hold_valid_s <= '0';
     elsif rising_edge(clk_i) then
-      if (fetch_l_cmb_s = '1' and repeat_i = '1') then
-        repeat_hold_s <= tx_data_i;
+      if (state_s = IDLE_STATE and start_i = '1') then
+        repeat_hold_s       <= (others => '0');
+        repeat_hold_valid_s <= '0';
+      elsif (fetch_l_cmb_s = '1' and repeat_i = '1') then
+        repeat_hold_s       <= tx_data_i;
+        repeat_hold_valid_s <= '1';
       end if;
     end if;
   end process repeat_hold_clock;
@@ -307,7 +332,21 @@ begin
     end if;
   end process done_clock;
 
-  -- Процесс 10. Формирование шины.
+  -- Процесс 10. Признак ошибки: пропажа tx_valid в DATA.
+  error_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      error_s <= '0';
+    elsif rising_edge(clk_i) then
+      if (state_s = IDLE_STATE and start_i = '1') then
+        error_s <= '0';
+      elsif (state_s = DATA_STATE and data_missing_cmb_s = '1') then
+        error_s <= '1';
+      end if;
+    end if;
+  end process error_clock;
+
+  -- Процесс 11. Формирование шины.
   -- Комбинационно, чтобы DQ/DQS менялись сразу после tick, без лишнего такта.
   bus_comb : process (state_s, dq_h_s, dq_l_s)
   begin

@@ -79,6 +79,17 @@ architecture rtl of SyncDoutCycleFsm is
   signal rx_data_s  : byte_t;
   signal rx_valid_s : std_logic;
 
+  -- Skid-буфер на 2 байта сверх выходного регистра.
+  signal skid_data0_s : byte_t;
+  signal skid_data1_s : byte_t;
+  signal skid_count_s : natural range 0 to 2;
+
+  -- Сколько байт реально захвачено с DQS (не больше len_i).
+  signal bytes_captured_s : natural range 0 to 65535;
+
+  signal capture_cmb_s   : std_logic;
+  signal overflow_cmb_s  : std_logic;
+
   signal onfi_meta_s : std_logic;
   signal onfi_sync_s : std_logic;
   signal onfi_prev_s : std_logic;
@@ -110,9 +121,17 @@ begin
   onfi_rise_tick_cmb_s <= onfi_sync_s and not onfi_prev_s;
   onfi_fall_tick_cmb_s <= (not onfi_sync_s) and onfi_prev_s;
 
+  capture_cmb_s <= '1' when schedule_cmb_s = '1' and
+                            bytes_captured_s < len_i else '0';
+  overflow_cmb_s <= '1' when capture_cmb_s = '1' and
+                             rx_valid_s = '1' and skid_count_s = 2 and
+                             rx_ready_i = '0' else '0';
+
   zero_len_cmb_s      <= '1' when (len_i = 0) else '0';
-  receiver_done_cmb_s <= '1' when (bytes_done_s = len_i and rx_valid_s = '0')
-                         else '0';
+  receiver_done_cmb_s <= '1' when (bytes_done_s = len_i and
+                                   bytes_captured_s = len_i and
+                                   rx_valid_s = '0' and
+                                   skid_count_s = 0) else '0';
   turn_done_cmb_s     <= '1' when (turn_timer_s = 1) else '0';
   rel_done_cmb_s      <= '1' when (rel_timer_s = 1) else '0';
   end_done_cmb_s      <= '1' when (end_cnt_s = 1) else '0';
@@ -174,7 +193,7 @@ begin
       elsif (state_s = DATA_STATE) then
         if (receiver_done_cmb_s = '1') then
           state_s <= END_STATE;
-        elsif (error_s = '1') then
+        elsif (error_s = '1' or overflow_cmb_s = '1') then
           state_s <= END_STATE;
         end if;
 
@@ -220,7 +239,8 @@ begin
     elsif rising_edge(clk_i) then
       -- Сначала проверяем, нужно ли загрузить новое значение таймера.
       if (state_s = DATA_STATE and
-          (receiver_done_cmb_s = '1' or error_s = '1')) then
+          (receiver_done_cmb_s = '1' or error_s = '1' or
+           overflow_cmb_s = '1')) then
         end_cnt_s <= T_CKWR_PERIODS_C;
       else
         -- Обычный счёт без дублирования по состояниям.
@@ -274,8 +294,10 @@ begin
       if (state_s = IDLE_STATE and start_i = '1') then
         dqs_wait_s <= 0;
       elsif (state_s = DATA_STATE) then
-        if (schedule_cmb_s = '1' or dqs_rise_cmb_s = '1' or
-            dqs_fall_cmb_s = '1') then
+        if (bytes_captured_s = len_i) then
+          dqs_wait_s <= 0;
+        elsif (schedule_cmb_s = '1' or dqs_rise_cmb_s = '1' or
+               dqs_fall_cmb_s = '1') then
           dqs_wait_s <= 0;
         elsif (dqs_wait_s /= DQS_TIMEOUT_CYCLES_C - 1) then
           dqs_wait_s <= dqs_wait_s + 1;
@@ -284,53 +306,102 @@ begin
     end if;
   end process dqs_wait_clock;
 
-  -- Процесс 9. Захват принятого байта.
-  rx_data_clock : process (clk_i, rst_ni) is
+  -- Процесс 9. Выходной регистр и skid-буфер (2 байта).
+  rx_buffer_clock : process (clk_i, rst_ni) is
+    variable out_data_v   : byte_t;
+    variable out_valid_v  : std_logic;
+    variable skid0_v      : byte_t;
+    variable skid1_v      : byte_t;
+    variable skid_count_v : natural range 0 to 2;
+    variable capture_v    : byte_t;
   begin
     if (rst_ni = '0') then
-      rx_data_s <= (others => '0');
+      rx_data_s        <= (others => '0');
+      rx_valid_s       <= '0';
+      skid_data0_s     <= (others => '0');
+      skid_data1_s     <= (others => '0');
+      skid_count_s     <= 0;
+      bytes_captured_s <= 0;
     elsif rising_edge(clk_i) then
-      if (state_s = DATA_STATE and schedule_cmb_s = '1') then
-        if (dqs_fall_cmb_s = '1') then
-          rx_data_s <= dq_in_l_i;
-        else
-          rx_data_s <= dq_in_h_i;
+      out_data_v   := rx_data_s;
+      out_valid_v  := rx_valid_s;
+      skid0_v      := skid_data0_s;
+      skid1_v      := skid_data1_s;
+      skid_count_v := skid_count_s;
+
+      if (state_s = IDLE_STATE and start_i = '1') then
+        out_data_v        := (others => '0');
+        out_valid_v       := '0';
+        skid0_v           := (others => '0');
+        skid1_v           := (others => '0');
+        skid_count_v      := 0;
+        bytes_captured_s  <= 0;
+      else
+        -- Приём байта downstream.
+        if (out_valid_v = '1' and rx_ready_i = '1') then
+          out_valid_v := '0';
+        end if;
+
+        -- Продвижение skid-буфера в выходной регистр.
+        if (out_valid_v = '0' and skid_count_v > 0) then
+          out_data_v  := skid0_v;
+          out_valid_v := '1';
+          if (skid_count_v = 2) then
+            skid0_v := skid1_v;
+            skid1_v := (others => '0');
+          else
+            skid0_v := (others => '0');
+          end if;
+          skid_count_v := skid_count_v - 1;
+        end if;
+
+        -- Захват нового байта с DQS.
+        if (capture_cmb_s = '1') then
+          if (dqs_fall_cmb_s = '1') then
+            capture_v := dq_in_l_i;
+          else
+            capture_v := dq_in_h_i;
+          end if;
+
+          if (out_valid_v = '0') then
+            out_data_v  := capture_v;
+            out_valid_v := '1';
+            bytes_captured_s <= bytes_captured_s + 1;
+          elsif (skid_count_v < 2) then
+            if (skid_count_v = 0) then
+              skid0_v := capture_v;
+            else
+              skid1_v := capture_v;
+            end if;
+            skid_count_v := skid_count_v + 1;
+            bytes_captured_s <= bytes_captured_s + 1;
+          end if;
         end if;
       end if;
-    end if;
-  end process rx_data_clock;
 
-  -- Процесс 10. Готовность принятого байта.
-  rx_valid_clock : process (clk_i, rst_ni) is
-  begin
-    if (rst_ni = '0') then
-      rx_valid_s <= '0';
-    elsif rising_edge(clk_i) then
-      if (rx_valid_s = '1' and rx_ready_i = '1') then
-        rx_valid_s <= '0';
-      elsif (state_s = IDLE_STATE and start_i = '1') then
-        rx_valid_s <= '0';
-      elsif (state_s = DATA_STATE and schedule_cmb_s = '1') then
-        rx_valid_s <= '1';
-      end if;
+      rx_data_s    <= out_data_v;
+      rx_valid_s   <= out_valid_v;
+      skid_data0_s <= skid0_v;
+      skid_data1_s <= skid1_v;
+      skid_count_s <= skid_count_v;
     end if;
-  end process rx_valid_clock;
+  end process rx_buffer_clock;
 
-  -- Процесс 11. Счётчик принятых байт.
+  -- Процесс 10. Счётчик фактически принятых downstream байт.
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
       bytes_done_s <= 0;
     elsif rising_edge(clk_i) then
-      if (rx_valid_s = '1' and rx_ready_i = '1') then
-        bytes_done_s <= bytes_done_s + 1;
-      elsif (state_s = IDLE_STATE and start_i = '1') then
+      if (state_s = IDLE_STATE and start_i = '1') then
         bytes_done_s <= 0;
+      elsif (rx_valid_s = '1' and rx_ready_i = '1') then
+        bytes_done_s <= bytes_done_s + 1;
       end if;
     end if;
   end process bytes_done_clock;
 
-  -- Процесс 12. Признак ошибки/таймаута DQS.
+  -- Процесс 11. Признак ошибки/таймаута DQS/переполнения буфера.
   error_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
@@ -338,7 +409,11 @@ begin
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and start_i = '1') then
         error_s <= '0';
-      elsif (state_s = DATA_STATE and schedule_cmb_s = '0' and
+      elsif (state_s = DATA_STATE and overflow_cmb_s = '1') then
+        error_s <= '1';
+      elsif (state_s = DATA_STATE and
+             bytes_captured_s /= len_i and
+             schedule_cmb_s = '0' and
              dqs_rise_cmb_s = '0' and dqs_fall_cmb_s = '0' and
              dqs_wait_s = DQS_TIMEOUT_CYCLES_C - 1) then
         error_s <= '1';

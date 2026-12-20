@@ -87,6 +87,7 @@ architecture rtl of CycleSync is
 
   signal tx_ready_cmd_adr_s : std_logic;
   signal tx_ready_din_s     : std_logic;
+  signal error_din_s        : std_logic;
 
   signal rx_data_dout_s  : byte_t;
   signal rx_valid_dout_s : std_logic;
@@ -209,6 +210,8 @@ begin
       elsif (state_s = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
         if (kind_s = CYCLE_DOUT) then
           error_s <= error_dout_s;
+        elsif (kind_s = CYCLE_DIN) then
+          error_s <= error_din_s;
         else
           error_s <= '0';
         end if;
@@ -273,6 +276,7 @@ begin
       len_i      => len_s,
       repeat_i   => repeat_s,
       done_o     => done_din_s,
+      error_o    => error_din_s,
       tx_data_i  => tx_data_i,
       tx_valid_i => tx_valid_i,
       tx_ready_o => tx_ready_din_s,
