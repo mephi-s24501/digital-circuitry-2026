@@ -1,6 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 use std.env.all;
 
 library work;
@@ -166,7 +167,7 @@ begin
     procedure set_tx_pattern(len : natural; first : byte_t) is
     begin
       for i in 0 to len - 1 loop
-        tx_queue_s(i) <= std_logic_vector(unsigned(first) + to_unsigned(i, 8));
+        tx_queue_s(i) <= conv_std_logic_vector(conv_integer(first) + i, 8);
       end loop;
       tx_len_s    <= len;
       tx_active_s <= '1';
@@ -529,7 +530,7 @@ begin
         severity failure;
       for i in 0 to 7 loop
         assert rx_buffer_s(i) =
-               std_logic_vector(unsigned(C_ASYNC_PAGE_START_C) + to_unsigned(i, 8))
+               conv_std_logic_vector(conv_integer(C_ASYNC_PAGE_START_C) + i, 8)
           report "Async Page Read: byte " & integer'image(i) &
                  " mismatch, got " & to_hstring(rx_buffer_s(i))
           severity failure;
@@ -570,7 +571,7 @@ begin
              to_hstring(rx_buffer_s(6)) & " " & to_hstring(rx_buffer_s(7));
       for i in 0 to 7 loop
         assert rx_buffer_s(i) =
-               std_logic_vector(unsigned(C_SYNC_PAGE_START_C) + to_unsigned(i, 8))
+               conv_std_logic_vector(conv_integer(C_SYNC_PAGE_START_C) + i, 8)
           report "Sync Page Read: byte " & integer'image(i) &
                  " mismatch, got " & to_hstring(rx_buffer_s(i))
           severity failure;

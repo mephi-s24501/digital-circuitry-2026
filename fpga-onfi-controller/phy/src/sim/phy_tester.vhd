@@ -1,6 +1,7 @@
 library ieee;
   use ieee.std_logic_1164.all;
-  use ieee.numeric_std.all;
+  use ieee.std_logic_arith.all;
+  use ieee.std_logic_unsigned.all;
   use std.env.all;
 
 library work;
@@ -72,7 +73,7 @@ architecture sim of PhyTester is
     variable result_v : byte_array_t(0 to len - 1);
   begin
     for i in 0 to len - 1 loop
-      result_v(i) := std_logic_vector(to_unsigned((first + i) mod 256, 8));
+      result_v(i) := conv_std_logic_vector((first + i) mod 256, 8);
     end loop;
     return result_v;
   end function;
@@ -128,35 +129,35 @@ architecture sim of PhyTester is
   -- Адрес NAND: COLUMN (2 байта) + ROW (3 байта), младший байт первым.
   function addr5(col, row : natural) return byte_array_t is
     variable result_v : byte_array_t(0 to 4);
-    variable col_v   : unsigned(15 downto 0) := to_unsigned(col, 16);
-    variable row_v   : unsigned(23 downto 0) := to_unsigned(row, 24);
+    variable col_v   : std_logic_vector(15 downto 0) := conv_std_logic_vector(col, 16);
+    variable row_v   : std_logic_vector(23 downto 0) := conv_std_logic_vector(row, 24);
   begin
-    result_v(0) := std_logic_vector(col_v(7 downto 0));
-    result_v(1) := std_logic_vector(col_v(15 downto 8));
-    result_v(2) := std_logic_vector(row_v(7 downto 0));
-    result_v(3) := std_logic_vector(row_v(15 downto 8));
-    result_v(4) := std_logic_vector(row_v(23 downto 16));
+    result_v(0) := col_v(7 downto 0);
+    result_v(1) := col_v(15 downto 8);
+    result_v(2) := row_v(7 downto 0);
+    result_v(3) := row_v(15 downto 8);
+    result_v(4) := row_v(23 downto 16);
     return result_v;
   end function;
 
   -- Двухбайтовый COLUMN для Change Read/Write Column.
   function col2(col : natural) return byte_array_t is
     variable result_v : byte_array_t(0 to 1);
-    variable col_v    : unsigned(15 downto 0) := to_unsigned(col, 16);
+    variable col_v    : std_logic_vector(15 downto 0) := conv_std_logic_vector(col, 16);
   begin
-    result_v(0) := std_logic_vector(col_v(7 downto 0));
-    result_v(1) := std_logic_vector(col_v(15 downto 8));
+    result_v(0) := col_v(7 downto 0);
+    result_v(1) := col_v(15 downto 8);
     return result_v;
   end function;
 
   -- Трёхбайтовый ROW для Block Erase.
   function row3(row : natural) return byte_array_t is
     variable result_v : byte_array_t(0 to 2);
-    variable row_v    : unsigned(23 downto 0) := to_unsigned(row, 24);
+    variable row_v    : std_logic_vector(23 downto 0) := conv_std_logic_vector(row, 24);
   begin
-    result_v(0) := std_logic_vector(row_v(7 downto 0));
-    result_v(1) := std_logic_vector(row_v(15 downto 8));
-    result_v(2) := std_logic_vector(row_v(23 downto 16));
+    result_v(0) := row_v(7 downto 0);
+    result_v(1) := row_v(15 downto 8);
+    result_v(2) := row_v(23 downto 16);
     return result_v;
   end function;
 
@@ -209,13 +210,13 @@ begin
     ) is
       variable hdr_v : fsm_header_in_t;
     begin
-      hdr_v.id       := std_logic_vector(to_unsigned(id, 16));
+      hdr_v.id       := conv_std_logic_vector(id, 16);
       hdr_v.cmd1     := cmd1;
       hdr_v.cmd2     := cmd2;
       hdr_v.cmd2_en  := cmd2_en;
-      hdr_v.col_cnt  := std_logic_vector(to_unsigned(col_cnt, 4));
-      hdr_v.row_cnt  := std_logic_vector(to_unsigned(row_cnt, 4));
-      hdr_v.data_len := std_logic_vector(to_unsigned(data_len, 16));
+      hdr_v.col_cnt  := conv_std_logic_vector(col_cnt, 4);
+      hdr_v.row_cnt  := conv_std_logic_vector(row_cnt, 4);
+      hdr_v.data_len := conv_std_logic_vector(data_len, 16);
       push_hdr_word(fsm_header_to_vector(hdr_v));
     end procedure;
 
@@ -264,9 +265,9 @@ begin
       hdr_out_rd_en_s <= '0';
       hdr_v := vector_to_fsm_header_out(hdr_out_rd_data_i);
       report "HDR_OUT t=" & time'image(now) &
-             " id=" & integer'image(to_integer(unsigned(hdr_v.id))) &
+             " id=" & integer'image(conv_integer(hdr_v.id)) &
              " status=" & std_logic'image(hdr_v.status) &
-             " byte_cnt=" & integer'image(to_integer(unsigned(hdr_v.byte_cnt)));
+             " byte_cnt=" & integer'image(conv_integer(hdr_v.byte_cnt));
     end procedure;
 
     procedure expect_header(
@@ -278,17 +279,17 @@ begin
       variable hdr_v : fsm_header_out_t;
     begin
       pop_header(hdr_v, check_rb_ready);
-      assert to_integer(unsigned(hdr_v.id)) = id
+      assert conv_integer(hdr_v.id) = id
         report "HDR_OUT ID expected " & integer'image(id) &
-               ", got " & integer'image(to_integer(unsigned(hdr_v.id)))
+               ", got " & integer'image(conv_integer(hdr_v.id))
         severity failure;
       assert hdr_v.status = status
         report "HDR_OUT status expected " & std_logic'image(status) &
                ", got " & std_logic'image(hdr_v.status)
         severity failure;
-      assert to_integer(unsigned(hdr_v.byte_cnt)) = byte_cnt
+      assert conv_integer(hdr_v.byte_cnt) = byte_cnt
         report "HDR_OUT BYTE_CNT expected " & integer'image(byte_cnt) &
-               ", got " & integer'image(to_integer(unsigned(hdr_v.byte_cnt)))
+               ", got " & integer'image(conv_integer(hdr_v.byte_cnt))
         severity failure;
     end procedure;
 
@@ -356,7 +357,7 @@ begin
                      ", got " & to_hstring(byte_v)
               severity failure;
           end if;
-          sum_v := (sum_v + to_integer(unsigned(byte_v))) mod 65536;
+          sum_v := (sum_v + conv_integer(byte_v)) mod 65536;
           idx_v := idx_v + 1;
         end loop;
       end loop;

@@ -1,5 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 
 library work;
 use work.Onfi_Pkg.all;
@@ -21,8 +23,6 @@ entity PayloadReader is
 end entity;
 
 architecture rtl of PayloadReader is
-
-  use ieee.numeric_std.all;
 
   constant BYTE_BITS_C      : positive := byte_t'length;
   constant BYTES_PER_WORD_C : natural  := WIDTH_G / BYTE_BITS_C;
@@ -49,7 +49,7 @@ begin
 
   fifo_rd_en_o <= fifo_read_s;
   byte_valid_o <= byte_valid_s;
-  byte_data_o  <= std_logic_vector(resize(unsigned(fifo_word_shift_s), BYTE_BITS_C))
+  byte_data_o  <= fifo_word_shift_s(BYTE_BITS_C - 1 downto 0)
                   when byte_valid_s = '1' else (others => '0');
 
   read_payload : process (clk_i, rst_ni)
@@ -78,7 +78,8 @@ begin
         end if;
         fifo_read_pending_s <= '0';
       elsif byte_valid_s = '1' and byte_ready_i = '1' then
-        fifo_word_shift_s             <= std_logic_vector(shift_right(unsigned(fifo_word_shift_s), BYTE_BITS_C));
+        fifo_word_shift_s             <= (BYTE_BITS_C - 1 downto 0 => '0') &
+                                          fifo_word_shift_s(WIDTH_G - 1 downto BYTE_BITS_C);
         buffered_bytes_remaining_s    <= buffered_bytes_remaining_s - 1;
         transaction_bytes_remaining_s <= transaction_bytes_remaining_s - 1;
       end if;
