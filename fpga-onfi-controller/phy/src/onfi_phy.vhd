@@ -102,10 +102,12 @@ architecture rtl of onfi_phy is
   signal bus_sync_s  : onfi_bus_sync_t;
 
   signal mode_ss_s        : std_logic;
+  signal mode_ready_s     : std_logic;
   signal mode_done_s      : std_logic;
   signal mode_req_s       : onfi_mode_t;
   signal mode_req_valid_s : std_logic;
   signal ce_n_s           : std_logic;
+  signal hdr_in_empty_s   : std_logic;
 
   signal rb_arm_s     : std_logic;
   signal rb_start_s   : std_logic;
@@ -149,6 +151,9 @@ begin
   hdr_out_wr_en_o   <= hdr_out_wr_en_s;
   rdata_wr_data_o   <= rdata_wr_data_s;
   rdata_wr_en_o     <= rdata_wr_en_s;
+
+  -- Первое слово остаётся в FIFO до выдержки CE# после общего сброса.
+  hdr_in_empty_s <= hdr_in_empty_i or not mode_ready_s;
 
   -- Active cycle engine request / response mux.
   cycle_req_async_s.kind     <= cycle_req_s.kind;
@@ -265,6 +270,7 @@ begin
       mode_req_valid_i => mode_req_valid_s,
       mode_ss_o        => mode_ss_s,
       mode_done_o      => mode_done_s,
+      mode_ready_o     => mode_ready_s,
       ce_n_o           => ce_n_s,
       clk_en_o         => clk_en_s
     );
@@ -293,7 +299,7 @@ begin
       rst_ni => core_reset_n_s,
 
       hdr_in_data_i  => hdr_in_rd_data_i,
-      hdr_in_empty_i => hdr_in_empty_i,
+      hdr_in_empty_i => hdr_in_empty_s,
       hdr_in_rd_en_o => hdr_in_rd_en_o,
 
       payload_start_o => payload_start_s,

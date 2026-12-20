@@ -5,13 +5,14 @@ library work;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
--- tITC и settle берутся из work.onfi_timings.
+-- tITC, tCS и settle берутся из work.onfi_timings.
 entity mode_ctrl is
   port (
     clk_i, rst_ni : in std_logic;
     mode_req_i : in onfi_mode_t;
     mode_req_valid_i : in std_logic;
     mode_ss_o, mode_done_o : out std_logic;
+    mode_ready_o : out std_logic;
     ce_n_o, clk_en_o : out std_logic
   );
 end entity;
@@ -20,6 +21,7 @@ architecture rtl of mode_ctrl is
 
   type state_t is (
     POWER_UP,
+    WAIT_STARTUP_CE,
     IDLE,
     DESELECT,
     PARK_CLK,
@@ -40,6 +42,7 @@ begin
 
   mode_ss_o  <= '1' when mode_r = MODE_SYNC else '0';
   mode_done_o <= '1' when state_r = FINISH else '0';
+  mode_ready_o <= '1' when state_r = IDLE else '0';
   ce_n_o     <= ce_n_r;
   clk_en_o   <= clk_en_r;
 
@@ -57,6 +60,15 @@ begin
         when POWER_UP =>
           if left_r = 1 then
             ce_n_r  <= '0';
+            left_r  <= T_CS_CYCLES_C;
+            state_r <= WAIT_STARTUP_CE;
+          else
+            left_r <= left_r - 1;
+          end if;
+
+        -- CE# должен быть активен до разрешения первой команды после сброса.
+        when WAIT_STARTUP_CE =>
+          if left_r = 1 then
             state_r <= IDLE;
           else
             left_r <= left_r - 1;
