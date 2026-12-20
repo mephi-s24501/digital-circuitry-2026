@@ -155,12 +155,16 @@ Avalon Stream Slave принимает запросы, которые буфер
 
 = Порты и внутренние сигналы
 
-Модуль параметризуется generic `FIFO_ADDRESS_WIDTH_G : positive := 4`. Ширина
-счётчиков `*_fifo_count_i` равна `FIFO_ADDRESS_WIDTH_G + 1` и соответствует
-`rd_usedw_o` FIFO глубиной `2 ** FIFO_ADDRESS_WIDTH_G` слов.
+Generic `HEADER_FIFO_ADDRESS_WIDTH_G : positive := 4` задаёт ширину адреса
+трёх заголовочных FIFO (`hdr_fifo`, `err_fifo`, `fsm_err_fifo`), а
+`DATA_FIFO_ADDRESS_WIDTH_G : positive := 4` — для `data_fifo`. Ширина счётчиков
+`*_fifo_count_i` равна ширине адреса соответствующего generic плюс 1 и
+соответствует `rd_usedw_o` FIFO глубиной `2 ** <ширина адреса>` слов.
 
 #dozen_table(
-  table(
+  {
+    set text(size: 10pt)
+    table(
     columns: (auto, 2fr),
     stroke: 0.5pt,
     inset: 4pt,
@@ -172,22 +176,22 @@ Avalon Stream Slave принимает запросы, которые буфер
     table.cell(colspan: 2)[*Очередь заголовков успешных ответов*],
     [`hdr_fifo_data_i[63:0]`], [Вход слова из очереди заголовков успешных ответов],
     [`hdr_fifo_empty_i`], [Вход признака пустой очереди],
-    [`hdr_fifo_count_i[FIFO_ADDRESS_WIDTH_G:0]`], [Вход числа доступных слов в очереди],
+    [`hdr_fifo_count_i[HEADER_FIFO_ADDRESS_WIDTH_G:0]`], [Вход числа доступных слов в очереди],
     [`hdr_fifo_rd_en_o`], [Выход разрешения чтения из очереди],
     table.cell(colspan: 2)[*Очередь заголовков ошибок от Slave*],
     [`err_fifo_data_i[63:0]`], [Вход слова из очереди заголовков ошибок от Slave],
     [`err_fifo_empty_i`], [Вход признака пустой очереди],
-    [`err_fifo_count_i[FIFO_ADDRESS_WIDTH_G:0]`], [Вход числа доступных слов в очереди],
+    [`err_fifo_count_i[HEADER_FIFO_ADDRESS_WIDTH_G:0]`], [Вход числа доступных слов в очереди],
     [`err_fifo_rd_en_o`], [Выход разрешения чтения из очереди],
     table.cell(colspan: 2)[*Очередь заголовков ошибок от FSM/PHY*],
     [`fsm_err_fifo_data_i[63:0]`], [Вход слова из очереди заголовков ошибок от FSM/PHY],
     [`fsm_err_fifo_empty_i`], [Вход признака пустой очереди],
-    [`fsm_err_fifo_count_i[FIFO_ADDRESS_WIDTH_G:0]`], [Вход числа доступных слов в очереди],
+    [`fsm_err_fifo_count_i[HEADER_FIFO_ADDRESS_WIDTH_G:0]`], [Вход числа доступных слов в очереди],
     [`fsm_err_fifo_rd_en_o`], [Выход разрешения чтения из очереди],
     table.cell(colspan: 2)[*Очередь полезных данных успешных ответов*],
     [`data_fifo_data_i[63:0]`], [Вход слова из очереди полезных данных успешных ответов],
     [`data_fifo_empty_i`], [Вход признака пустой очереди],
-    [`data_fifo_count_i[FIFO_ADDRESS_WIDTH_G:0]`], [Вход числа доступных слов в очереди],
+    [`data_fifo_count_i[DATA_FIFO_ADDRESS_WIDTH_G:0]`], [Вход числа доступных слов в очереди],
     [`data_fifo_rd_en_o`], [Выход разрешения чтения из очереди],
     table.cell(colspan: 2)[*Интерфейс Avalon-ST*],
     [`avlstm_dout_o[63:0]`], [Выход передаваемого слова],
@@ -195,7 +199,8 @@ Avalon Stream Slave принимает запросы, которые буфер
     [`avlstm_ready_i`], [Вход готовности получателя],
     [`avlstm_sop_o`], [Выход признака начала пакета],
     [`avlstm_eop_o`], [Выход признака конца пакета],
-  ),
+    )
+  },
   caption: [Порты модуля `avalon_stream_master`],
 )
 
@@ -431,11 +436,11 @@ FIFO работают в обычном режиме чтения: принят�
 контроль заполнения обеспечивает сторона записи.
 
 В интеграционном окружении применяются `async_fifo` с `DATA_WIDTH_G = 64` и
-`ADDRESS_WIDTH_G = 4` (глубина 16 слов); мастеру задано
-`FIFO_ADDRESS_WIDTH_G = 4`, поэтому ширина `*_fifo_count_i` равна 5 бит и
-`rd_usedw_o` подключается к мастеру напрямую. Двухступенчатая синхронизация
-указателей даёт задержку видимости записи 2–3 такта, поэтому мастер
-ориентируется на `empty_i` и `count_i`.
+`ADDRESS_WIDTH_G = 4` (глубина 16 слов для всех очередей); мастеру заданы
+`HEADER_FIFO_ADDRESS_WIDTH_G = 4` и `DATA_FIFO_ADDRESS_WIDTH_G = 4`, поэтому
+ширина всех `*_fifo_count_i` равна 5 бит и `rd_usedw_o` подключается к мастеру
+напрямую. Двухступенчатая синхронизация указателей даёт задержку видимости
+записи 2–3 такта, поэтому мастер ориентируется на `empty_i` и `count_i`.
 
 = Тестирование
 
@@ -619,8 +624,12 @@ use ieee.std_logic_unsigned.all;
 
 entity avalon_stream_master is
     generic (
-        -- Ширина адреса FIFO; ширина счётчиков равна FIFO_ADDRESS_WIDTH_G + 1.
-        FIFO_ADDRESS_WIDTH_G : positive := 4
+        -- Ширина адреса заголовочных FIFO; ширина счётчиков равна
+        -- HEADER_FIFO_ADDRESS_WIDTH_G + 1.
+        HEADER_FIFO_ADDRESS_WIDTH_G : positive := 4;
+        -- Ширина адреса FIFO данных; ширина счётчиков равна
+        -- DATA_FIFO_ADDRESS_WIDTH_G + 1.
+        DATA_FIFO_ADDRESS_WIDTH_G : positive := 4
     );
     port (
         -- Сброс действует асинхронно при нуле.
@@ -630,25 +639,25 @@ entity avalon_stream_master is
         -- Очередь корректных заголовков.
         hdr_fifo_data_i  : in  std_logic_vector(63 downto 0);
         hdr_fifo_empty_i : in  std_logic;
-        hdr_fifo_count_i : in  std_logic_vector(FIFO_ADDRESS_WIDTH_G downto 0);
+        hdr_fifo_count_i : in  std_logic_vector(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         hdr_fifo_rd_en_o : out std_logic;
 
         -- Очередь заголовков пакетов с ошибками от slave.
         err_fifo_data_i  : in  std_logic_vector(63 downto 0);
         err_fifo_empty_i : in  std_logic;
-        err_fifo_count_i : in  std_logic_vector(FIFO_ADDRESS_WIDTH_G downto 0);
+        err_fifo_count_i : in  std_logic_vector(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         err_fifo_rd_en_o : out std_logic;
 
         -- Очередь заголовков пакетов с ошибками от FSM (ошибка ONFI PHY).
         fsm_err_fifo_data_i  : in  std_logic_vector(63 downto 0);
         fsm_err_fifo_empty_i : in  std_logic;
-        fsm_err_fifo_count_i : in  std_logic_vector(FIFO_ADDRESS_WIDTH_G downto 0);
+        fsm_err_fifo_count_i : in  std_logic_vector(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         fsm_err_fifo_rd_en_o : out std_logic;
 
         -- Очередь полезных данных корректных пакетов.
         data_fifo_data_i  : in  std_logic_vector(63 downto 0);
         data_fifo_empty_i : in  std_logic;
-        data_fifo_count_i : in  std_logic_vector(FIFO_ADDRESS_WIDTH_G downto 0);
+        data_fifo_count_i : in  std_logic_vector(DATA_FIFO_ADDRESS_WIDTH_G downto 0);
         data_fifo_rd_en_o : out std_logic;
 
         -- Слово принимается на фронте такта, когда Valid и Ready равны 1.
@@ -677,7 +686,7 @@ architecture rtl of avalon_stream_master is
     signal state_master_state_r : state_type;
 
     -- Для чтения заголовка нужны оба слова: WORD 0 и WORD 1.
-    constant HEADER_WORDS_MIN_C : std_logic_vector(FIFO_ADDRESS_WIDTH_G downto 0) :=
+    constant HEADER_WORDS_MIN_C : std_logic_vector(HEADER_FIFO_ADDRESS_WIDTH_G downto 0) :=
         (1 => '1', others => '0');
 
     -- Сохраняем заголовок и сведения о текущем ответе.
@@ -734,11 +743,11 @@ architecture rtl of avalon_stream_master is
     end function;
 
     constant COMPARE_WIDTH_C : positive :=
-        max_width(FIFO_ADDRESS_WIDTH_G + 1, 8);
+        max_width(DATA_FIFO_ADDRESS_WIDTH_G + 1, 8);
 
     -- Счётчик FIFO не меньше требуемого числа слов (8-битное значение).
     function count_at_least(
-        count_v : std_logic_vector(FIFO_ADDRESS_WIDTH_G downto 0);
+        count_v : std_logic_vector(DATA_FIFO_ADDRESS_WIDTH_G downto 0);
         need_v  : std_logic_vector(7 downto 0)
     ) return boolean is
         variable count_ext_v : std_logic_vector(COMPARE_WIDTH_C - 1 downto 0);
@@ -746,7 +755,7 @@ architecture rtl of avalon_stream_master is
     begin
         count_ext_v := (others => '0');
         need_ext_v := (others => '0');
-        count_ext_v(FIFO_ADDRESS_WIDTH_G downto 0) := count_v;
+        count_ext_v(DATA_FIFO_ADDRESS_WIDTH_G downto 0) := count_v;
         need_ext_v(7 downto 0) := need_v;
         return count_ext_v >= need_ext_v;
     end function;
