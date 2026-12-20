@@ -82,7 +82,8 @@ architecture rtl of onfi_intake is
   constant LENGTH_LSB_C     : natural := 24;
   constant LENGTH_MSB_C     : natural := LENGTH_LSB_C + request_length_vector_t'length - 1;
   -- Два слова заголовка, затем при необходимости чтение или отбрасывание нагрузки.
-  type intake_state_t is (wait_word_0, wait_word_1, read_write_data, discard_write_data, request_ready);
+  type intake_state_t is (wait_word_0, capture_word_0, wait_word_1, capture_word_1,
+                          read_write_data, capture_write_data, discard_write_data, request_ready);
 
   -- Проверки зависят от команды: возвращаем код первой обнаруженной ошибки.
   -- row — номер страницы, column — смещение байта внутри страницы.
@@ -158,15 +159,6 @@ architecture rtl of onfi_intake is
     return SUCCESS_C;
   end function check_parameters;
 
-  -- Маска отмечает действительные байты последнего 64-битного слова записи.
-  function payload_mask(length : request_length_vector_t) return byte_t is
-  begin
-    if length(2 downto 0) = 0 then
-      return x"FF";
-    end if;
-    return shl(x"01", length(2 downto 0)) - 1;
-  end function payload_mask;
-
   -- _s — вычисляемый сигнал; _r — регистр; _nr — следующее значение регистра.
   signal opcodes_s : nand_opcodes_t;
   signal col_count_s : std_logic_vector(1 downto 0);
@@ -178,6 +170,8 @@ architecture rtl of onfi_intake is
   signal row_s : std_logic_vector(47 downto 0);
   signal column_s : std_logic_vector(47 downto 0);
   signal wdata_s : word_t;
+  signal first_mask_r : byte_t;
+  signal last_mask_r : byte_t;
   signal packed_s : std_logic_vector(127 downto 0);
   signal intake_state_r : intake_state_t;
   signal intake_state_nr : intake_state_t;
@@ -218,7 +212,7 @@ begin
                                intake_state_r = wait_word_1) else '0';
   req_wdata_rd_en_o <= '1' when rst_ni = '1' and req_wdata_empty_i = '0' and
                                (intake_state_r = read_write_data or intake_state_r = discard_write_data) else '0';
-  payload_wr_en_o <= req_wdata_rd_en_o when intake_state_r = read_write_data else '0';
+  payload_wr_en_o <= '1' when rst_ni = '1' and intake_state_r = capture_write_data else '0';
 
   -- Выбор командных байтов и числа адресных циклов зависит от операции.
   -- with ... select задаёт одно значение для каждого перечисленного варианта.
@@ -238,8 +232,21 @@ begin
   address_bytes_s <= col_count_s + row_count_s;
   next_intake_index_s <= ('0' & intake_index_r) + 1;
   remaining_s <= intake_request_r.length - (intake_index_r & "000")
-    when intake_state_r = read_write_data else (others => '0');
-  wdata_s <= valid_bytes(req_wdata_data_i, remaining_s);
+    when intake_state_r = capture_write_data else (others => '0');
+  mask_payload : process (all) is
+    variable masked_v : word_t;
+  begin
+    masked_v := valid_bytes(req_wdata_data_i, remaining_s);
+    if intake_index_r = 0 then
+      masked_v(7 downto 0) := masked_v(7 downto 0) and first_mask_r;
+    end if;
+    for i in 0 to 7 loop
+      if remaining_s = i + 1 then
+        masked_v(8 * i + 7 downto 8 * i) := masked_v(8 * i + 7 downto 8 * i) and last_mask_r;
+      end if;
+    end loop;
+    wdata_s <= masked_v;
+  end process mask_payload;
 
   -- Младшая часть заполняет текущее слово, старшая переносится в следующее.
   packed_s <= shl(x"0000000000000000" & wdata_s, address_bytes_r & "000");
@@ -262,7 +269,13 @@ begin
       buffered_words_r <= (others => '0');
       payload_busy_r <= '0';
       carry_word_r <= (others => '0');
+      first_mask_r <= (others => '0');
+      last_mask_r <= (others => '0');
     elsif rising_edge(clk_i) then
+      if intake_state_r = capture_word_1 then
+        first_mask_r <= req_hdr_data_i(55 downto 48);
+        last_mask_r <= req_hdr_data_i(63 downto 56);
+      end if;
       intake_state_r <= intake_state_nr;
       intake_request_r <= intake_request_nr;
       intake_opcodes_r <= intake_opcodes_nr;
@@ -306,112 +319,117 @@ begin
     end if;
     case intake_state_r is
       when wait_word_0 =>
-        -- Из первого слова извлекаем код операции, ID и длину и проверяем резерв.
         if req_hdr_rd_en_o = '1' then
-          intake_request_nr.opcode <= req_hdr_data_i(7 downto 0);
-          intake_request_nr.id <= req_hdr_data_i(23 downto 8);
-          intake_request_nr.length <= req_hdr_data_i(LENGTH_MSB_C downto LENGTH_LSB_C);
-          if req_hdr_data_i(63 downto LENGTH_MSB_C + 1) /= (63 downto LENGTH_MSB_C + 1 => '0') then
-            intake_request_nr.validation_error <= REQUEST_RSV_C;
-          else
-            intake_request_nr.validation_error <= SUCCESS_C;
-          end if;
-          intake_opcodes_nr <= opcodes_s;
-          -- В таблице команд проекта 00h в CMD2 обозначает отсутствие второго цикла.
-          if opcodes_s.cmd2 /= x"00" then
-            intake_cmd2_en_nr <= '1';
-            intake_request_nr.command <= op_pair_to_command(opcodes_s.cmd1, opcodes_s.cmd2);
-          else
-            intake_cmd2_en_nr <= '0';
-            intake_request_nr.command <= op_to_command(opcodes_s.cmd1);
-          end if;
-          intake_state_nr <= wait_word_1;
+          intake_state_nr <= capture_word_0;
         end if;
 
+      when capture_word_0 =>
+        -- Из первого слова извлекаем код операции, ID и длину и проверяем резерв.
+        intake_request_nr.opcode <= req_hdr_data_i(7 downto 0);
+        intake_request_nr.id <= req_hdr_data_i(23 downto 8);
+        intake_request_nr.length <= req_hdr_data_i(LENGTH_MSB_C downto LENGTH_LSB_C);
+        if req_hdr_data_i(63 downto LENGTH_MSB_C + 1) /= (63 downto LENGTH_MSB_C + 1 => '0') then
+          intake_request_nr.validation_error <= REQUEST_RSV_C;
+        else
+          intake_request_nr.validation_error <= SUCCESS_C;
+        end if;
+        intake_opcodes_nr <= opcodes_s;
+        -- В таблице команд проекта 00h в CMD2 обозначает отсутствие второго цикла.
+        if opcodes_s.cmd2 /= x"00" then
+          intake_cmd2_en_nr <= '1';
+          intake_request_nr.command <= op_pair_to_command(opcodes_s.cmd1, opcodes_s.cmd2);
+        else
+          intake_cmd2_en_nr <= '0';
+          intake_request_nr.command <= op_to_command(opcodes_s.cmd1);
+        end if;
+        intake_state_nr <= wait_word_1;
+
       when wait_word_1 =>
-        -- Второе слово содержит адрес и маску; проверяем поля с учётом команды.
         if req_hdr_rd_en_o = '1' then
-          intake_request_nr.odd_column <= column_s(0);
-          if intake_request_r.command = ONFI_CHANGE_READ_COLUMN then
-            intake_request_nr.odd_column <= address_s(0);
-          end if;
-          if intake_request_r.validation_error /= SUCCESS_C or req_hdr_data_i(63 downto 56) /= x"00" then
-            validation_error_v := REQUEST_RSV_C;
-          else
-            validation_error_v := check_parameters(
-              intake_request_r.command, unsigned(address_s), unsigned(row_s), unsigned(column_s),
-              intake_request_r.length
-            );
-          end if;
-          write_length_v := (others => '0');
-          if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES or
-             intake_request_r.command = ONFI_CHANGE_WRITE_COLUMN then
-            write_length_v := intake_request_r.length;
-          end if;
-          if (validation_error_v = SUCCESS_C or validation_error_v = NO_OPEN_PROGRAM_C) and write_length_v > 0 then
-            if req_hdr_data_i(55 downto 48) /= payload_mask(write_length_v) then
-              validation_error_v := REQUEST_LEN_C;
-            end if;
-          end if;
-          intake_request_nr.validation_error <= validation_error_v;
-          carry_word_nr <= (others => '0');
-          case intake_request_r.command is
-            when ONFI_READ | ONFI_PAGE_PROGRAM =>
-              carry_word_nr(COL_CYCLES_G * 8 - 1 downto 0) <=
-                std_logic_vector(column_s(COL_CYCLES_G * 8 - 1 downto 0));
-              carry_word_nr((COL_CYCLES_G + ROW_CYCLES_G) * 8 - 1 downto COL_CYCLES_G * 8) <=
-                std_logic_vector(row_s(ROW_CYCLES_G * 8 - 1 downto 0));
-            when ONFI_BLOCK_ERASE =>
-              carry_word_nr(ROW_CYCLES_G * 8 - 1 downto 0) <=
-                std_logic_vector(row_s(ROW_CYCLES_G * 8 - 1 downto 0));
-            when ONFI_CHANGE_READ_COLUMN =>
-              carry_word_nr(COL_CYCLES_G * 8 - 1 downto 0) <=
-                std_logic_vector(address_s(COL_CYCLES_G * 8 - 1 downto 0));
-            when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
-              carry_word_nr(7 downto 0) <= std_logic_vector(address_s(7 downto 0));
-            when others => null;
-          end case;
-          intake_header_nr <= phy_header(
-            intake_request_r.id, intake_opcodes_r.cmd1, intake_opcodes_r.cmd2, intake_cmd2_en_r,
-            col_count_s, row_count_s, intake_request_r.length
+          intake_state_nr <= capture_word_1;
+        end if;
+
+      when capture_word_1 =>
+        -- Второе слово содержит адрес и маску; проверяем поля с учётом команды.
+        intake_request_nr.odd_column <= column_s(0);
+        if intake_request_r.command = ONFI_CHANGE_READ_COLUMN then
+          intake_request_nr.odd_column <= address_s(0);
+        end if;
+        if intake_request_r.validation_error /= SUCCESS_C then
+          validation_error_v := REQUEST_RSV_C;
+        else
+          validation_error_v := check_parameters(
+            intake_request_r.command, unsigned(address_s), unsigned(row_s), unsigned(column_s),
+            intake_request_r.length
           );
-          address_bytes_nr <= address_bytes_s;
-          intake_index_nr <= (others => '0');
-          buffered_words_nr <= (others => '0');
-          if validation_error_v /= SUCCESS_C then
-            payload_words_nr <= (others => '0');
-            if write_length_v = 0 then
-              intake_state_nr <= request_ready;
-            else
-              -- LENGTH в заголовке определяет границу данных даже при ошибке.
-              discard_words_nr <= words(write_length_v, discard_words_nr'length);
-              intake_state_nr <= discard_write_data;
-            end if;
-          elsif write_length_v = 0 then
-            payload_words_nr <= words(address_bytes_s, payload_words_nr'length);
+        end if;
+        write_length_v := (others => '0');
+        if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES or
+           intake_request_r.command = ONFI_CHANGE_WRITE_COLUMN then
+          write_length_v := intake_request_r.length;
+        end if;
+        intake_request_nr.validation_error <= validation_error_v;
+        carry_word_nr <= (others => '0');
+        case intake_request_r.command is
+          when ONFI_READ | ONFI_PAGE_PROGRAM =>
+            carry_word_nr(COL_CYCLES_G * 8 - 1 downto 0) <=
+              std_logic_vector(column_s(COL_CYCLES_G * 8 - 1 downto 0));
+            carry_word_nr((COL_CYCLES_G + ROW_CYCLES_G) * 8 - 1 downto COL_CYCLES_G * 8) <=
+              std_logic_vector(row_s(ROW_CYCLES_G * 8 - 1 downto 0));
+          when ONFI_BLOCK_ERASE =>
+            carry_word_nr(ROW_CYCLES_G * 8 - 1 downto 0) <=
+              std_logic_vector(row_s(ROW_CYCLES_G * 8 - 1 downto 0));
+          when ONFI_CHANGE_READ_COLUMN =>
+            carry_word_nr(COL_CYCLES_G * 8 - 1 downto 0) <=
+              std_logic_vector(address_s(COL_CYCLES_G * 8 - 1 downto 0));
+          when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
+            carry_word_nr(7 downto 0) <= std_logic_vector(address_s(7 downto 0));
+          when others => null;
+        end case;
+        intake_header_nr <= phy_header(
+          intake_request_r.id, intake_opcodes_r.cmd1, intake_opcodes_r.cmd2, intake_cmd2_en_r,
+          col_count_s, row_count_s, intake_request_r.length
+        );
+        address_bytes_nr <= address_bytes_s;
+        intake_index_nr <= (others => '0');
+        buffered_words_nr <= (others => '0');
+        if validation_error_v /= SUCCESS_C then
+          payload_words_nr <= (others => '0');
+          if write_length_v = 0 then
             intake_state_nr <= request_ready;
           else
-            payload_bytes_v := ('0' & write_length_v) + address_bytes_s;
-            payload_words_nr <= words(payload_bytes_v, payload_words_nr'length);
-            intake_state_nr <= read_write_data;
+            -- LENGTH в заголовке определяет границу данных даже при ошибке.
+            discard_words_nr <= words(write_length_v, discard_words_nr'length);
+            intake_state_nr <= discard_write_data;
           end if;
+        elsif write_length_v = 0 then
+          payload_words_nr <= words(address_bytes_s, payload_words_nr'length);
+          intake_state_nr <= request_ready;
+        else
+          payload_bytes_v := ('0' & write_length_v) + address_bytes_s;
+          payload_words_nr <= words(payload_bytes_v, payload_words_nr'length);
+          intake_state_nr <= read_write_data;
         end if;
 
       when read_write_data =>
-        -- Принимаем данные записи и формируем слова нагрузки для PHY.
         if req_wdata_rd_en_o = '1' then
-          carry_word_nr <= std_logic_vector(packed_s(127 downto 64));
-          -- Для Set Features заголовок уже подтвердил длину 4.
-          if intake_request_r.command = ONFI_SET_FEATURES and req_wdata_data_i(31 downto 0) /= x"00000010" then
-            intake_request_nr.validation_error <= REQUEST_DATA_C;
-            payload_words_nr <= (others => '0');
-          end if;
-          if next_intake_index_s = words(intake_request_r.length, buffered_words_r'length) then
-            buffered_words_nr <= next_intake_index_s(buffered_words_nr'range);
-            intake_state_nr <= request_ready;
-          else
-            intake_index_nr <= next_intake_index_s(intake_index_nr'range);
-          end if;
+          intake_state_nr <= capture_write_data;
+        end if;
+
+      when capture_write_data =>
+        -- Принимаем данные записи и формируем слова нагрузки для PHY.
+        carry_word_nr <= std_logic_vector(packed_s(127 downto 64));
+        -- Для Set Features заголовок уже подтвердил длину 4.
+        if intake_request_r.command = ONFI_SET_FEATURES and wdata_s(31 downto 0) /= x"00000010" then
+          intake_request_nr.validation_error <= REQUEST_DATA_C;
+          payload_words_nr <= (others => '0');
+        end if;
+        if next_intake_index_s = words(intake_request_r.length, buffered_words_r'length) then
+          buffered_words_nr <= next_intake_index_s(buffered_words_nr'range);
+          intake_state_nr <= request_ready;
+        else
+          intake_index_nr <= next_intake_index_s(intake_index_nr'range);
+          intake_state_nr <= read_write_data;
         end if;
 
       when discard_write_data =>
