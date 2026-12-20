@@ -1,6 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 
 library work;
 use work.Onfi_Pkg.all;
@@ -33,7 +34,7 @@ architecture rtl of PayloadWriter is
   signal word_buffer_s                 : std_logic_vector(WIDTH_G - 1 downto 0);
   signal last_fifo_word_s              : std_logic_vector(WIDTH_G - 1 downto 0);
   signal buffered_byte_count_s         : natural range 0 to BYTES_PER_WORD_C;
-  signal transaction_bytes_accepted_s  : unsigned(bytes_written_o'range);
+  signal transaction_bytes_accepted_s  : std_logic_vector(15 downto 0);
   signal flush_input_previous_s        : std_logic;
   signal flush_pending_s               : std_logic;
   signal flush_ack_s                   : std_logic;
@@ -62,7 +63,7 @@ begin
   fifo_wr_en_o    <= fifo_write_s;
   fifo_data_o     <= word_buffer_s when word_pending_s = '1' else last_fifo_word_s;
   flush_ack_o     <= flush_ack_s when clear_i = '0' else '0';
-  bytes_written_o <= std_logic_vector(transaction_bytes_accepted_s);
+  bytes_written_o <= transaction_bytes_accepted_s;
 
   write_payload : process (clk_i, rst_ni)
     variable byte_low_bit_v : natural;
@@ -96,7 +97,7 @@ begin
           byte_low_bit_v := buffered_byte_count_s * BYTE_BITS_C;
           word_buffer_s(byte_low_bit_v + BYTE_BITS_C - 1 downto byte_low_bit_v) <= byte_data_i;
           buffered_byte_count_s        <= buffered_byte_count_s + 1;
-          transaction_bytes_accepted_s <= transaction_bytes_accepted_s + 1;
+          transaction_bytes_accepted_s <= transaction_bytes_accepted_s + "0000000000000001";
         end if;
 
         if flush_requested_s = '1' then

@@ -1,6 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 
 library work;
 use work.Onfi_Pkg.all;
@@ -172,9 +173,9 @@ begin
     end if;
 
     cmd_v := fsm_header_to_command(header_v);
-    addr_count_v := to_integer(unsigned(header_v.col_cnt)) +
-                    to_integer(unsigned(header_v.row_cnt));
-    data_len_v := to_integer(unsigned(header_v.data_len));
+    addr_count_v := conv_integer(header_v.col_cnt) +
+                    conv_integer(header_v.row_cnt);
+    data_len_v := conv_integer(header_v.data_len);
 
     if is_read_command(cmd_v) then
       is_read_v := '1';
@@ -266,7 +267,7 @@ begin
   begin
     out_v.id              := hdr_s.id;
     out_v.status          := status_s;
-    out_v.byte_cnt        := std_logic_vector(to_unsigned(byte_cnt_s, 16));
+    out_v.byte_cnt        := conv_std_logic_vector(byte_cnt_s, 16);
     hdr_out_data_o        <= fsm_header_to_vector(out_v);
   end process hdr_out_encode;
 
@@ -432,7 +433,7 @@ begin
             cycle_rsp_i.done = '1' and cycle_rsp_i.error = '1' then
         status_s <= '1';
       elsif state_s = FLUSH_STATE and wr_flush_ack_i = '1' then
-        byte_cnt_s <= to_integer(unsigned(wr_bytes_written_i));
+        byte_cnt_s <= conv_integer(wr_bytes_written_i);
       end if;
     end if;
   end process status_process;
