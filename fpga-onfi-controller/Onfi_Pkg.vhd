@@ -27,6 +27,9 @@
 --   - Добавлен internal_id для ONFI_READ_STATUS.
 --  v5 :
 --   - Добавлены определения интерфейса Avalon-ST.
+--  v6 :
+--   - Добавлена функция применения побитовой маски на выбранный байт в avlst_word_t.
+--   - Добавлены типы заголовков Avalon-ST, упаковка запроса и распаковка ответа.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -45,6 +48,16 @@ package Onfi_Pkg is
   subtype avlst_word_t is std_logic_vector(
     AVLST_SYMBOLS_PER_BEAT_C * byte_t'length - 1 downto 0
   );
+
+  -- Byte position within an Avalon-ST word.
+  subtype avlst_byte_lane_t is natural range 0 to AVLST_SYMBOLS_PER_BEAT_C - 1;
+
+  -- Applies a bit mask to the selected byte lane of the word.
+  function avlst_apply_mask_to_lane(
+    word : avlst_word_t;
+    lane : avlst_byte_lane_t;
+    mask : byte_t
+  ) return avlst_word_t;
 
   type onfi_command_t is (
     ONFI_EMPTY,
@@ -125,12 +138,100 @@ package Onfi_Pkg is
   function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t;
   function internal_id_to_command(id : command_internal_id_t) return onfi_command_t;
 
+  -- Avalon-ST host headers.
+  subtype avlst_length_t is std_logic_vector(AVLST_LENGTH_WIDTH_C - 1 downto 0);
+  type avlst_header_words_t is array (0 to 1) of avlst_word_t;
+
+  -- Request WORD0: OPCODE[7:0], ID[23:8], LENGTH[33:24], RSV[63:34] = 0.
+  -- Request WORD1: ADDRESS[47:0], FIRST_MASK[55:48], LAST_MASK[63:56].
+  --
+  -- FIRST_MASK and LAST_MASK mask bits of the first/last payload byte.
+  type avlst_request_header_t is record
+    opcode     : command_internal_id_t;
+    request_id : std_logic_vector(15 downto 0);
+    length     : avlst_length_t;
+    address    : std_logic_vector(47 downto 0);
+    first_mask : byte_t;
+    last_mask  : byte_t;
+  end record;
+
+  -- Response WORD0: OPCODE[7:0], ID[23:8], LENGTH[33:24], ERROR_CODE[41:34], RSV[63:42].
+  -- Response WORD1 (normal/FSM): RESULT[7:0], NAND_SR[15:8], FIRST_MASK[23:16], LAST_MASK[31:24], RSV[63:32].
+  --
+  -- For Slave errors, WORD1 is passed through unchanged.
+  -- Decoded WORD1 fields are not meaningful in this case;
+  -- the caller must inspect the original words(1) if needed.
+  type avlst_response_header_t is record
+    opcode     : command_internal_id_t;
+    request_id : std_logic_vector(15 downto 0);
+    length     : avlst_length_t;
+    error_code : byte_t;
+    result     : byte_t;
+    nand_sr    : byte_t;
+    first_mask : byte_t;
+    last_mask  : byte_t;
+  end record;
+
+  function avlst_encode_request_header(
+    header : avlst_request_header_t
+  ) return avlst_header_words_t;
+
+  function avlst_decode_response_header(
+    words : avlst_header_words_t
+  ) return avlst_response_header_t;
+
   -- ceil(log2(n))
   function clog2(n : natural) return natural;
 
 end package Onfi_Pkg;
 
 package body Onfi_Pkg is
+
+  function avlst_apply_mask_to_lane(
+    word : avlst_word_t;
+    lane : avlst_byte_lane_t;
+    mask : byte_t
+  ) return avlst_word_t is
+    variable result_v : avlst_word_t := word;
+    constant OFFSET_C : natural := lane * byte_t'length;
+  begin
+    result_v(OFFSET_C + byte_t'length - 1 downto OFFSET_C) :=
+      word(OFFSET_C + byte_t'length - 1 downto OFFSET_C) and mask;
+
+    return result_v;
+  end function avlst_apply_mask_to_lane;
+
+  function avlst_encode_request_header(
+    header : avlst_request_header_t
+  ) return avlst_header_words_t is
+    variable words_v : avlst_header_words_t := (others => (others => '0'));
+  begin
+    words_v(0)(7 downto 0)   := header.opcode;
+    words_v(0)(23 downto 8)  := header.request_id;
+    words_v(0)(33 downto 24) := header.length;
+
+    words_v(1)(47 downto 0)  := header.address;
+    words_v(1)(55 downto 48) := header.first_mask;
+    words_v(1)(63 downto 56) := header.last_mask;
+
+    return words_v;
+  end function avlst_encode_request_header;
+
+  function avlst_decode_response_header(
+    words : avlst_header_words_t
+  ) return avlst_response_header_t is
+  begin
+    return (
+      opcode     => words(0)(7 downto 0),
+      request_id => words(0)(23 downto 8),
+      length     => words(0)(33 downto 24),
+      error_code => words(0)(41 downto 34),
+      result     => words(1)(7 downto 0),
+      nand_sr    => words(1)(15 downto 8),
+      first_mask => words(1)(23 downto 16),
+      last_mask  => words(1)(31 downto 24)
+    );
+  end function avlst_decode_response_header;
 
   function get_param_page_byte(
     i : natural;
