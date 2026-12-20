@@ -13,7 +13,7 @@ architecture behavioral of nand_model_ref_inst is
   signal nand_ale_s      : std_logic;
   signal nand_clk_we_n_s : std_logic;
   signal nand_wr_re_n_s  : std_logic;
-  signal nand_dqs_s      : std_logic_vector(0 downto 0);
+  signal nand_dqs_s      : std_logic;
   signal nand_ce_n_s     : std_logic;
   signal nand_wp_n_s     : std_logic;
   signal nand_rb_n_s     : std_logic;
@@ -25,7 +25,7 @@ begin
       Ale      => nand_ale_s,
       Clk_We_n => nand_clk_we_n_s,
       Wr_Re_n  => nand_wr_re_n_s,
-      Dqs      => nand_dqs_s(0),
+      Dqs      => nand_dqs_s,
       Ce_n     => nand_ce_n_s,
       Wp_n     => nand_wp_n_s,
       Rb_n     => nand_rb_n_s,

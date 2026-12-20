@@ -32,8 +32,8 @@ entity onfi_controller is
     nand_re_no  : out   std_logic; -- RE# / W/R#
     nand_we_no  : out   std_logic; -- WE# / CLK
     nand_wp_no  : out   std_logic;
+    nand_dqs_io : inout std_logic;
     nand_dq_io  : inout std_logic_vector(7 downto 0);
-    nand_dqs_io : inout std_logic_vector(0 downto 0); -- TODO: vector 1B - PHY, are you sure?
 
     -- Command Display.
     ctrl_draw_ni   : in    std_logic;
@@ -313,7 +313,7 @@ begin
       we_n_o               => nand_we_no,
       re_n_o               => nand_re_no,
       dq_io                => nand_dq_io,
-      dqs_io               => nand_dqs_io,
+      dqs_io(0)            => nand_dqs_io, -- TODO: PHY, mb simple std_logic?
       rb_n_i               => nand_rb_ni,
       wp_n_o               => nand_wp_no
     );
