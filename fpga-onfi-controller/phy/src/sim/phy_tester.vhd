@@ -6,7 +6,7 @@ library ieee;
 library work;
   use work.Onfi_Pkg.all;
 
--- Сквозной тестер `onfi_phy` через FIFO-интерфейс FSM.
+-- Сквозной тестер `OnfiPhy` через FIFO-интерфейс FSM.
 --
 -- Тестер общается с PHY через FIFO-порты FSM-стороны:
 --   HDR_IN / PAYLOAD_IN   — запись;
@@ -17,7 +17,7 @@ library work;
 -- `rb_n_i` нужен для проверки, что PHY не публикует HDR_OUT раньше
 -- готовности NAND, и для сценария таймаута. `ce_n_i`/`we_n_i` — только для
 -- проверки стартового интервала CE# low -> WE# rising после общего сброса.
-entity phy_tester is
+entity PhyTester is
   port (
     clk_i  : in std_logic;
     rst_ni : in std_logic;
@@ -50,7 +50,7 @@ entity phy_tester is
   );
 end entity;
 
-architecture sim of phy_tester is
+architecture sim of PhyTester is
 
   constant C_TXN_TIMEOUT_C       : time := 20 ms;
   constant C_PARAM_PAGE_LEN_C    : natural := 256;
@@ -258,15 +258,15 @@ begin
           report "HDR_OUT published before NAND R/B# became ready"
           severity failure;
       end if;
+      hdr_out_rd_en_s <= '1';
+      wait until rising_edge(clk_i);
+      wait for 200 ps;
+      hdr_out_rd_en_s <= '0';
       hdr_v := vector_to_fsm_header_out(hdr_out_rd_data_i);
       report "HDR_OUT t=" & time'image(now) &
              " id=" & integer'image(to_integer(unsigned(hdr_v.id))) &
              " status=" & std_logic'image(hdr_v.status) &
              " byte_cnt=" & integer'image(to_integer(unsigned(hdr_v.byte_cnt)));
-      hdr_out_rd_en_s <= '1';
-      wait until rising_edge(clk_i);
-      wait for 200 ps;
-      hdr_out_rd_en_s <= '0';
     end procedure;
 
     procedure expect_header(
@@ -301,11 +301,11 @@ begin
           report "Timeout waiting for RDATA" severity failure;
         wait until rising_edge(clk_i);
       end loop;
-      word_v := rdata_rd_data_i;
       rdata_rd_en_s <= '1';
       wait until rising_edge(clk_i);
       wait for 200 ps;
       rdata_rd_en_s <= '0';
+      word_v := rdata_rd_data_i;
     end procedure;
 
     procedure read_rdata_bytes(expected : byte_array_t) is

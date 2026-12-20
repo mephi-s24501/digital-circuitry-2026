@@ -24,7 +24,7 @@ package onfi_phy_pkg is
     CYCLE_IDLE   -- пауза; используется delay_ns, а не len
   );
 
-  -- Запрос от phy_fsm к cycle_async/cycle_sync.
+  -- Запрос от PhyFsm к CycleAsync/CycleSync.
   -- Данные CMD/ADDR/DIN приходят отдельным потоком tx_data/tx_valid/tx_ready,
   -- данные DOUT уходят потоком rx_data/rx_valid/rx_ready.
   -- Корректность kind/len/repeat (чётность DDR, COL[0], длина) гарантирует
@@ -37,7 +37,7 @@ package onfi_phy_pkg is
     repeat   : std_logic;     -- sync Repeat Bytes: D0 D0 D1 D1...
   end record;
 
-  -- Ответ cycle_async/cycle_sync обратно в phy_fsm.
+  -- Ответ CycleAsync/CycleSync обратно в PhyFsm.
   type onfi_cycle_rsp_t is record
     ready      : std_logic;  -- движок в IDLE и готов принять start
     done       : std_logic;  -- импульс завершения на один такт
@@ -45,7 +45,7 @@ package onfi_phy_pkg is
     bytes_done : natural range 0 to 65535;  -- сколько байт реально обработано
   end record;
 
-  -- Пиновое состояние async-цикла для onfi_io.
+  -- Пиновое состояние async-цикла для OnfiIo.
   type onfi_bus_async_t is record
     cle    : std_logic;  -- CLE
     ale    : std_logic;  -- ALE
@@ -55,7 +55,7 @@ package onfi_phy_pkg is
     dq_oe  : std_logic;  -- 1 — DQ выход, 0 — DQ вход/Hi-Z
   end record;
 
-  -- Пиновое состояние sync-цикла для onfi_io.
+  -- Пиновое состояние sync-цикла для OnfiIo.
   type onfi_bus_sync_t is record
     cle       : std_logic;  -- CLE
     ale       : std_logic;  -- ALE

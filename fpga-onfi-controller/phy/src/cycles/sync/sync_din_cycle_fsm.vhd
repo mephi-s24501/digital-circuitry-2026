@@ -82,7 +82,7 @@ architecture rtl of SyncDinCycleFsm is
 
 begin
 
-  -- Доп. такт синхронизации нужен для 200/20 МГц: при выравнивании фронтов
+  -- Доп. такт синхронизации нужен для 100/10 МГц: при выравнивании фронтов
   -- clk_logic/clk_onfi и сдвиге clk_onfi_90 +90° тик не должен приходиться
   -- между rising clk_onfi и rising clk_onfi_90, иначе DQS стартует на цикл раньше DQ.
   onfi_rise_tick_cmb_s <= onfi_sync_d_s and not onfi_prev_s;

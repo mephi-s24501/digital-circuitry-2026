@@ -40,7 +40,7 @@ architecture rtl of AsyncDoutCycleFsm is
     end if;
   end function max_natural;
 
-  -- RE_LOW: tRP. Входной DDR-регистр onfi_io защёлкивает DQ на фронте
+  -- RE_LOW: tRP. Входной DDR-регистр OnfiIo защёлкивает DQ на фронте
   -- clk_logic, а FSM читает dq_in_i на том же фронте и видит предыдущее
   -- значение. Поэтому выборка делается на первом такте RE_HIGH: к этому
   -- моменту DDR-регистр уже содержит байт, принятый на последнем такте RE_LOW.

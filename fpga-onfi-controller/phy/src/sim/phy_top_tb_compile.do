@@ -1,4 +1,4 @@
-# Сборка и загрузка сквозного тестбенча `onfi_phy` с внешней NAND-моделью.
+# Сборка и загрузка сквозного тестбенча `OnfiPhy` с внешней NAND-моделью.
 # Требуется Questa FPGA Edition с библиотекой altera_mf.
 #
 # В Questa->Transcript выполните команды, подставив свои пути:
@@ -19,7 +19,7 @@
 # NAND-модель и результаты сборки НЕ коммитьте в Git!
 #
 # После успешной сборки запустите симуляцию:
-#   `add wave sim:/tb_onfi_phy/*`
+#   `add wave sim:/TbOnfiPhy/*`
 #   `run -all`
 
 onerror {abort}
@@ -117,4 +117,4 @@ vcom -2008 -work work \
 # Elaborate design.
 vsim -t 1ps -voptargs=+acc \
     -L altera_mf -L nand_sim \
-    work.tb_onfi_phy
+    work.TbOnfiPhy
