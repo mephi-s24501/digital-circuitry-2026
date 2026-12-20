@@ -31,85 +31,107 @@ architecture rtl of PayloadWriter is
   constant BYTE_BITS_C      : positive := byte_t'length;
   constant BYTES_PER_WORD_C : natural  := WIDTH_G / BYTE_BITS_C;
 
-  signal word_buffer_s                 : std_logic_vector(WIDTH_G - 1 downto 0);
-  signal last_fifo_word_s              : std_logic_vector(WIDTH_G - 1 downto 0);
-  signal buffered_byte_count_s         : natural range 0 to BYTES_PER_WORD_C;
-  signal transaction_bytes_accepted_s  : std_logic_vector(15 downto 0);
-  signal flush_input_previous_s        : std_logic;
-  signal flush_pending_s               : std_logic;
-  signal flush_ack_s                   : std_logic;
+  type writer_state_t is (ST_COLLECT_BYTES, ST_WAIT_FLUSH_WRITE);
+  signal state_s : writer_state_t;
 
+  signal word_buffer_s                : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal last_written_word_s          : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal word_byte_count_s            : natural range 0 to BYTES_PER_WORD_C;
+  signal transaction_bytes_accepted_s : std_logic_vector(bytes_written_o'range);
+
+  signal previous_flush_s  : std_logic;
   signal flush_requested_s : std_logic;
+  signal flush_complete_s  : std_logic;
+  signal flush_ack_s       : std_logic;
   signal word_pending_s    : std_logic;
   signal byte_ready_s      : std_logic;
+  signal byte_accept_s     : std_logic;
   signal fifo_write_s      : std_logic;
 
 begin
 
-  assert WIDTH_G mod BYTE_BITS_C = 0
+  assert (WIDTH_G mod BYTE_BITS_C = 0)
     report "Payload width must be a whole number of bytes"
     severity failure;
 
-  -- Remember a pulse until completion and accept a held request only once.
-  flush_requested_s <= flush_pending_s or (flush_i and not flush_input_previous_s);
-  word_pending_s <= '1' when buffered_byte_count_s = BYTES_PER_WORD_C or
-                             (flush_requested_s = '1' and buffered_byte_count_s /= 0) else '0';
-  byte_ready_s <= '1' when rst_ni = '1' and clear_i = '0' and flush_i = '0' and
-                           flush_pending_s = '0' and buffered_byte_count_s < BYTES_PER_WORD_C else '0';
-  fifo_write_s <= '1' when rst_ni = '1' and clear_i = '0' and
-                           word_pending_s = '1' and fifo_full_i = '0' else '0';
+  -- Уровень flush_i принимается один раз. Состояние хранит незавершённый запрос.
+  flush_requested_s <= '1' when (state_s = ST_WAIT_FLUSH_WRITE) else (flush_i and not previous_flush_s);
+  flush_complete_s <= '1' when (flush_requested_s = '1' and
+                                (fifo_write_s = '1' or word_byte_count_s = 0)) else '0';
+
+  word_pending_s <= '1' when (word_byte_count_s = BYTES_PER_WORD_C or
+                              (flush_requested_s = '1' and word_byte_count_s /= 0)) else '0';
+  byte_ready_s <= '1' when (rst_ni = '1' and clear_i = '0' and flush_i = '0' and
+                            state_s = ST_COLLECT_BYTES and word_byte_count_s < BYTES_PER_WORD_C) else '0';
+  byte_accept_s <= byte_valid_i and byte_ready_s;
+  fifo_write_s <= '1' when (rst_ni = '1' and clear_i = '0' and
+                            word_pending_s = '1' and fifo_full_i = '0') else '0';
 
   byte_ready_o    <= byte_ready_s;
   fifo_wr_en_o    <= fifo_write_s;
-  fifo_data_o     <= word_buffer_s when word_pending_s = '1' else last_fifo_word_s;
-  flush_ack_o     <= flush_ack_s when clear_i = '0' else '0';
+  fifo_data_o     <= word_buffer_s when (word_pending_s = '1') else last_written_word_s;
+  flush_ack_o     <= flush_ack_s when (clear_i = '0') else '0';
   bytes_written_o <= transaction_bytes_accepted_s;
 
-  write_payload : process (clk_i, rst_ni)
-    variable byte_low_bit_v : natural;
+  writer_fsm : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      word_buffer_s                <= (others => '0');
-      last_fifo_word_s             <= (others => '0');
-      buffered_byte_count_s        <= 0;
-      transaction_bytes_accepted_s <= (others => '0');
-      flush_input_previous_s       <= '0';
-      flush_pending_s              <= '0';
-      flush_ack_s                  <= '0';
-    elsif rising_edge(clk_i) then
-      flush_input_previous_s <= flush_i;
-      flush_ack_s            <= '0';
-
-      if clear_i = '1' then
-        word_buffer_s                <= (others => '0');
-        last_fifo_word_s             <= (others => '0');
-        buffered_byte_count_s        <= 0;
-        transaction_bytes_accepted_s <= (others => '0');
-        flush_pending_s              <= '0';
-      else
-        if fifo_write_s = '1' then
-          -- Hold the accepted word on the output through the flush acknowledgement.
-          last_fifo_word_s      <= word_buffer_s;
-          word_buffer_s         <= (others => '0');
-          buffered_byte_count_s <= 0;
-        elsif byte_valid_i = '1' and byte_ready_s = '1' then
-          -- Untouched byte lanes remain zero for a partial word.
-          byte_low_bit_v := buffered_byte_count_s * BYTE_BITS_C;
-          word_buffer_s(byte_low_bit_v + BYTE_BITS_C - 1 downto byte_low_bit_v) <= byte_data_i;
-          buffered_byte_count_s        <= buffered_byte_count_s + 1;
-          transaction_bytes_accepted_s <= transaction_bytes_accepted_s + "0000000000000001";
-        end if;
-
-        if flush_requested_s = '1' then
-          if fifo_write_s = '1' or buffered_byte_count_s = 0 then
-            flush_pending_s <= '0';
-            flush_ack_s     <= '1';
-          else
-            flush_pending_s <= '1';
+    if (rst_ni = '0') then
+      state_s <= ST_COLLECT_BYTES;
+    elsif (rising_edge(clk_i)) then
+      case state_s is
+        when ST_COLLECT_BYTES =>
+          if (clear_i /= '1' and flush_requested_s = '1' and flush_complete_s = '0') then
+            state_s <= ST_WAIT_FLUSH_WRITE;
           end if;
-        end if;
+
+        when ST_WAIT_FLUSH_WRITE =>
+          if (clear_i = '1' or flush_complete_s = '1') then
+            state_s <= ST_COLLECT_BYTES;
+          end if;
+      end case;
+    end if;
+  end process writer_fsm;
+
+  writer_clock : process (clk_i, rst_ni) is
+    variable byte_low_bit_v : natural range 0 to WIDTH_G;
+  begin
+    if (rst_ni = '0') then
+      word_buffer_s                <= (others => '0');
+      last_written_word_s          <= (others => '0');
+      word_byte_count_s            <= 0;
+      transaction_bytes_accepted_s <= (others => '0');
+      previous_flush_s             <= '0';
+      flush_ack_s                  <= '0';
+    elsif (rising_edge(clk_i)) then
+      if (clear_i = '1' or fifo_write_s = '1') then
+        word_buffer_s     <= (others => '0');
+        word_byte_count_s <= 0;
+      elsif (byte_accept_s = '1') then
+        -- В незаполненных старших позициях остаются нули.
+        byte_low_bit_v := word_byte_count_s * BYTE_BITS_C;
+        word_buffer_s(byte_low_bit_v + BYTE_BITS_C - 1 downto byte_low_bit_v) <= byte_data_i;
+        word_byte_count_s <= word_byte_count_s + 1;
+      end if;
+
+      -- Сохраняем записанное слово на выходе во время flush_ack_o.
+      if (clear_i = '1') then
+        last_written_word_s <= (others => '0');
+      elsif (fifo_write_s = '1') then
+        last_written_word_s <= word_buffer_s;
+      end if;
+
+      if (clear_i = '1') then
+        transaction_bytes_accepted_s <= (others => '0');
+      elsif (byte_accept_s = '1') then
+        transaction_bytes_accepted_s <= transaction_bytes_accepted_s + 1;
+      end if;
+
+      previous_flush_s <= flush_i;
+      flush_ack_s      <= '0';
+      if (clear_i /= '1' and flush_complete_s = '1') then
+        flush_ack_s <= '1';
       end if;
     end if;
-  end process write_payload;
+  end process writer_clock;
 
 end architecture;

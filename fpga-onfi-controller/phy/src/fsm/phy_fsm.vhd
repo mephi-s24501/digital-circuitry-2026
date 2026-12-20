@@ -47,7 +47,11 @@ end entity;
 
 architecture rtl of PhyFsm is
 
-  constant C_ZERO_HDR_C : fsm_header_in_t := (
+  constant MAX_ADDRESS_BYTES_C : positive := 30;
+  constant MAX_DATA_BYTES_C    : positive := 65535;
+  constant MAX_PAYLOAD_BYTES_C : positive := MAX_ADDRESS_BYTES_C + MAX_DATA_BYTES_C;
+
+  constant EMPTY_HEADER_C : fsm_header_in_t := (
     id       => (others => '0'),
     cmd1     => (others => '0'),
     cmd2     => (others => '0'),
@@ -57,550 +61,511 @@ architecture rtl of PhyFsm is
     data_len => (others => '0')
   );
 
-  -- Максимум из двух натуральных чисел для расчёта паузы перед DOUT.
-  function max_natural(a, b : natural) return natural is
-  begin
-    if a > b then
-      return a;
-    else
-      return b;
-    end if;
-  end function max_natural;
-
-  -- Перед первым DOUT должны быть выполнены и tRR, и tWHR.
-  constant C_READ_DELAY_CYCLES_C : positive :=
-    max_natural(T_RR_CYCLES_C, T_WHR_CYCLES_C);
+  subtype address_byte_count_t is natural range 0 to MAX_ADDRESS_BYTES_C;
+  subtype data_byte_count_t is natural range 0 to MAX_DATA_BYTES_C;
+  subtype payload_byte_count_t is natural range 0 to MAX_PAYLOAD_BYTES_C;
 
   type fsm_t is (
-    IDLE_STATE,
-    CAPTURE_HDR_STATE,
-    GET_HDR_STATE,
-    START_PAYLOAD_STATE,
-    CMD1_STATE,
-    ADDRESS_STATE,
-    AFTER_ADDRESS_STATE,
-    DIN_STATE,
-    CMD2_STATE,
-    AFTER_COMMAND_STATE,
-    START_RB_STATE,
-    WAIT_RB_STATE,
-    DELAY_STATE,
-    DOUT_STATE,
-    FLUSH_STATE,
-    WR_HDR_STATE,
-    MODE_WAIT_STATE,
-    ST_CYCLE_STATE
+    ST_IDLE,
+    ST_CAPTURE_HEADER,
+    ST_DECODE_HEADER,
+    ST_START_PAYLOAD,
+    ST_FIRST_COMMAND,
+    ST_ADDRESS,
+    ST_AFTER_ADDRESS,
+    ST_WRITE_DATA,
+    ST_SECOND_COMMAND,
+    ST_AFTER_COMMAND,
+    ST_START_RB_WAIT,
+    ST_WAIT_RB,
+    ST_TIMING_DELAY,
+    ST_READ_DATA,
+    ST_FLUSH_PAYLOAD,
+    ST_WRITE_HEADER,
+    ST_WAIT_MODE,
+    ST_RUN_CYCLE
   );
-  signal state_s          : fsm_t;
-  signal next_state_s     : fsm_t;
-  signal delay_next_s     : fsm_t;
-  signal mode_next_s      : fsm_t;
+  signal state_s              : fsm_t;
+  signal cycle_resume_state_s : fsm_t;
+  signal delay_resume_state_s : fsm_t;
+  signal mode_resume_state_s  : fsm_t;
 
-  signal raw_hdr_s : std_logic_vector(63 downto 0);
-  signal hdr_s     : fsm_header_in_t;
-  signal cmd_s     : onfi_command_t;
-  signal is_read_s : std_logic;
-  signal repeat_s  : std_logic;
-  signal status_s  : std_logic;
+  signal raw_header_s               : std_logic_vector(63 downto 0);
+  signal header_s                   : fsm_header_in_t;
+  signal command_s                  : onfi_command_t;
+  signal read_operation_s           : std_logic;
+  signal repeat_bytes_s             : std_logic;
+  signal insert_parameter_address_s : std_logic;
+  signal address_byte_count_s       : address_byte_count_t;
+  signal data_byte_count_s          : data_byte_count_t;
+  signal payload_byte_count_s       : payload_byte_count_t;
 
-  signal addr_count_s    : natural range 0 to 30;
-  signal data_len_s      : natural range 0 to 65535;
-  signal payload_count_s : natural range 0 to 65565;
-  signal byte_cnt_s      : natural range 0 to 65535;
+  signal transaction_status_s  : std_logic;
+  signal response_byte_count_s : data_byte_count_t;
 
-  signal cycle_kind_s   : onfi_cycle_t;
-  signal cycle_len_s    : natural range 0 to 65535;
-  signal cycle_repeat_s : std_logic;
-  signal cmd_data_s     : byte_t;
-  signal cmd_data_valid_s : std_logic;
-  signal start_sent_s   : std_logic;
-  signal synth_addr_s   : std_logic;
+  signal cycle_kind_s       : onfi_cycle_t;
+  signal cycle_byte_count_s : data_byte_count_t;
+  signal cycle_repeat_s     : std_logic;
+  signal command_byte_s     : byte_t;
+  signal command_valid_s    : std_logic;
+  signal cycle_start_sent_s : std_logic;
 
-  signal delay_cnt_s : natural range 0 to T_ITC_CYCLES_C;
-  signal mode_req_s  : onfi_mode_t;
+  signal delay_timer_s : natural range 0 to T_ITC_CYCLES_C;
+  signal mode_request_s : onfi_mode_t;
 
-  -- Разобранный хедер.
-  signal hdr_decoded_cmb_s : fsm_header_in_t;
-  signal cmd_decoded_cmb_s : onfi_command_t;
-  signal addr_count_cmb_s  : natural range 0 to 30;
-  signal addr_count_eff_cmb_s : natural range 0 to 30;
-  signal data_len_cmb_s    : natural range 0 to 65535;
-  signal payload_count_cmb_s : natural range 0 to 65565;
-  signal is_read_cmb_s     : std_logic;
-  signal repeat_cmb_s      : std_logic;
-  signal synth_addr_cmb_s  : std_logic;
-  signal hdr_invalid_cmb_s : std_logic;
-  signal reset_switch_cmb_s : std_logic;
+  signal decoded_header_s                   : fsm_header_in_t;
+  signal decoded_command_s                  : onfi_command_t;
+  signal decoded_read_operation_s           : std_logic;
+  signal decoded_repeat_bytes_s             : std_logic;
+  signal decoded_insert_parameter_address_s : std_logic;
+  signal decoded_address_byte_count_s       : address_byte_count_t;
+  signal decoded_data_byte_count_s          : data_byte_count_t;
+  signal decoded_payload_byte_count_s       : payload_byte_count_t;
+  signal decoded_header_invalid_s           : std_logic;
+  signal reset_to_async_s                    : std_logic;
 
-  signal cycle_start_cmb_s : std_logic;
-  signal delay_done_cmb_s  : std_logic;
-  signal read_data_cmb_s   : std_logic;
+  signal busy_wait_required_s   : std_logic;
+  signal read_data_requested_s  : std_logic;
+  signal write_data_requested_s : std_logic;
+  signal address_delay_needed_s : std_logic;
+  signal command_read_delay_s   : std_logic;
+  signal rb_ready_seen_s        : std_logic;
+  signal delay_timer_done_s     : std_logic;
 
-  function waits_for_busy(cmd : onfi_command_t) return boolean is
-  begin
-    case cmd is
-      when ONFI_READ | ONFI_READ_COPYBACK | ONFI_READ_CACHE_RANDOM |
-           ONFI_READ_CACHE_SEQUENTIAL | ONFI_READ_CACHE_END |
-           ONFI_BLOCK_ERASE | ONFI_PAGE_PROGRAM | ONFI_PAGE_CACHE_PROGRAM |
-           ONFI_COPYBACK_PROGRAM | ONFI_READ_PARAMETER_PAGE |
-           ONFI_READ_UNIQUE_ID | ONFI_GET_FEATURES | ONFI_SET_FEATURES |
-           ONFI_RESET | ONFI_RESET_SYNC =>
-        return true;
-      when others =>
-        return false;
-    end case;
-  end function waits_for_busy;
+  signal second_command_selected_s : std_logic;
+  signal read_cycle_selected_s     : std_logic;
+  signal cycle_start_s             : std_logic;
+  signal cycle_complete_s          : std_logic;
 
 begin
 
-  -- Комбинационное декодирование HDR_IN.
-  hdr_decode_process : process (raw_hdr_s, rst_ni, mode_ss_i)
-    variable header_v     : fsm_header_in_t;
-    variable cmd_v        : onfi_command_t;
-    variable addr_count_v : natural range 0 to 30;
-    variable data_len_v   : natural range 0 to 65535;
-    variable is_read_v    : std_logic;
-    variable repeat_v     : std_logic;
-    variable synth_v      : std_logic;
-    variable addr_eff_v   : natural range 0 to 30;
-    variable payload_v    : natural range 0 to 65565;
-    variable invalid_v    : std_logic;
+  decode_header : process (raw_header_s, rst_ni, mode_ss_i) is
+    variable header_v                   : fsm_header_in_t;
+    variable command_v                  : onfi_command_t;
+    variable header_address_bytes_v     : address_byte_count_t;
+    variable cycle_address_bytes_v      : address_byte_count_t;
+    variable data_bytes_v               : data_byte_count_t;
+    variable payload_bytes_v            : payload_byte_count_t;
+    variable read_operation_v           : std_logic;
+    variable insert_parameter_address_v : std_logic;
   begin
-    if rst_ni = '1' then
-      header_v := vector_to_fsm_header_in(raw_hdr_s);
+    if (rst_ni = '1') then
+      header_v := vector_to_fsm_header_in(raw_header_s);
     else
-      header_v := C_ZERO_HDR_C;
+      header_v := EMPTY_HEADER_C;
     end if;
 
-    cmd_v := fsm_header_to_command(header_v);
-    addr_count_v := conv_integer(header_v.col_cnt) +
-                    conv_integer(header_v.row_cnt);
-    data_len_v := conv_integer(header_v.data_len);
+    command_v := fsm_header_to_command(header_v);
+    header_address_bytes_v := conv_integer(header_v.col_cnt) + conv_integer(header_v.row_cnt);
+    data_bytes_v := conv_integer(header_v.data_len);
 
-    if is_read_command(cmd_v) then
-      is_read_v := '1';
+    if (is_read_command(command_v)) then
+      read_operation_v := '1';
+      payload_bytes_v  := header_address_bytes_v;
     else
-      is_read_v := '0';
+      read_operation_v := '0';
+      payload_bytes_v  := header_address_bytes_v + data_bytes_v;
     end if;
-    if repeat_command(cmd_v) then
-      repeat_v := '1';
+
+    -- Для Read Parameter Page без адреса в хедере PHY передаёт адрес 00h.
+    if (command_v = ONFI_READ_PARAMETER_PAGE and header_address_bytes_v = 0) then
+      insert_parameter_address_v := '1';
+      cycle_address_bytes_v      := 1;
     else
-      repeat_v := '0';
+      insert_parameter_address_v := '0';
+      cycle_address_bytes_v      := header_address_bytes_v;
     end if;
 
-    -- Read Parameter Page без адреса в хедере: PHY сам добавляет адрес 00h.
-    if cmd_v = ONFI_READ_PARAMETER_PAGE and addr_count_v = 0 then
-      synth_v := '1';
-      addr_eff_v := 1;
-    else
-      synth_v := '0';
-      addr_eff_v := addr_count_v;
+    decoded_header_s                   <= header_v;
+    decoded_command_s                  <= command_v;
+    decoded_read_operation_s           <= read_operation_v;
+    decoded_insert_parameter_address_s <= insert_parameter_address_v;
+    decoded_address_byte_count_s       <= cycle_address_bytes_v;
+    decoded_data_byte_count_s          <= data_bytes_v;
+    decoded_payload_byte_count_s       <= payload_bytes_v;
+
+    decoded_header_invalid_s <= '0';
+    if (read_operation_v = '1' and data_bytes_v > MAX_READ_BYTES_G) then
+      decoded_header_invalid_s <= '1';
     end if;
 
-    if is_read_v = '1' then
-      payload_v := addr_count_v;
-    else
-      payload_v := addr_count_v + data_len_v;
+    decoded_repeat_bytes_s <= '0';
+    if (repeat_command(command_v)) then
+      decoded_repeat_bytes_s <= '1';
     end if;
 
-    invalid_v := '0';
-    if is_read_v = '1' then
-      if data_len_v > MAX_READ_BYTES_G then
-        invalid_v := '1';
-      end if;
-    elsif addr_count_v + data_len_v > 65565 then
-      invalid_v := '1';
+    reset_to_async_s <= '0';
+    if (command_v = ONFI_RESET and mode_ss_i = '1') then
+      reset_to_async_s <= '1';
     end if;
+  end process decode_header;
 
-    hdr_decoded_cmb_s <= header_v;
-    cmd_decoded_cmb_s <= cmd_v;
-    addr_count_cmb_s <= addr_count_v;
-    addr_count_eff_cmb_s <= addr_eff_v;
-    data_len_cmb_s <= data_len_v;
-    payload_count_cmb_s <= payload_v;
-    is_read_cmb_s <= is_read_v;
-    repeat_cmb_s <= repeat_v;
-    synth_addr_cmb_s <= synth_v;
-    hdr_invalid_cmb_s <= invalid_v;
-    if cmd_v = ONFI_RESET and mode_ss_i = '1' then
-      reset_switch_cmb_s <= '1';
-    else
-      reset_switch_cmb_s <= '0';
-    end if;
-  end process hdr_decode_process;
+  with command_s select busy_wait_required_s <=
+    '1' when ONFI_READ | ONFI_READ_COPYBACK | ONFI_READ_CACHE_RANDOM |
+             ONFI_READ_CACHE_SEQUENTIAL | ONFI_READ_CACHE_END |
+             ONFI_BLOCK_ERASE | ONFI_PAGE_PROGRAM | ONFI_PAGE_CACHE_PROGRAM |
+             ONFI_COPYBACK_PROGRAM | ONFI_READ_PARAMETER_PAGE |
+             ONFI_READ_UNIQUE_ID | ONFI_GET_FEATURES | ONFI_SET_FEATURES |
+             ONFI_RESET | ONFI_RESET_SYNC,
+    '0' when others;
 
-  read_data_cmb_s  <= '1' when is_read_s = '1' and data_len_s /= 0 else '0';
-  delay_done_cmb_s <= '1' when delay_cnt_s <= 1 else '0';
+  read_data_requested_s  <= '1' when (read_operation_s = '1' and data_byte_count_s /= 0) else '0';
+  write_data_requested_s <= '1' when (read_operation_s = '0' and data_byte_count_s /= 0) else '0';
+  address_delay_needed_s <= '1' when (write_data_requested_s = '1' or command_s = ONFI_CHANGE_WRITE_COLUMN) else '0';
+  command_read_delay_s   <= '1' when (state_s = ST_AFTER_COMMAND and busy_wait_required_s = '0' and
+                                      command_s /= ONFI_SET_FEATURES and read_data_requested_s = '1') else '0';
+  rb_ready_seen_s    <= '1' when (state_s = ST_WAIT_RB and rb_ready_i = '1') else '0';
+  delay_timer_done_s <= '1' when (delay_timer_s = 1) else '0';
 
-  -- Выходы на другие модули PHY.
-  hdr_in_rd_en_o <= '1' when state_s = IDLE_STATE and hdr_in_empty_i = '0'
-                    else '0';
-  payload_start_o <= '1' when state_s = START_PAYLOAD_STATE else '0';
-  payload_count_o <= payload_count_s;
-  cmd_data_o <= cmd_data_s;
-  cmd_data_valid_o <= cmd_data_valid_s;
+  second_command_selected_s <= '1' when (state_s = ST_SECOND_COMMAND and header_s.cmd2_en = '1') else '0';
+  read_cycle_selected_s     <= '1' when (state_s = ST_READ_DATA and data_byte_count_s /= 0) else '0';
+  cycle_start_s    <= '1' when (state_s = ST_RUN_CYCLE and cycle_start_sent_s = '0' and
+                                cycle_rsp_i.ready = '1') else '0';
+  cycle_complete_s <= '1' when (state_s = ST_RUN_CYCLE and cycle_start_sent_s = '1' and
+                                cycle_rsp_i.done = '1') else '0';
 
-  wr_clear_o <= '1' when state_s = GET_HDR_STATE else '0';
-  wr_flush_o <= '1' when state_s = FLUSH_STATE else '0';
+  hdr_in_rd_en_o  <= '1' when (state_s = ST_IDLE and hdr_in_empty_i = '0') else '0';
+  payload_start_o <= '1' when (state_s = ST_START_PAYLOAD) else '0';
+  payload_count_o <= payload_byte_count_s;
+  cmd_data_o      <= command_byte_s;
+  cmd_data_valid_o <= command_valid_s;
 
-  mode_req_o <= mode_req_s;
-  mode_req_valid_o <= '1' when state_s = MODE_WAIT_STATE else '0';
+  wr_clear_o <= '1' when (state_s = ST_DECODE_HEADER) else '0';
+  wr_flush_o <= '1' when (state_s = ST_FLUSH_PAYLOAD) else '0';
 
-  rb_arm_o <= '1' when state_s = CMD1_STATE else '0';
-  rb_start_o <= '1' when state_s = START_RB_STATE else '0';
+  mode_req_o       <= mode_request_s;
+  mode_req_valid_o <= '1' when (state_s = ST_WAIT_MODE) else '0';
 
-  hdr_out_wr_en_o <= '1' when state_s = WR_HDR_STATE and hdr_out_full_i = '0'
-                    else '0';
+  rb_arm_o   <= '1' when (state_s = ST_FIRST_COMMAND) else '0';
+  rb_start_o <= '1' when (state_s = ST_START_RB_WAIT) else '0';
 
-  cycle_start_cmb_s <= '1'
-    when state_s = ST_CYCLE_STATE and start_sent_s = '0' and
-         cycle_rsp_i.ready = '1'
-    else '0';
+  hdr_out_wr_en_o <= '1' when (state_s = ST_WRITE_HEADER and hdr_out_full_i = '0') else '0';
+
   cycle_req_o.kind     <= cycle_kind_s;
-  cycle_req_o.start    <= cycle_start_cmb_s;
-  cycle_req_o.len      <= cycle_len_s;
+  cycle_req_o.start    <= cycle_start_s;
+  cycle_req_o.len      <= cycle_byte_count_s;
   cycle_req_o.delay_ns <= 0;
   cycle_req_o.repeat   <= cycle_repeat_s;
 
-  hdr_out_encode : process (hdr_s, status_s, byte_cnt_s)
-    variable out_v : fsm_header_out_t;
+  encode_response : process (header_s, transaction_status_s, response_byte_count_s) is
+    variable response_v : fsm_header_out_t;
   begin
-    out_v.id              := hdr_s.id;
-    out_v.status          := status_s;
-    out_v.byte_cnt        := conv_std_logic_vector(byte_cnt_s, 16);
-    hdr_out_data_o        <= fsm_header_to_vector(out_v);
-  end process hdr_out_encode;
+    response_v.id       := header_s.id;
+    response_v.status   := transaction_status_s;
+    response_v.byte_cnt := conv_std_logic_vector(response_byte_count_s, response_v.byte_cnt'length);
+    hdr_out_data_o      <= fsm_header_to_vector(response_v);
+  end process encode_response;
 
-  -- Процесс 1. Конечный автомат.
-  fsm_process : process (clk_i, rst_ni)
+  phy_fsm : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      state_s <= IDLE_STATE;
-    elsif rising_edge(clk_i) then
+    if (rst_ni = '0') then
+      state_s <= ST_IDLE;
+    elsif (rising_edge(clk_i)) then
       case state_s is
-        when IDLE_STATE =>
-          if hdr_in_empty_i = '0' then
-            state_s <= CAPTURE_HDR_STATE;
+        when ST_IDLE =>
+          if (hdr_in_empty_i = '0') then
+            state_s <= ST_CAPTURE_HEADER;
           end if;
 
-        when CAPTURE_HDR_STATE =>
-          state_s <= GET_HDR_STATE;
+        when ST_CAPTURE_HEADER =>
+          state_s <= ST_DECODE_HEADER;
 
-        when GET_HDR_STATE =>
-          if hdr_invalid_cmb_s = '1' then
-            state_s <= FLUSH_STATE;
-          elsif reset_switch_cmb_s = '1' then
-            state_s <= MODE_WAIT_STATE;
+        when ST_DECODE_HEADER =>
+          if (decoded_header_invalid_s = '1') then
+            state_s <= ST_FLUSH_PAYLOAD;
+          elsif (reset_to_async_s = '1') then
+            state_s <= ST_WAIT_MODE;
           else
-            state_s <= START_PAYLOAD_STATE;
+            state_s <= ST_START_PAYLOAD;
           end if;
 
-        when START_PAYLOAD_STATE =>
-          state_s <= CMD1_STATE;
+        when ST_START_PAYLOAD =>
+          state_s <= ST_FIRST_COMMAND;
 
-        when CMD1_STATE | ADDRESS_STATE | DIN_STATE =>
-          state_s <= ST_CYCLE_STATE;
+        when ST_FIRST_COMMAND | ST_ADDRESS | ST_WRITE_DATA =>
+          state_s <= ST_RUN_CYCLE;
 
-        when CMD2_STATE =>
-          if hdr_s.cmd2_en = '1' then
-            state_s <= ST_CYCLE_STATE;
+        when ST_SECOND_COMMAND =>
+          if (second_command_selected_s = '1') then
+            state_s <= ST_RUN_CYCLE;
           else
-            state_s <= AFTER_COMMAND_STATE;
+            state_s <= ST_AFTER_COMMAND;
           end if;
 
-        when AFTER_ADDRESS_STATE =>
-          if (is_read_s = '0' and data_len_s /= 0) or
-             cmd_s = ONFI_CHANGE_WRITE_COLUMN then
-            state_s <= DELAY_STATE;
+        when ST_AFTER_ADDRESS =>
+          if (address_delay_needed_s = '1') then
+            state_s <= ST_TIMING_DELAY;
           else
-            state_s <= CMD2_STATE;
+            state_s <= ST_SECOND_COMMAND;
           end if;
 
-        when AFTER_COMMAND_STATE =>
-          if cmd_s = ONFI_SET_FEATURES then
-            state_s <= MODE_WAIT_STATE;
-          elsif waits_for_busy(cmd_s) then
-            state_s <= START_RB_STATE;
-          elsif read_data_cmb_s = '1' then
-            state_s <= DELAY_STATE;
+        when ST_AFTER_COMMAND =>
+          if (command_s = ONFI_SET_FEATURES) then
+            state_s <= ST_WAIT_MODE;
+          elsif (busy_wait_required_s = '1') then
+            state_s <= ST_START_RB_WAIT;
+          elsif (read_data_requested_s = '1') then
+            state_s <= ST_TIMING_DELAY;
           else
-            state_s <= FLUSH_STATE;
+            state_s <= ST_FLUSH_PAYLOAD;
           end if;
 
-        when START_RB_STATE =>
-          state_s <= WAIT_RB_STATE;
+        when ST_START_RB_WAIT =>
+          state_s <= ST_WAIT_RB;
 
-        when WAIT_RB_STATE =>
-          if rb_timeout_i = '1' then
-            state_s <= FLUSH_STATE;
-          elsif rb_ready_i = '1' then
-            if cmd_s = ONFI_RESET then
-              state_s <= DELAY_STATE;
-            elsif read_data_cmb_s = '1' then
-              state_s <= DELAY_STATE;
+        when ST_WAIT_RB =>
+          if (rb_timeout_i = '1') then
+            state_s <= ST_FLUSH_PAYLOAD;
+          elsif (rb_ready_seen_s = '1') then
+            if (command_s = ONFI_RESET or read_data_requested_s = '1') then
+              state_s <= ST_TIMING_DELAY;
             else
-              state_s <= FLUSH_STATE;
+              state_s <= ST_FLUSH_PAYLOAD;
             end if;
           end if;
 
-        when DELAY_STATE =>
-          if delay_done_cmb_s = '1' then
-            state_s <= delay_next_s;
+        when ST_TIMING_DELAY =>
+          if (delay_timer_done_s = '1') then
+            state_s <= delay_resume_state_s;
           end if;
 
-        when DOUT_STATE =>
-          if data_len_s /= 0 then
-            state_s <= ST_CYCLE_STATE;
+        when ST_READ_DATA =>
+          if (read_cycle_selected_s = '1') then
+            state_s <= ST_RUN_CYCLE;
           else
-            state_s <= FLUSH_STATE;
+            state_s <= ST_FLUSH_PAYLOAD;
           end if;
 
-        when FLUSH_STATE =>
-          if wr_flush_ack_i = '1' then
-            state_s <= WR_HDR_STATE;
+        when ST_FLUSH_PAYLOAD =>
+          if (wr_flush_ack_i = '1') then
+            state_s <= ST_WRITE_HEADER;
           end if;
 
-        when WR_HDR_STATE =>
-          if hdr_out_full_i = '0' then
-            state_s <= IDLE_STATE;
+        when ST_WRITE_HEADER =>
+          if (hdr_out_full_i = '0') then
+            state_s <= ST_IDLE;
           end if;
 
-        when MODE_WAIT_STATE =>
-          if mode_done_i = '1' then
-            state_s <= mode_next_s;
+        when ST_WAIT_MODE =>
+          if (mode_done_i = '1') then
+            state_s <= mode_resume_state_s;
           end if;
 
-        when ST_CYCLE_STATE =>
-          if start_sent_s = '1' and cycle_rsp_i.done = '1' then
-            if cycle_rsp_i.error = '1' then
-              state_s <= FLUSH_STATE;
+        when ST_RUN_CYCLE =>
+          if (cycle_complete_s = '1') then
+            if (cycle_rsp_i.error = '1') then
+              state_s <= ST_FLUSH_PAYLOAD;
             else
-              state_s <= next_state_s;
+              state_s <= cycle_resume_state_s;
             end if;
           end if;
       end case;
     end if;
-  end process fsm_process;
+  end process phy_fsm;
 
-  -- Процесс 2. Захват и декодирование HDR_IN.
-  header_process : process (clk_i, rst_ni)
+  header_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      raw_hdr_s       <= (others => '0');
-      hdr_s           <= C_ZERO_HDR_C;
-      cmd_s           <= ONFI_EMPTY;
-      is_read_s       <= '0';
-      repeat_s        <= '0';
-      addr_count_s    <= 0;
-      data_len_s      <= 0;
-      payload_count_s <= 0;
-      synth_addr_s    <= '0';
-    elsif rising_edge(clk_i) then
-      if state_s = CAPTURE_HDR_STATE then
-        -- Normal-mode FIFO: read_data обновляется после фронта в IDLE,
-        -- поэтому захватываем слово на следующем такте.
-        raw_hdr_s <= hdr_in_data_i;
-      elsif state_s = GET_HDR_STATE then
-        hdr_s           <= hdr_decoded_cmb_s;
-        cmd_s           <= cmd_decoded_cmb_s;
-        is_read_s       <= is_read_cmb_s;
-        repeat_s        <= repeat_cmb_s;
-        addr_count_s    <= addr_count_eff_cmb_s;
-        data_len_s      <= data_len_cmb_s;
-        payload_count_s <= payload_count_cmb_s;
-        synth_addr_s    <= synth_addr_cmb_s;
+    if (rst_ni = '0') then
+      raw_header_s               <= (others => '0');
+      header_s                   <= EMPTY_HEADER_C;
+      command_s                  <= ONFI_EMPTY;
+      read_operation_s           <= '0';
+      repeat_bytes_s             <= '0';
+      insert_parameter_address_s <= '0';
+      address_byte_count_s       <= 0;
+      data_byte_count_s          <= 0;
+      payload_byte_count_s       <= 0;
+    elsif (rising_edge(clk_i)) then
+      -- Normal read FIFO обновляет выход после фронта запроса в ST_IDLE.
+      if (state_s = ST_CAPTURE_HEADER) then
+        raw_header_s <= hdr_in_data_i;
+      end if;
+
+      if (state_s = ST_DECODE_HEADER) then
+        header_s                   <= decoded_header_s;
+        command_s                  <= decoded_command_s;
+        read_operation_s           <= decoded_read_operation_s;
+        repeat_bytes_s             <= decoded_repeat_bytes_s;
+        insert_parameter_address_s <= decoded_insert_parameter_address_s;
+        address_byte_count_s       <= decoded_address_byte_count_s;
+        data_byte_count_s          <= decoded_data_byte_count_s;
+        payload_byte_count_s       <= decoded_payload_byte_count_s;
       end if;
     end if;
-  end process header_process;
+  end process header_clock;
 
-  -- Процесс 3. Статус и BYTE_CNT текущей транзакции.
-  status_process : process (clk_i, rst_ni)
+  response_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      status_s   <= '0';
-      byte_cnt_s <= 0;
-    elsif rising_edge(clk_i) then
-      if state_s = GET_HDR_STATE then
-        if hdr_invalid_cmb_s = '1' then
-          status_s <= '1';
+    if (rst_ni = '0') then
+      transaction_status_s  <= '0';
+      response_byte_count_s <= 0;
+    elsif (rising_edge(clk_i)) then
+      if (state_s = ST_DECODE_HEADER) then
+        transaction_status_s <= decoded_header_invalid_s;
+      elsif ((state_s = ST_WAIT_RB and rb_timeout_i = '1') or
+             (cycle_complete_s = '1' and cycle_rsp_i.error = '1')) then
+        transaction_status_s <= '1';
+      end if;
+
+      if (state_s = ST_DECODE_HEADER) then
+        response_byte_count_s <= 0;
+      elsif (state_s = ST_FLUSH_PAYLOAD and wr_flush_ack_i = '1') then
+        response_byte_count_s <= conv_integer(wr_bytes_written_i);
+      end if;
+    end if;
+  end process response_clock;
+
+  cycle_request_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      cycle_kind_s         <= CYCLE_IDLE;
+      cycle_byte_count_s   <= 0;
+      cycle_repeat_s       <= '0';
+      command_byte_s       <= (others => '0');
+      command_valid_s      <= '0';
+      cycle_resume_state_s <= ST_IDLE;
+    elsif (rising_edge(clk_i)) then
+      if (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1') then
+        cycle_kind_s       <= CYCLE_CMD;
+        cycle_byte_count_s <= 1;
+        cycle_repeat_s     <= '0';
+      elsif (state_s = ST_ADDRESS) then
+        cycle_kind_s       <= CYCLE_ADDR;
+        cycle_byte_count_s <= address_byte_count_s;
+        cycle_repeat_s     <= '0';
+      elsif (state_s = ST_WRITE_DATA) then
+        cycle_kind_s       <= CYCLE_DIN;
+        cycle_byte_count_s <= data_byte_count_s;
+        cycle_repeat_s     <= repeat_bytes_s;
+      elsif (read_cycle_selected_s = '1') then
+        cycle_kind_s       <= CYCLE_DOUT;
+        cycle_byte_count_s <= data_byte_count_s;
+        cycle_repeat_s     <= repeat_bytes_s;
+      end if;
+
+      if (state_s = ST_FIRST_COMMAND) then
+        command_byte_s <= header_s.cmd1;
+      elsif (state_s = ST_ADDRESS and insert_parameter_address_s = '1') then
+        command_byte_s <= x"00";
+      elsif (second_command_selected_s = '1') then
+        command_byte_s <= header_s.cmd2;
+      end if;
+
+      if (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1' or
+          (state_s = ST_ADDRESS and insert_parameter_address_s = '1')) then
+        command_valid_s <= '1';
+      elsif (state_s = ST_ADDRESS or state_s = ST_WRITE_DATA or
+             state_s = ST_SECOND_COMMAND or state_s = ST_READ_DATA) then
+        command_valid_s <= '0';
+      end if;
+
+      if (state_s = ST_FIRST_COMMAND) then
+        if (address_byte_count_s /= 0) then
+          cycle_resume_state_s <= ST_ADDRESS;
         else
-          status_s <= '0';
+          cycle_resume_state_s <= ST_AFTER_ADDRESS;
         end if;
-        byte_cnt_s <= 0;
-      elsif state_s = WAIT_RB_STATE and rb_timeout_i = '1' then
-        status_s <= '1';
-      elsif state_s = ST_CYCLE_STATE and start_sent_s = '1' and
-            cycle_rsp_i.done = '1' and cycle_rsp_i.error = '1' then
-        status_s <= '1';
-      elsif state_s = FLUSH_STATE and wr_flush_ack_i = '1' then
-        byte_cnt_s <= conv_integer(wr_bytes_written_i);
+      elsif (state_s = ST_ADDRESS) then
+        cycle_resume_state_s <= ST_AFTER_ADDRESS;
+      elsif (state_s = ST_WRITE_DATA) then
+        cycle_resume_state_s <= ST_SECOND_COMMAND;
+      elsif (second_command_selected_s = '1') then
+        cycle_resume_state_s <= ST_AFTER_COMMAND;
+      elsif (read_cycle_selected_s = '1') then
+        cycle_resume_state_s <= ST_TIMING_DELAY;
       end if;
     end if;
-  end process status_process;
+  end process cycle_request_clock;
 
-  -- Процесс 4. Формирование запроса цикла и следующего состояния.
-  cycle_req_process : process (clk_i, rst_ni)
+  delay_timer_clock : process (clk_i, rst_ni) is
+    function max_cycles(l, r : positive) return positive is
+    begin
+      if (l > r) then
+        return l;
+      else
+        return r;
+      end if;
+    end function max_cycles;
+
+    -- Перед первым DOUT должны быть выполнены и tRR, и tWHR.
+    constant READ_DELAY_CYCLES_C : positive := max_cycles(T_RR_CYCLES_C, T_WHR_CYCLES_C);
   begin
-    if rst_ni = '0' then
-      cycle_kind_s     <= CYCLE_IDLE;
-      cycle_len_s      <= 0;
-      cycle_repeat_s   <= '0';
-      cmd_data_s       <= (others => '0');
-      cmd_data_valid_s <= '0';
-      next_state_s     <= IDLE_STATE;
-    elsif rising_edge(clk_i) then
-      case state_s is
-        when CMD1_STATE =>
-          cycle_kind_s     <= CYCLE_CMD;
-          cycle_len_s      <= 1;
-          cycle_repeat_s   <= '0';
-          cmd_data_s       <= hdr_s.cmd1;
-          cmd_data_valid_s <= '1';
-          if addr_count_s /= 0 then
-            next_state_s <= ADDRESS_STATE;
-          else
-            next_state_s <= AFTER_ADDRESS_STATE;
-          end if;
-
-        when ADDRESS_STATE =>
-          cycle_kind_s   <= CYCLE_ADDR;
-          cycle_len_s    <= addr_count_s;
-          cycle_repeat_s <= '0';
-          if synth_addr_s = '1' then
-            cmd_data_s       <= x"00";
-            cmd_data_valid_s <= '1';
-          else
-            cmd_data_valid_s <= '0';
-          end if;
-          next_state_s <= AFTER_ADDRESS_STATE;
-
-        when DIN_STATE =>
-          cycle_kind_s     <= CYCLE_DIN;
-          cycle_len_s      <= data_len_s;
-          cycle_repeat_s   <= repeat_s;
-          cmd_data_valid_s <= '0';
-          next_state_s     <= CMD2_STATE;
-
-        when CMD2_STATE =>
-          if hdr_s.cmd2_en = '1' then
-            cycle_kind_s     <= CYCLE_CMD;
-            cycle_len_s      <= 1;
-            cycle_repeat_s   <= '0';
-            cmd_data_s       <= hdr_s.cmd2;
-            cmd_data_valid_s <= '1';
-            next_state_s     <= AFTER_COMMAND_STATE;
-          else
-            cmd_data_valid_s <= '0';
-          end if;
-
-        when DOUT_STATE =>
-          cmd_data_valid_s <= '0';
-          if data_len_s /= 0 then
-            cycle_kind_s   <= CYCLE_DOUT;
-            cycle_len_s    <= data_len_s;
-            cycle_repeat_s <= repeat_s;
-            next_state_s   <= DELAY_STATE;
-          end if;
-
-        when others =>
-          null;
-      end case;
-    end if;
-  end process cycle_req_process;
-
-  -- Процесс 5. Счётчик паузы и состояние после паузы.
-  delay_process : process (clk_i, rst_ni)
-  begin
-    if rst_ni = '0' then
-      delay_cnt_s  <= 0;
-      delay_next_s <= IDLE_STATE;
-    elsif rising_edge(clk_i) then
-      case state_s is
-        when AFTER_ADDRESS_STATE =>
-          if (is_read_s = '0' and data_len_s /= 0) or
-             cmd_s = ONFI_CHANGE_WRITE_COLUMN then
-            if cmd_s = ONFI_CHANGE_WRITE_COLUMN then
-              delay_cnt_s <= T_CCS_CYCLES_C;
-            else
-              delay_cnt_s <= T_ADL_CYCLES_C;
-            end if;
-            if is_read_s = '0' and data_len_s /= 0 then
-              delay_next_s <= DIN_STATE;
-            else
-              delay_next_s <= CMD2_STATE;
-            end if;
-          end if;
-
-        when AFTER_COMMAND_STATE =>
-          if (not waits_for_busy(cmd_s)) and cmd_s /= ONFI_SET_FEATURES and
-             read_data_cmb_s = '1' then
-            if cmd_s = ONFI_CHANGE_READ_COLUMN then
-              delay_cnt_s <= T_CCS_CYCLES_C;
-            else
-              delay_cnt_s <= C_READ_DELAY_CYCLES_C;
-            end if;
-            delay_next_s <= DOUT_STATE;
-          end if;
-
-        when WAIT_RB_STATE =>
-          if rb_ready_i = '1' then
-            if cmd_s = ONFI_RESET then
-              delay_cnt_s  <= T_ITC_CYCLES_C;
-              delay_next_s <= FLUSH_STATE;
-            elsif read_data_cmb_s = '1' then
-              delay_cnt_s  <= C_READ_DELAY_CYCLES_C;
-              delay_next_s <= DOUT_STATE;
-            end if;
-          end if;
-
-        when DOUT_STATE =>
-          if data_len_s /= 0 then
-            delay_cnt_s  <= T_RHW_CYCLES_C;
-            delay_next_s <= FLUSH_STATE;
-          end if;
-
-        when DELAY_STATE =>
-          if delay_cnt_s > 1 then
-            delay_cnt_s <= delay_cnt_s - 1;
-          end if;
-
-        when others =>
-          null;
-      end case;
-    end if;
-  end process delay_process;
-
-  -- Процесс 6. Запрос перехода режима.
-  mode_process : process (clk_i, rst_ni)
-  begin
-    if rst_ni = '0' then
-      mode_req_s  <= MODE_ASYNC;
-      mode_next_s <= IDLE_STATE;
-    elsif rising_edge(clk_i) then
-      if state_s = GET_HDR_STATE and reset_switch_cmb_s = '1' then
-        mode_req_s  <= MODE_ASYNC;
-        mode_next_s <= START_PAYLOAD_STATE;
-      elsif state_s = AFTER_COMMAND_STATE and cmd_s = ONFI_SET_FEATURES then
-        mode_req_s  <= MODE_SYNC;
-        mode_next_s <= FLUSH_STATE;
+    if (rst_ni = '0') then
+      delay_timer_s <= 0;
+    elsif (rising_edge(clk_i)) then
+      if (state_s = ST_AFTER_ADDRESS and address_delay_needed_s = '1') then
+        if (command_s = ONFI_CHANGE_WRITE_COLUMN) then
+          delay_timer_s <= T_CCS_CYCLES_C;
+        else
+          delay_timer_s <= T_ADL_CYCLES_C;
+        end if;
+      elsif (command_read_delay_s = '1') then
+        if (command_s = ONFI_CHANGE_READ_COLUMN) then
+          delay_timer_s <= T_CCS_CYCLES_C;
+        else
+          delay_timer_s <= READ_DELAY_CYCLES_C;
+        end if;
+      elsif (rb_ready_seen_s = '1' and command_s = ONFI_RESET) then
+        delay_timer_s <= T_ITC_CYCLES_C;
+      elsif (rb_ready_seen_s = '1' and read_data_requested_s = '1') then
+        delay_timer_s <= READ_DELAY_CYCLES_C;
+      elsif (read_cycle_selected_s = '1') then
+        -- Загружаем tRHW до DOUT. Отсчёт начинается после завершения DOUT.
+        delay_timer_s <= T_RHW_CYCLES_C;
+      elsif (state_s = ST_TIMING_DELAY and delay_timer_s > 1) then
+        delay_timer_s <= delay_timer_s - 1;
       end if;
     end if;
-  end process mode_process;
+  end process delay_timer_clock;
 
-  -- Процесс 7. Отметка отправки start в cycle-движок.
-  start_sent_process : process (clk_i, rst_ni)
+  delay_resume_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      start_sent_s <= '0';
-    elsif rising_edge(clk_i) then
-      if state_s /= ST_CYCLE_STATE then
-        start_sent_s <= '0';
-      elsif cycle_start_cmb_s = '1' then
-        start_sent_s <= '1';
-      elsif start_sent_s = '1' and cycle_rsp_i.done = '1' then
-        start_sent_s <= '0';
+    if (rst_ni = '0') then
+      delay_resume_state_s <= ST_IDLE;
+    elsif (rising_edge(clk_i)) then
+      if (state_s = ST_AFTER_ADDRESS and address_delay_needed_s = '1') then
+        if (write_data_requested_s = '1') then
+          delay_resume_state_s <= ST_WRITE_DATA;
+        else
+          delay_resume_state_s <= ST_SECOND_COMMAND;
+        end if;
+      elsif ((rb_ready_seen_s = '1' and command_s = ONFI_RESET) or read_cycle_selected_s = '1') then
+        delay_resume_state_s <= ST_FLUSH_PAYLOAD;
+      elsif (command_read_delay_s = '1' or (rb_ready_seen_s = '1' and read_data_requested_s = '1')) then
+        delay_resume_state_s <= ST_READ_DATA;
       end if;
     end if;
-  end process start_sent_process;
+  end process delay_resume_clock;
+
+  mode_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      mode_request_s      <= MODE_ASYNC;
+      mode_resume_state_s <= ST_IDLE;
+    elsif (rising_edge(clk_i)) then
+      if (state_s = ST_DECODE_HEADER and reset_to_async_s = '1') then
+        mode_request_s      <= MODE_ASYNC;
+        mode_resume_state_s <= ST_START_PAYLOAD;
+      elsif (state_s = ST_AFTER_COMMAND and command_s = ONFI_SET_FEATURES) then
+        mode_request_s      <= MODE_SYNC;
+        mode_resume_state_s <= ST_FLUSH_PAYLOAD;
+      end if;
+    end if;
+  end process mode_clock;
+
+  cycle_start_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      cycle_start_sent_s <= '0';
+    elsif (rising_edge(clk_i)) then
+      if (state_s /= ST_RUN_CYCLE) then
+        cycle_start_sent_s <= '0';
+      elsif (cycle_start_s = '1') then
+        cycle_start_sent_s <= '1';
+      elsif (cycle_complete_s = '1') then
+        cycle_start_sent_s <= '0';
+      end if;
+    end if;
+  end process cycle_start_clock;
 
 end architecture;
