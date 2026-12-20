@@ -664,6 +664,61 @@ architecture sim of Command_Receiver_Tester is
     check_load_pulse(clk, load, tc_b);
   end procedure run_min_gap;
 
+  -- Send a second header before the first transaction's payload was read.
+  -- The receiver must report ONFI_ERROR and must not lose the second header:
+  -- its payload and load_o must still be processed afterwards.
+  procedure run_unexpected_header_test (
+    signal clk         : in  std_logic;
+    signal header      : out std_logic_vector(63 downto 0);
+    signal header_req  : out std_logic;
+    signal payload     : out std_logic_vector(63 downto 0);
+    signal payload_req : out std_logic;
+    signal load        : in  std_logic;
+    signal cmd         : in  onfi_command_t;
+    signal row         : in  std_logic_vector(15 downto 0);
+    signal col         : in  std_logic_vector(15 downto 0);
+    constant tc_a      : in  test_case_t;
+    constant tc_b      : in  test_case_t
+  ) is
+    variable load_b_v     : boolean := false;
+    variable error_seen_v : boolean := false;
+  begin
+    send_header(clk, header, header_req, tc_a);
+
+    -- The first transaction still expects payload.  Send the next header now.
+    wait until falling_edge(clk);
+    header_req <= '1';
+    wait until rising_edge(clk);
+    wait until falling_edge(clk);
+    header_req <= '0';
+    header     <= fsm_header_to_vector(make_header(tc_b));
+    wait until rising_edge(clk);
+    wait until falling_edge(clk);
+    header     <= (others => '0');
+
+    -- The receiver reports the protocol error once.
+    for i in 1 to LOAD_TIMEOUT_C loop
+      exit when error_seen_v;
+      if (load = '1') then
+        assert (cmd = ONFI_ERROR)
+          report "unexpected header: expected ONFI_ERROR, got " & onfi_command_t'image(cmd)
+          severity failure;
+        error_seen_v := true;
+      else
+        wait until falling_edge(clk);
+      end if;
+    end loop;
+
+    assert error_seen_v
+      report "unexpected header: ONFI_ERROR load_o did not assert"
+      severity failure;
+
+    -- The second header must still be processed normally.
+    send_payload(clk, payload, payload_req, load, cmd, row, col, tc_b, load_b_v);
+    wait_for_load(clk, load, cmd, row, col, tc_b, load_b_v);
+    check_load_pulse(clk, load, tc_b);
+  end procedure run_unexpected_header_test;
+
   procedure run_reset_test (
     signal clk         : in  std_logic;
     signal rst_n       : out std_logic;
@@ -741,6 +796,12 @@ begin
     run_min_gap(clk_s, header_o, header_req_o, payload_o, payload_req_o,
                 load_i, cmd_i, row_i, col_i,
                 TEST_CASES_C(0), TEST_CASES_C(4));
+
+    -- An unexpected header during payload must report an error without
+    -- dropping that header frame.
+    run_unexpected_header_test(clk_s, header_o, header_req_o, payload_o,
+                               payload_req_o, load_i, cmd_i, row_i, col_i,
+                               TEST_CASES_C(0), TEST_CASES_C(1));
 
     -- Reset in the middle of a transaction, then check that the receiver
     -- still works.
