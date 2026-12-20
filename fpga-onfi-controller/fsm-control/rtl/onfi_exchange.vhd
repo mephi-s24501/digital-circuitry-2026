@@ -65,7 +65,8 @@ architecture rtl of onfi_exchange is
   -- После общего сброса первым отправляется внутренний Reset без данных.
   constant STARTUP_RESET_HEADER_C : word_t := phy_header(EMPTY_REQUEST_C.id, x"FF", x"00", '0', 0, 0, 0);
   type exchange_state_t is (
-    wait_request, send_payload, send_header, wait_completion, read_result_data, finish_command, result_ready,
+    wait_request, send_payload, send_header, wait_completion, capture_completion,
+    read_result_data, capture_result_data, finish_command, result_ready,
     startup_failed
   );
   -- Состояние восстановления определяет, можно ли выполнять следующие запросы.
@@ -147,7 +148,7 @@ begin
   payload_done_o <= '1' when payload_in_wr_en_o = '1' and
     next_payload_index_s = payload_words_i else '0';
   completion_s <= vector_to_fsm_header_out(hdr_out_data_i);
-  byte_count_s <= completion_s.byte_cnt when hdr_out_rd_en_o = '1' else (others => '0');
+  byte_count_s <= completion_s.byte_cnt when exchange_state_r = capture_completion else (others => '0');
 
   -- Поля результата удерживаются для publish; данные чтения сохраняются в выбранный банк.
   result_request_o <= active_request_r;
@@ -156,7 +157,8 @@ begin
   nand_status_o <= nand_status_r;
   status_phase_o <= status_phase_r;
   result_bank_o <= exchange_bank_r;
-  result_wr_en_o <= '1' when rdata_rd_en_o = '1' and error_code_r = SUCCESS_C and status_phase_r = '0' else '0';
+  result_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = capture_result_data and
+                             error_code_r = SUCCESS_C and status_phase_r = '0' else '0';
   result_wr_base_s <= conv_std_logic_vector(DATA_WORDS_C, result_wr_addr_o'length)
     when exchange_bank_r = '1' else (others => '0');
   result_wr_addr_o <= result_wr_base_s + read_index_r;
@@ -280,24 +282,8 @@ begin
         end if;
 
       when wait_completion =>
-        -- Проверяем ID, резервные биты, статус и объявленную длину ответа PHY.
         if hdr_out_rd_en_o = '1' then
-          remaining_words_nr <= words(byte_count_s, remaining_words_nr'length);
-          read_index_nr <= (others => '0');
-          wait_cycles_nr <= (others => '0');
-          if completion_s.id /= active_request_r.id or
-             hdr_out_data_i(63 downto 33) /= (63 downto 33 => '0') then
-            error_code_nr <= PHY_CONTRACT_C;
-          elsif completion_s.status = '1' then
-            error_code_nr <= PHY_TIMEOUT_C;
-          elsif byte_count_s /= expected_bytes_r then
-            error_code_nr <= PHY_CONTRACT_C;
-          end if;
-          if byte_count_s = 0 then
-            exchange_state_nr <= finish_command;
-          else
-            exchange_state_nr <= read_result_data;
-          end if;
+          exchange_state_nr <= capture_completion;
         elsif hdr_wait_cycles_r = HDR_OUT_WAIT_CYCLES_G - 1 then
           error_code_nr <= HDR_OUT_TIMEOUT_C;
           exchange_state_nr <= finish_command;
@@ -305,27 +291,51 @@ begin
           hdr_wait_cycles_nr <= hdr_wait_cycles_r + 1;
         end if;
 
+      when capture_completion =>
+        -- FIFO обновила выход после фронта принятого запроса чтения.
+        remaining_words_nr <= words(byte_count_s, remaining_words_nr'length);
+        read_index_nr <= (others => '0');
+        wait_cycles_nr <= (others => '0');
+        if completion_s.id /= active_request_r.id or
+           hdr_out_data_i(63 downto 33) /= (63 downto 33 => '0') then
+          error_code_nr <= PHY_CONTRACT_C;
+        elsif completion_s.status = '1' then
+          error_code_nr <= PHY_TIMEOUT_C;
+        elsif byte_count_s /= expected_bytes_r then
+          error_code_nr <= PHY_CONTRACT_C;
+        end if;
+        if byte_count_s = 0 then
+          exchange_state_nr <= finish_command;
+        else
+          exchange_state_nr <= read_result_data;
+        end if;
+
       when read_result_data =>
         -- Вычитываем объявленные слова и при ошибке заголовка.
         -- Приём слова на предельном такте имеет приоритет над истечением ожидания.
         if rdata_rd_en_o = '1' then
-          remaining_words_nr <= remaining_words_r - 1;
-          wait_cycles_nr <= (others => '0');
-          if error_code_r = SUCCESS_C then
-            if status_phase_r = '1' or active_request_r.command = ONFI_READ_STATUS then
-              nand_status_nr <= rdata_data_i(7 downto 0);
-            elsif remaining_words_r > 1 then
-              read_index_nr <= read_index_r + 1;
-            end if;
-          end if;
-          if remaining_words_r = 1 then
-            exchange_state_nr <= finish_command;
-          end if;
+          exchange_state_nr <= capture_result_data;
         elsif wait_cycles_r = RDATA_WAIT_CYCLES_G - 1 then
           error_code_nr <= PHY_CONTRACT_C;
           exchange_state_nr <= finish_command;
         else
           wait_cycles_nr <= wait_cycles_r + 1;
+        end if;
+
+      when capture_result_data =>
+        remaining_words_nr <= remaining_words_r - 1;
+        wait_cycles_nr <= (others => '0');
+        if error_code_r = SUCCESS_C then
+          if status_phase_r = '1' or active_request_r.command = ONFI_READ_STATUS then
+            nand_status_nr <= rdata_data_i(7 downto 0);
+          elsif remaining_words_r > 1 then
+            read_index_nr <= read_index_r + 1;
+          end if;
+        end if;
+        if remaining_words_r = 1 then
+          exchange_state_nr <= finish_command;
+        else
+          exchange_state_nr <= read_result_data;
         end if;
 
       when finish_command =>

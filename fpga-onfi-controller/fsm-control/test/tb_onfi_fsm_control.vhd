@@ -18,6 +18,8 @@ architecture sim of tb_onfi_fsm_control is
   signal wdata_s : word_t := (others => '0');
   signal completion_s : word_t := (others => '0');
   signal rdata_s : word_t := (others => '0');
+  -- Registered-read FIFO model: data changes only after an accepted read.
+  signal req_q_s, wdata_q_s, completion_q_s, rdata_q_s : word_t := (others => '0');
   signal req_empty_s : std_logic := '1';
   signal wdata_empty_s : std_logic := '1';
   signal completion_empty_s : std_logic := '1';
@@ -46,6 +48,21 @@ begin
   clk_s <= not clk_s after 5 ns;
   writes_s <= payload_wr_s & hdr_wr_s & resp_data_wr_s & resp_wr_s & err_wr_s;
 
+  fifo_outputs : process (clk_s, rst_n_s)
+  begin
+    if rst_n_s = '0' then
+      req_q_s <= (others => '0');
+      wdata_q_s <= (others => '0');
+      completion_q_s <= (others => '0');
+      rdata_q_s <= (others => '0');
+    elsif rising_edge(clk_s) then
+      if req_rd_s = '1' and req_empty_s = '0' then req_q_s <= req_s; end if;
+      if wdata_rd_s = '1' and wdata_empty_s = '0' then wdata_q_s <= wdata_s; end if;
+      if completion_rd_s = '1' and completion_empty_s = '0' then completion_q_s <= completion_s; end if;
+      if rdata_rd_s = '1' and rdata_empty_s = '0' then rdata_q_s <= rdata_s; end if;
+    end if;
+  end process fifo_outputs;
+
   dut : entity work.onfi_fsm_control
     generic map (
       MAX_DATA_BYTES_G => MAX_DATA_BYTES_G,
@@ -55,10 +72,10 @@ begin
     port map (
       clk_i => clk_s,
       rst_ni => rst_n_s,
-      req_hdr_data_i => req_s,
+      req_hdr_data_i => req_q_s,
       req_hdr_empty_i => req_empty_s,
       req_hdr_rd_en_o => req_rd_s,
-      req_wdata_data_i => wdata_s,
+      req_wdata_data_i => wdata_q_s,
       req_wdata_empty_i => wdata_empty_s,
       req_wdata_rd_en_o => wdata_rd_s,
       hdr_in_data_o => hdr_s,
@@ -67,10 +84,10 @@ begin
       payload_in_data_o => payload_s,
       payload_in_full_i => payload_full_s,
       payload_in_wr_en_o => payload_wr_s,
-      hdr_out_data_i => completion_s,
+      hdr_out_data_i => completion_q_s,
       hdr_out_empty_i => completion_empty_s,
       hdr_out_rd_en_o => completion_rd_s,
-      rdata_data_i => rdata_s,
+      rdata_data_i => rdata_q_s,
       rdata_empty_i => rdata_empty_s,
       rdata_rd_en_o => rdata_rd_s,
       resp_hdr_data_o => resp_s,
@@ -195,7 +212,7 @@ begin
     ) is
     begin
       request((63 downto 34 => '0') & std_logic_vector(to_unsigned(length, 10)) & id & opcode,
-              x"00" & std_logic_vector(to_unsigned(2 ** ((length + 7) mod 8 + 1) - 1, 8)) & x"0000" & address);
+              x"FFFF0000" & address);
     end procedure;
 
     procedure expect_error(
@@ -258,7 +275,7 @@ begin
     expect_startup_blocked(4);
     complete(x"0000000000000000");
     assert req_rd_s = '0' report "Host request read on startup completion edge" severity failure;
-    request(x"0000000005123480", x"001F000000012345");
+    request(x"0000000005123480", x"FFFF000000012345");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AAAAAA5544332211");
     stall(payload_full_s, 5);
     expect("10000", payload_s, x"3322110000240345");
@@ -269,31 +286,31 @@ begin
     program_done(x"1234");
 
     -- Границы слов: данные идут от младшего байта к старшему, без побитного изменения.
-    request(x"0000000001100180", x"0001000000000000");
+    request(x"0000000001100180", x"FFFF000000000000");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0807060504030201");
     expect("10000", payload_s, x"0000010000000000");
     expect("01000", hdr_s, x"0000026510801001");
     program_done(x"1001");
-    request(x"0000000005100580", x"001F000000000000");
+    request(x"0000000005100580", x"FFFF000000000000");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0807060504030201");
     expect("10000", payload_s, x"0302010000000000");
     expect("10000", payload_s, x"0000000000000504");
     expect("01000", hdr_s, x"00000A6510801005");
     program_done(x"1005");
-    request(x"0000000008100880", x"00FF000000000000");
+    request(x"0000000008100880", x"FFFF000000000000");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0807060504030201");
     expect("10000", payload_s, x"0302010000000000");
     expect("10000", payload_s, x"0000000807060504");
     expect("01000", hdr_s, x"0000106510801008");
     program_done(x"1008");
-    request(x"0000000009100980", x"0001000000000000");
+    request(x"0000000009100980", x"FFFF000000000000");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0807060504030201");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"100F0E0D0C0B0A09");
     expect("10000", payload_s, x"0302010000000000");
     expect("10000", payload_s, x"0000090807060504");
     expect("01000", hdr_s, x"0000126510801009");
     program_done(x"1009");
-    request(x"000000000D100D80", x"001F000000000000");
+    request(x"000000000D100D80", x"FFFF000000000000");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0807060504030201");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"100F0E0D0C0B0A09");
     expect("10000", payload_s, x"0302010000000000");
@@ -301,16 +318,32 @@ begin
     expect("10000", payload_s, x"0000000000000D0C");
     expect("01000", hdr_s, x"00001A651080100D");
     program_done(x"100D");
-    -- Ошибка маски отбрасывает ровно два слова и не смешивает следующий запрос.
-    request(x"0000000009102080", x"0003000000000000");
-    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0807060504030201");
-    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"10100F0E0D0C0B0A");
-    expect_error(x"80", x"1020", 16#8B#);
-    request(x"00000000001021FF", x"0000000000000000");
-    expect("01000", hdr_s, x"0000000000FF1021");
-    complete(x"0000000000001021");
-    expect("00010", resp_s, x"00000000001021FF");
-    expect("00010", resp_s, x"00000000FFFF0000");
+    -- Произвольные маски действуют на крайние байты, включая единственный байт.
+    request(x"0000000001102080", x"3CF0000000000000");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"FFFFFFFFFFFFFFFF");
+    expect("10000", payload_s, x"0000300000000000");
+    expect("01000", hdr_s, x"0000026510801020");
+    program_done(x"1020");
+    request(x"0000000009102180", x"F00F000000000000");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"08070605040302FF");
+    quiet(3);
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"FFFFFFFFFFFFFFFF");
+    expect("10000", payload_s, x"03020F0000000000");
+    expect("10000", payload_s, x"0000F00807060504");
+    expect("01000", hdr_s, x"0000126510801021");
+    program_done(x"1021");
+    request(x"0000000005102480", x"000F000000000000");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"FFFFFFFFFFFFFFFF");
+    expect("10000", payload_s, x"FFFF0F0000000000");
+    expect("10000", payload_s, x"00000000000000FF");
+    expect("01000", hdr_s, x"00000A6510801024");
+    program_done(x"1024");
+    request(x"0000000008102580", x"F00F000000000000");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"FF070605040302FF");
+    expect("10000", payload_s, x"03020F0000000000");
+    expect("10000", payload_s, x"000000F007060504");
+    expect("01000", hdr_s, x"0000106510801025");
+    program_done(x"1025");
 
     -- Старшие биты 48-битного адреса нельзя терять.
     request(x"0000000001102200", x"00FF000100000000");
@@ -323,7 +356,7 @@ begin
       wdata_s <= x"0011223344556677";
       wdata_empty_s <= '0';
       quiet;
-      request(x"00000003FF567880", x"007F000000000000");
+      request(x"00000003FF567880", x"FFFF000000000000");
       for i in 0 to 127 loop
         pop(wdata_s, wdata_empty_s, wdata_rd_s, std_logic_vector(to_unsigned(i, 8)) & x"11223344556677");
       end loop;
@@ -346,7 +379,7 @@ begin
     end if;
 
     -- Read: блокируем RESP_RDATA независимо от свободной RESP_HDR.
-    request(x"0000000011ABCD00", x"00FF000000012345");
+    request(x"0000000011ABCD00", x"FFFF000000012345");
     expect("10000", payload_s, x"0000000000240345");
     expect("01000", hdr_s, x"000022653000ABCD");
     rdata_s <= x"0123456789ABCDEF";
@@ -358,7 +391,7 @@ begin
     pop(rdata_s, rdata_empty_s, rdata_rd_s, x"AAAAAAAAAAAAAA55");
     -- Пока первый ответ заблокирован, в другой банк поступает второй.
     resp_data_full_s <= '1';
-    request(x"0000000008456700", x"00FF000000000001");
+    request(x"0000000008456700", x"FFFF000000000001");
     expect("10000", payload_s, x"0000000000000001");
     expect("01000", hdr_s, x"0000106530004567");
     complete(x"0000000000104567");
@@ -379,7 +412,7 @@ begin
     expect("00010", resp_s, x"00000000FFFF0000");
 
     -- Read Parameter Page: 768 байт без адреса в PAYLOAD_IN.
-    request(x"00000003000100EC", x"00FF000000000000");
+    request(x"00000003000100EC", x"FFFF000000000000");
     expect("01000", hdr_s, x"0006000000EC0100");
     complete(x"0000000006000100");
     for i in 0 to 95 loop
@@ -392,17 +425,20 @@ begin
     expect("00010", resp_s, x"00000000FFFF0000");
 
     -- Reset: нет ни адреса, ни данных.
-    request(x"00000000000001FF", x"00FF000000000000");
+    request(x"00000000000001FF", x"FFFF000000000000");
     expect("01000", hdr_s, x"0000000000FF0001");
     complete(x"0000000000000001");
     expect("00010", resp_s, x"00000000000001FF");
     expect("00010", resp_s, x"00000000FFFF0000");
 
-    -- Проверка обоих RSV и таблицы команд. Ни одна ошибка не выдаёт транзакцию PHY.
-    request(x"80000000000310FF", x"00FF000000000000");
+    -- Проверка RSV в WORD_0 и таблицы команд.
+    request(x"80000000000310FF", x"FFFF000000000000");
     expect_error(x"FF", x"0310", 16#89#);
-    request(x"00000000000311FF", x"01FF000000000000");
-    expect_error(x"FF", x"0311", 16#89#);
+    request(x"00000000000311FF", x"0102000000000000");
+    expect("01000", hdr_s, x"0000000000FF0311");
+    complete(x"0000000000000311");
+    expect("00010", resp_s, x"00000000000311FF");
+    expect("00010", resp_s, x"00000000FFFF0000");
     reject_request(x"0C", x"0312", 4, x"00000000", 16#8E#);
     reject_request(x"FF", x"0313", 1, x"00000000", 16#8B#);
     reject_request(x"FF", x"0314", 0, x"00000001", 16#8A#);
@@ -427,7 +463,7 @@ begin
 
     -- Отклонённые записи вычитываются по объявленной длине, даже без места в RESP_ERR.
     err_full_s <= '1';
-    request(x"8000000009032580", x"00FF000000000000");
+    request(x"8000000009032580", x"FFFF000000000000");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AAAAAAAAAAAAAAAA");
     quiet(2);
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"FFFFFFFFFFFFFFFF");
@@ -440,6 +476,9 @@ begin
     command(x"EF", x"0327", 4, x"00000001");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0000000000010010");
     expect_error(x"EF", x"0327", 16#8C#);
+    request(x"00000000040329EF", x"FF00000000000001");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"0000000000000010");
+    expect_error(x"EF", x"0329", 16#8C#);
     command(x"80", x"0328", 2, x"000007FF");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"FFFFFFFFFFFFAAAA");
     expect_error(x"80", x"0328", 16#8B#);
@@ -454,8 +493,8 @@ begin
     expect("01000", hdr_s, x"0000026530000330");
     successful_read(x"0330", 1, x"000000000000005A", x"0000000001033000");
 
-    command(x"EF", x"0331", 4, x"00000001");
-    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AABBCCDD00000010");
+    request(x"00000000040331EF", x"0010000000000001");
+    pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AABBCCDDFF0000FF");
     expect("10000", payload_s, x"0000000000001001");
     expect("01000", hdr_s, x"0000080200EF0331");
     -- Следующий запрос уже подготовлен, когда переключение режима ещё не подтверждено.
@@ -553,7 +592,7 @@ begin
     successful_read(x"033E", 1, x"0000000000000012", x"0000000001033E00");
 
     -- PHY обещает два слова, но отдаёт одно. Частичный ответ не публикуется.
-    request(x"0000000009000200", x"00FF000000000000");
+    request(x"0000000009000200", x"FFFF000000000000");
     expect("10000", payload_s, x"0000000000000000");
     expect("01000", hdr_s, x"0000126530000002");
     complete(x"0000000000120002");

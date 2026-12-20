@@ -59,9 +59,11 @@ architecture sim of tb_onfi_slave_fsm is
   signal payload_s : word_t;
   signal payload_wr_s : std_logic;
   signal hdr_out_s : word_t := (others => '0');
+  signal hdr_out_q_s : word_t := (others => '0');
   signal hdr_out_empty_s : std_logic := '1';
   signal hdr_out_rd_s : std_logic;
   signal phy_data_s : word_t := (others => '0');
+  signal phy_data_q_s : word_t := (others => '0');
   signal phy_data_count_s : natural range 0 to 32 := 0;
   signal phy_data_empty_s : std_logic;
   signal phy_data_rd_s : std_logic;
@@ -144,10 +146,10 @@ begin
       payload_in_data_o => payload_s,
       payload_in_full_i => '0',
       payload_in_wr_en_o => payload_wr_s,
-      hdr_out_data_i => hdr_out_s,
+      hdr_out_data_i => hdr_out_q_s,
       hdr_out_empty_i => hdr_out_empty_s,
       hdr_out_rd_en_o => hdr_out_rd_s,
-      rdata_data_i => phy_data_s,
+      rdata_data_i => phy_data_q_s,
       rdata_empty_i => phy_data_empty_s,
       rdata_rd_en_o => phy_data_rd_s,
       resp_hdr_data_o => fifo_in_s(RESPONSE_HDR_C),
@@ -162,27 +164,27 @@ begin
     );
 
   master : entity work.avalon_stream_master
+    generic map (
+      HEADER_FIFO_ADDRESS_WIDTH_G => 10,
+      DATA_FIFO_ADDRESS_WIDTH_G => 10
+    )
     port map (
       clk_i => master_clk_s,
       rst_ni => rst_n_s,
       hdr_fifo_data_i => fifo_out_s(RESPONSE_HDR_C),
       hdr_fifo_empty_i => fifo_empty_s(RESPONSE_HDR_C),
-      hdr_fifo_full_i => fifo_full_s(RESPONSE_HDR_C),
       hdr_fifo_count_i => fifo_counts_s(RESPONSE_HDR_C),
       hdr_fifo_rd_en_o => fifo_read_s(RESPONSE_HDR_C),
       err_fifo_data_i => fifo_out_s(SLAVE_ERROR_C),
       err_fifo_empty_i => fifo_empty_s(SLAVE_ERROR_C),
-      err_fifo_full_i => fifo_full_s(SLAVE_ERROR_C),
       err_fifo_count_i => fifo_counts_s(SLAVE_ERROR_C),
       err_fifo_rd_en_o => fifo_read_s(SLAVE_ERROR_C),
       fsm_err_fifo_data_i => fifo_out_s(FSM_ERROR_C),
       fsm_err_fifo_empty_i => fifo_empty_s(FSM_ERROR_C),
-      fsm_err_fifo_full_i => fifo_full_s(FSM_ERROR_C),
       fsm_err_fifo_count_i => fifo_counts_s(FSM_ERROR_C),
       fsm_err_fifo_rd_en_o => fifo_read_s(FSM_ERROR_C),
       data_fifo_data_i => fifo_out_s(RESPONSE_DATA_C),
       data_fifo_empty_i => fifo_empty_s(RESPONSE_DATA_C),
-      data_fifo_full_i => fifo_full_s(RESPONSE_DATA_C),
       data_fifo_count_i => fifo_counts_s(RESPONSE_DATA_C),
       data_fifo_rd_en_o => fifo_read_s(RESPONSE_DATA_C),
       avlstm_dout_o => output_s,
@@ -202,9 +204,11 @@ begin
   begin
     if rising_edge(fsm_clk_s) then
       if hdr_out_rd_s = '1' then
+        hdr_out_q_s <= hdr_out_s;
         hdr_out_empty_s <= '1';
       end if;
       if phy_data_rd_s = '1' then
+        phy_data_q_s <= phy_data_s;
         phy_data_count_s <= phy_data_count_s - 1;
       end if;
       if payload_wr_s = '1' then
@@ -236,7 +240,7 @@ begin
               expected_words_v := 1;
             elsif hdr_in_s(15 downto 0) = x"0020" then
               expected_header_v := x"00000A6510800020";
-              expected_payload_v := (x"0302010000000012", x"0000000000000504");
+              expected_payload_v := (x"0302000000000012", x"0000000000000504");
               expected_words_v := 2;
             else
               expected_header_v := x"0000026510800041";
@@ -324,10 +328,9 @@ begin
     begin
       send(word_0(opcode, id, length), '1', '0');
       if data'length = 0 then
-        send(x"00FF0000" & address, '0', '1');
+        send(x"FFFF0000" & address, '0', '1');
       else
-        send(x"00" & std_logic_vector(to_unsigned(2 ** ((length + 7) mod 8 + 1) - 1, 8)) &
-             x"0000" & address, '0', '0');
+        send(x"FFFF0000" & address, '0', '0');
         for i in data'range loop
           if i = data'right then
             send(data(i), '0', '1');
@@ -405,13 +408,13 @@ begin
       receive(x"0000000000000041", '0', '1');
     elsif SCENARIO_G = "masks" then
       send(word_0(x"80", x"0020", 5), '1', '0');
-      send(x"001F000000000012", '0', '0');
+      send(x"0FF0000000000012", '0', '0');
       send(x"BBBBBB0504030201", '0', '1');
       response(x"80", x"0020", 0, x"00000000FFFF4000");
     elsif SCENARIO_G = "fsm-drain" then
-      -- Модель передаёт некорректную маску в FSM вместе с двумя словами данных.
+      -- Недопустимый адрес записи: отбросить два слова перед следующим запросом.
       send(word_0(x"80", x"0043", 9), '1', '0');
-      send(x"0003000000000000", '0', '0');
+      send(x"FFFF0000000007FF", '0', '0');
       send(x"0807060504030201", '0', '0');
       send(x"10100F0E0D0C0B09", '0', '1');
       reject_response(x"80", x"0043", 16#8B#);
