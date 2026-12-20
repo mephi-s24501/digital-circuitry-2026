@@ -227,7 +227,7 @@ begin
       bytes_written_o => wr_bytes_written_s
     );
 
-  cycle_async_inst : entity work.cycle_async
+  cycle_async_inst : entity work.CycleAsync
     port map (
       clk_i      => clk_logic_i,
       rst_ni     => core_reset_n_s,
@@ -243,7 +243,7 @@ begin
       dq_in_i    => dq_in_h_s
     );
 
-  cycle_sync_inst : entity work.cycle_sync
+  cycle_sync_inst : entity work.CycleSync
     port map (
       clk_i      => clk_logic_i,
       clk_onfi_i => clk_onfi_i,

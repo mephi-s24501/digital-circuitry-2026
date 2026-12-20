@@ -1,11 +1,13 @@
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 
 library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 
-entity cycle_sync is
+entity CycleSync is
   port (
     clk_i      : in  std_logic;  -- clk_logic
     clk_onfi_i : in  std_logic;  -- clk_onfi
@@ -32,7 +34,7 @@ entity cycle_sync is
   );
 end entity;
 
-architecture rtl of cycle_sync is
+architecture rtl of CycleSync is
 
   constant C_BUS_IDLE_C : onfi_bus_sync_t := (
     cle       => '0',
@@ -46,21 +48,21 @@ architecture rtl of cycle_sync is
     dqs_oe    => '0'
   );
 
-  type state_type is (
+  type fsm_t is (
     IDLE_STATE,
     DISPATCH_STATE,
     WAIT_SUB_STATE,
     DONE_STATE
   );
-  signal state_r : state_type;
+  signal state_s : fsm_t;
 
-  signal kind_r      : onfi_cycle_t;
-  signal len_r       : natural range 0 to 65535;
-  signal delay_ns_r  : natural range 0 to 65535;
-  signal repeat_r    : std_logic;
-  signal error_r     : std_logic;
-  signal bytes_done_r : natural range 0 to 65535;
-  signal done_r      : std_logic;
+  signal kind_s      : onfi_cycle_t;
+  signal len_s       : natural range 0 to 65535;
+  signal delay_ns_s  : natural range 0 to 65535;
+  signal repeat_s    : std_logic;
+  signal error_s     : std_logic;
+  signal bytes_done_s : natural range 0 to 65535;
+  signal done_s      : std_logic;
 
   signal cle_cmb_s        : std_logic;
   signal ale_cmb_s        : std_logic;
@@ -101,43 +103,43 @@ begin
 
   -- CMD: cle=1, ale=0, len=1.
   -- ADDR: cle=0, ale=1, len=req.len.
-  cle_cmb_s <= '1' when kind_r = CYCLE_CMD else '0';
-  ale_cmb_s <= '1' when kind_r = CYCLE_ADDR else '0';
-  cmd_adr_len_cmb_s <= 1 when kind_r = CYCLE_CMD else len_r;
+  cle_cmb_s <= '1' when kind_s = CYCLE_CMD else '0';
+  ale_cmb_s <= '1' when kind_s = CYCLE_ADDR else '0';
+  cmd_adr_len_cmb_s <= 1 when kind_s = CYCLE_CMD else len_s;
 
   active_cmd_adr_cmb_s <= '1' when
-      (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
-      (kind_r = CYCLE_CMD or kind_r = CYCLE_ADDR) else '0';
+      (state_s = DISPATCH_STATE or state_s = WAIT_SUB_STATE) and
+      (kind_s = CYCLE_CMD or kind_s = CYCLE_ADDR) else '0';
   active_din_cmb_s  <= '1' when
-      (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
-      kind_r = CYCLE_DIN else '0';
+      (state_s = DISPATCH_STATE or state_s = WAIT_SUB_STATE) and
+      kind_s = CYCLE_DIN else '0';
   active_dout_cmb_s <= '1' when
-      (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
-      kind_r = CYCLE_DOUT else '0';
+      (state_s = DISPATCH_STATE or state_s = WAIT_SUB_STATE) and
+      kind_s = CYCLE_DOUT else '0';
   active_idle_cmb_s <= '1' when
-      (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
-      kind_r = CYCLE_IDLE else '0';
+      (state_s = DISPATCH_STATE or state_s = WAIT_SUB_STATE) and
+      kind_s = CYCLE_IDLE else '0';
 
-  start_cmd_adr_s <= '1' when state_r = DISPATCH_STATE and
-      (kind_r = CYCLE_CMD or kind_r = CYCLE_ADDR) else '0';
-  start_din_s  <= '1' when state_r = DISPATCH_STATE and
-      kind_r = CYCLE_DIN else '0';
-  start_dout_s <= '1' when state_r = DISPATCH_STATE and
-      kind_r = CYCLE_DOUT else '0';
-  start_idle_s <= '1' when state_r = DISPATCH_STATE and
-      kind_r = CYCLE_IDLE else '0';
+  start_cmd_adr_s <= '1' when state_s = DISPATCH_STATE and
+      (kind_s = CYCLE_CMD or kind_s = CYCLE_ADDR) else '0';
+  start_din_s  <= '1' when state_s = DISPATCH_STATE and
+      kind_s = CYCLE_DIN else '0';
+  start_dout_s <= '1' when state_s = DISPATCH_STATE and
+      kind_s = CYCLE_DOUT else '0';
+  start_idle_s <= '1' when state_s = DISPATCH_STATE and
+      kind_s = CYCLE_IDLE else '0';
 
-  sub_done_cmb_s <= done_cmd_adr_s when kind_r = CYCLE_CMD or
-                                      kind_r = CYCLE_ADDR else
-                    done_din_s     when kind_r = CYCLE_DIN else
-                    done_dout_s    when kind_r = CYCLE_DOUT else
-                    done_idle_s    when kind_r = CYCLE_IDLE else
+  sub_done_cmb_s <= done_cmd_adr_s when kind_s = CYCLE_CMD or
+                                      kind_s = CYCLE_ADDR else
+                    done_din_s     when kind_s = CYCLE_DIN else
+                    done_dout_s    when kind_s = CYCLE_DOUT else
+                    done_idle_s    when kind_s = CYCLE_IDLE else
                     '0';
 
-  rsp_o.ready      <= '1' when state_r = IDLE_STATE else '0';
-  rsp_o.done       <= done_r;
-  rsp_o.error      <= error_r;
-  rsp_o.bytes_done <= bytes_done_r;
+  rsp_o.ready      <= '1' when state_s = IDLE_STATE else '0';
+  rsp_o.done       <= done_s;
+  rsp_o.error      <= error_s;
+  rsp_o.bytes_done <= bytes_done_s;
 
   bus_o <= bus_cmd_adr_s when active_cmd_adr_cmb_s = '1' else
            bus_din_s     when active_din_cmb_s = '1' else
@@ -153,87 +155,100 @@ begin
   rx_data_o  <= rx_data_dout_s  when active_dout_cmb_s = '1'
                 else (others => '0');
 
-  -- Процесс 1. Конечный автомат диспетчера.
-  fsm_process : process (clk_i, rst_ni)
+  -- Процесс 1. Регистр состояния диспетчера.
+  fsm : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      state_r <= IDLE_STATE;
+    if (rst_ni = '0') then
+      state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_r is
-        when IDLE_STATE =>
-          if req_i.start = '1' then
-            state_r <= DISPATCH_STATE;
-          end if;
+      if (state_s = IDLE_STATE) then
+        if (req_i.start = '1') then
+          state_s <= DISPATCH_STATE;
+        end if;
 
-        when DISPATCH_STATE =>
-          state_r <= WAIT_SUB_STATE;
+      elsif (state_s = DISPATCH_STATE) then
+        state_s <= WAIT_SUB_STATE;
 
-        when WAIT_SUB_STATE =>
-          if sub_done_cmb_s = '1' then
-            state_r <= DONE_STATE;
-          end if;
+      elsif (state_s = WAIT_SUB_STATE) then
+        if (sub_done_cmb_s = '1') then
+          state_s <= DONE_STATE;
+        end if;
 
-        when DONE_STATE =>
-          state_r <= IDLE_STATE;
-      end case;
-    end if;
-  end process fsm_process;
-
-  -- Процесс 2. Захват запроса.
-  request_process : process (clk_i, rst_ni)
-  begin
-    if rst_ni = '0' then
-      kind_r     <= CYCLE_IDLE;
-      len_r      <= 0;
-      delay_ns_r <= 0;
-      repeat_r   <= '0';
-    elsif rising_edge(clk_i) then
-      if state_r = IDLE_STATE and req_i.start = '1' then
-        kind_r     <= req_i.kind;
-        len_r      <= req_i.len;
-        delay_ns_r <= req_i.delay_ns;
-        repeat_r   <= req_i.repeat;
+      elsif (state_s = DONE_STATE) then
+        state_s <= IDLE_STATE;
       end if;
     end if;
-  end process request_process;
+  end process fsm;
 
-  -- Процесс 3. Захват результата.
-  result_process : process (clk_i, rst_ni)
+  -- Процесс 2. Захват запроса.
+  request_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      error_r      <= '0';
-      bytes_done_r <= 0;
+    if (rst_ni = '0') then
+      kind_s     <= CYCLE_IDLE;
+      len_s      <= 0;
+      delay_ns_s <= 0;
+      repeat_s   <= '0';
     elsif rising_edge(clk_i) then
-      if state_r = IDLE_STATE and req_i.start = '1' then
-        error_r      <= '0';
-        bytes_done_r <= 0;
-      elsif state_r = WAIT_SUB_STATE and sub_done_cmb_s = '1' then
-        if kind_r = CYCLE_DOUT then
-          error_r      <= error_dout_s;
-          bytes_done_r <= bytes_dout_s;
+      if (state_s = IDLE_STATE and req_i.start = '1') then
+        kind_s     <= req_i.kind;
+        len_s      <= req_i.len;
+        delay_ns_s <= req_i.delay_ns;
+        repeat_s   <= req_i.repeat;
+      end if;
+    end if;
+  end process request_clock;
+
+  -- Процесс 3. Захват ошибки результата.
+  error_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      error_s <= '0';
+    elsif rising_edge(clk_i) then
+      if (state_s = IDLE_STATE and req_i.start = '1') then
+        error_s <= '0';
+      elsif (state_s = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
+        if (kind_s = CYCLE_DOUT) then
+          error_s <= error_dout_s;
         else
-          error_r      <= '0';
-          bytes_done_r <= 0;
+          error_s <= '0';
         end if;
       end if;
     end if;
-  end process result_process;
+  end process error_clock;
 
-  -- Процесс 4. Импульс завершения.
-  done_process : process (clk_i, rst_ni)
+  -- Процесс 4. Захват количества переданных байт.
+  bytes_done_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      done_r <= '0';
+    if (rst_ni = '0') then
+      bytes_done_s <= 0;
     elsif rising_edge(clk_i) then
-      done_r <= '0';
-      if state_r = WAIT_SUB_STATE and sub_done_cmb_s = '1' then
-        done_r <= '1';
+      if (state_s = IDLE_STATE and req_i.start = '1') then
+        bytes_done_s <= 0;
+      elsif (state_s = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
+        if (kind_s = CYCLE_DOUT) then
+          bytes_done_s <= bytes_dout_s;
+        else
+          bytes_done_s <= 0;
+        end if;
       end if;
     end if;
-  end process done_process;
+  end process bytes_done_clock;
+
+  -- Процесс 5. Импульс завершения.
+  done_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      done_s <= '0';
+    elsif rising_edge(clk_i) then
+      done_s <= '0';
+      if (state_s = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
+        done_s <= '1';
+      end if;
+    end if;
+  end process done_clock;
 
   -- Подавтоматы.
-  cmd_adr_inst : entity work.sync_cmd_adr_cycle_fsm
+  cmd_adr_inst : entity work.SyncCmdAdrCycleFsm
     port map (
       clk_i      => clk_i,
       clk_onfi_i => clk_onfi_i,
@@ -249,14 +264,14 @@ begin
       bus_o      => bus_cmd_adr_s
     );
 
-  din_inst : entity work.sync_din_cycle_fsm
+  din_inst : entity work.SyncDinCycleFsm
     port map (
       clk_i      => clk_i,
       clk_onfi_i => clk_onfi_i,
       rst_ni     => rst_ni,
       start_i    => start_din_s,
-      len_i      => len_r,
-      repeat_i   => repeat_r,
+      len_i      => len_s,
+      repeat_i   => repeat_s,
       done_o     => done_din_s,
       tx_data_i  => tx_data_i,
       tx_valid_i => tx_valid_i,
@@ -264,14 +279,14 @@ begin
       bus_o      => bus_din_s
     );
 
-  dout_inst : entity work.sync_dout_cycle_fsm
+  dout_inst : entity work.SyncDoutCycleFsm
     port map (
       clk_i        => clk_i,
       clk_onfi_i   => clk_onfi_i,
       rst_ni       => rst_ni,
       start_i      => start_dout_s,
-      len_i        => len_r,
-      repeat_i     => repeat_r,
+      len_i        => len_s,
+      repeat_i     => repeat_s,
       done_o       => done_dout_s,
       error_o      => error_dout_s,
       bytes_done_o => bytes_dout_s,
@@ -284,12 +299,12 @@ begin
       bus_o        => bus_dout_s
     );
 
-  idle_inst : entity work.sync_idle_cycle_fsm
+  idle_inst : entity work.SyncIdleCycleFsm
     port map (
       clk_i      => clk_i,
       rst_ni     => rst_ni,
       start_i    => start_idle_s,
-      delay_ns_i => delay_ns_r,
+      delay_ns_i => delay_ns_s,
       done_o     => done_idle_s,
       bus_o      => bus_idle_s
     );

@@ -138,7 +138,7 @@ begin
       dqs_in_o      => dqs_in_s
     );
 
-  async_inst : entity work.cycle_async
+  async_inst : entity work.CycleAsync
     port map (
       clk_i      => clk_logic_s,
       rst_ni     => rst_n_s,
@@ -154,7 +154,7 @@ begin
       dq_in_i    => dq_in_h_s
     );
 
-  sync_inst : entity work.cycle_sync
+  sync_inst : entity work.CycleSync
     port map (
       clk_i      => clk_logic_s,
       clk_onfi_i => clk_onfi_s,

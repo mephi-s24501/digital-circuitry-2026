@@ -1,12 +1,14 @@
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 
 library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
-entity async_cmd_cycle_fsm is
+entity AsyncCmdCycleFsm is
   port (
     clk_i  : in  std_logic;
     rst_ni : in  std_logic;
@@ -22,12 +24,12 @@ entity async_cmd_cycle_fsm is
   );
 end entity;
 
-architecture rtl of async_cmd_cycle_fsm is
+architecture rtl of AsyncCmdCycleFsm is
 
   -- Максимум из двух натуральных чисел для расчёта фаз.
   function max_natural(a, b : natural) return natural is
   begin
-    if a > b then
+    if (a > b) then
       return a;
     else
       return b;
@@ -49,7 +51,7 @@ architecture rtl of async_cmd_cycle_fsm is
     dq_oe  => '0'
   );
 
-  type state_type is (
+  type fsm_t is (
     IDLE_STATE,
     LOAD_STATE,
     SETUP_STATE,
@@ -57,13 +59,13 @@ architecture rtl of async_cmd_cycle_fsm is
     HOLD_STATE,
     DONE_STATE
   );
-  signal state_r : state_type;
+  signal state_s : fsm_t;
 
-  signal cmd_byte_r : byte_t;
-  signal timer_r    : natural range 0 to 255;
-  signal tx_ready_r : std_logic;
-  signal done_r     : std_logic;
-  signal bus_r      : onfi_bus_async_t;
+  signal cmd_byte_s : byte_t;
+  signal timer_s    : natural range 0 to 255;
+  signal tx_ready_s : std_logic;
+  signal done_s     : std_logic;
+  signal bus_s      : onfi_bus_async_t;
 
   signal tx_fire_cmb_s    : std_logic;
   signal timer_done_cmb_s : std_logic;
@@ -71,173 +73,160 @@ architecture rtl of async_cmd_cycle_fsm is
 begin
 
   -- Комбинационные условия.
-  tx_fire_cmb_s    <= tx_valid_i and tx_ready_r;
-  timer_done_cmb_s <= '1' when timer_r = 1 else '0';
+  tx_fire_cmb_s    <= tx_valid_i and tx_ready_s;
+  timer_done_cmb_s <= '1' when (timer_s = 1) else '0';
 
   -- Выходы.
-  tx_ready_o <= tx_ready_r;
-  done_o     <= done_r;
-  bus_o      <= bus_r;
+  tx_ready_o <= tx_ready_s;
+  done_o     <= done_s;
+  bus_o      <= bus_s;
 
-  -- Процесс 1. Конечный автомат.
-  fsm_process : process (clk_i, rst_ni)
+  -- Процесс 1. Регистр состояния автомата.
+  fsm : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      state_r <= IDLE_STATE;
+    if (rst_ni = '0') then
+      state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_r is
-        when IDLE_STATE =>
-          if start_i = '1' then
-            state_r <= LOAD_STATE;
-          end if;
+      if (state_s = IDLE_STATE) then
+        if (start_i = '1') then
+          state_s <= LOAD_STATE;
+        end if;
 
-        when LOAD_STATE =>
-          if tx_fire_cmb_s = '1' then
-            state_r <= SETUP_STATE;
-          end if;
+      elsif (state_s = LOAD_STATE) then
+        if (tx_fire_cmb_s = '1') then
+          state_s <= SETUP_STATE;
+        end if;
 
-        when SETUP_STATE =>
-          if timer_done_cmb_s = '1' then
-            state_r <= ACTIVE_STATE;
-          end if;
+      elsif (state_s = SETUP_STATE) then
+        if (timer_done_cmb_s = '1') then
+          state_s <= ACTIVE_STATE;
+        end if;
 
-        when ACTIVE_STATE =>
-          if timer_done_cmb_s = '1' then
-            state_r <= HOLD_STATE;
-          end if;
+      elsif (state_s = ACTIVE_STATE) then
+        if (timer_done_cmb_s = '1') then
+          state_s <= HOLD_STATE;
+        end if;
 
-        when HOLD_STATE =>
-          if timer_done_cmb_s = '1' then
-            state_r <= DONE_STATE;
-          end if;
+      elsif (state_s = HOLD_STATE) then
+        if (timer_done_cmb_s = '1') then
+          state_s <= DONE_STATE;
+        end if;
 
-        when DONE_STATE =>
-          state_r <= IDLE_STATE;
-      end case;
+      elsif (state_s = DONE_STATE) then
+        state_s <= IDLE_STATE;
+      end if;
     end if;
-  end process fsm_process;
+  end process fsm;
 
   -- Процесс 2. Захват командного байта.
-  cmd_byte_process : process (clk_i, rst_ni)
+  cmd_byte_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      cmd_byte_r <= (others => '0');
+    if (rst_ni = '0') then
+      cmd_byte_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      if state_r = LOAD_STATE and tx_fire_cmb_s = '1' then
-        cmd_byte_r <= tx_data_i;
+      if (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
+        cmd_byte_s <= tx_data_i;
       end if;
     end if;
-  end process cmd_byte_process;
+  end process cmd_byte_clock;
 
   -- Процесс 3. Загрузка и декремент фазового счётчика.
-  timer_process : process (clk_i, rst_ni)
+  timer_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      timer_r <= 0;
+    if (rst_ni = '0') then
+      timer_s <= 0;
     elsif rising_edge(clk_i) then
-      case state_r is
-        when LOAD_STATE =>
-          if tx_fire_cmb_s = '1' then
-            timer_r <= C_SETUP_CYCLES_C;
-          end if;
-
-        when SETUP_STATE =>
-          if timer_r = 1 then
-            timer_r <= T_WP_CYCLES_C;
-          else
-            timer_r <= timer_r - 1;
-          end if;
-
-        when ACTIVE_STATE =>
-          if timer_r = 1 then
-            timer_r <= C_HOLD_CYCLES_C;
-          else
-            timer_r <= timer_r - 1;
-          end if;
-
-        when HOLD_STATE =>
-          if timer_r > 1 then
-            timer_r <= timer_r - 1;
-          end if;
-
-        when others =>
-          timer_r <= 0;
-      end case;
+      if (state_s = IDLE_STATE or state_s = DONE_STATE or
+          (state_s = LOAD_STATE and tx_fire_cmb_s = '1') or
+          timer_done_cmb_s = '1') then
+        if (state_s = IDLE_STATE or state_s = DONE_STATE) then
+          timer_s <= 0;
+        elsif (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
+          timer_s <= C_SETUP_CYCLES_C;
+        elsif (state_s = SETUP_STATE) then
+          timer_s <= T_WP_CYCLES_C;
+        elsif (state_s = ACTIVE_STATE) then
+          timer_s <= C_HOLD_CYCLES_C;
+        end if;
+      else
+        if (timer_s > 1) then
+          timer_s <= timer_s - 1;
+        end if;
+      end if;
     end if;
-  end process timer_process;
+  end process timer_clock;
 
   -- Процесс 4. Готовность принять командный байт.
-  tx_ready_process : process (clk_i, rst_ni)
+  tx_ready_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      tx_ready_r <= '0';
+    if (rst_ni = '0') then
+      tx_ready_s <= '0';
     elsif rising_edge(clk_i) then
-      if state_r = IDLE_STATE and start_i = '1' then
-        tx_ready_r <= '1';
-      elsif state_r = LOAD_STATE and tx_fire_cmb_s = '1' then
-        tx_ready_r <= '0';
+      if (state_s = IDLE_STATE and start_i = '1') then
+        tx_ready_s <= '1';
+      elsif (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
+        tx_ready_s <= '0';
       end if;
     end if;
-  end process tx_ready_process;
+  end process tx_ready_clock;
 
   -- Процесс 5. Импульс завершения.
-  done_process : process (clk_i, rst_ni)
+  done_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      done_r <= '0';
+    if (rst_ni = '0') then
+      done_s <= '0';
     elsif rising_edge(clk_i) then
-      done_r <= '0';
-      if state_r = HOLD_STATE and timer_done_cmb_s = '1' then
-        done_r <= '1';
+      done_s <= '0';
+      if (state_s = HOLD_STATE and timer_done_cmb_s = '1') then
+        done_s <= '1';
       end if;
     end if;
-  end process done_process;
+  end process done_clock;
 
   -- Процесс 6. Формирование шины.
-  bus_process : process (clk_i, rst_ni)
+  bus_clock : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      bus_r <= C_BUS_IDLE_C;
+    if (rst_ni = '0') then
+      bus_s <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      case state_r is
-        when IDLE_STATE | DONE_STATE =>
-          bus_r <= C_BUS_IDLE_C;
+      if (state_s = IDLE_STATE or state_s = DONE_STATE) then
+        bus_s <= C_BUS_IDLE_C;
 
-        when LOAD_STATE =>
-          bus_r.cle    <= '1';
-          bus_r.ale    <= '0';
-          bus_r.we_n   <= '1';
-          bus_r.re_n   <= '1';
-          bus_r.dq_oe  <= '1';
-          if tx_fire_cmb_s = '1' then
-            bus_r.dq_out <= tx_data_i;
-          end if;
+      elsif (state_s = LOAD_STATE) then
+        bus_s.cle    <= '1';
+        bus_s.ale    <= '0';
+        bus_s.we_n   <= '1';
+        bus_s.re_n   <= '1';
+        bus_s.dq_oe  <= '1';
+        if (tx_fire_cmb_s = '1') then
+          bus_s.dq_out <= tx_data_i;
+        end if;
 
-        when SETUP_STATE =>
-          bus_r.cle    <= '1';
-          bus_r.ale    <= '0';
-          bus_r.we_n   <= '1';
-          bus_r.re_n   <= '1';
-          bus_r.dq_out <= cmd_byte_r;
-          bus_r.dq_oe  <= '1';
+      elsif (state_s = SETUP_STATE) then
+        bus_s.cle    <= '1';
+        bus_s.ale    <= '0';
+        bus_s.we_n   <= '1';
+        bus_s.re_n   <= '1';
+        bus_s.dq_out <= cmd_byte_s;
+        bus_s.dq_oe  <= '1';
 
-        when ACTIVE_STATE =>
-          bus_r.cle    <= '1';
-          bus_r.ale    <= '0';
-          bus_r.we_n   <= '0';
-          bus_r.re_n   <= '1';
-          bus_r.dq_out <= cmd_byte_r;
-          bus_r.dq_oe  <= '1';
+      elsif (state_s = ACTIVE_STATE) then
+        bus_s.cle    <= '1';
+        bus_s.ale    <= '0';
+        bus_s.we_n   <= '0';
+        bus_s.re_n   <= '1';
+        bus_s.dq_out <= cmd_byte_s;
+        bus_s.dq_oe  <= '1';
 
-        when HOLD_STATE =>
-          bus_r.cle    <= '1';
-          bus_r.ale    <= '0';
-          bus_r.we_n   <= '1';
-          bus_r.re_n   <= '1';
-          bus_r.dq_out <= cmd_byte_r;
-          bus_r.dq_oe  <= '1';
-      end case;
+      elsif (state_s = HOLD_STATE) then
+        bus_s.cle    <= '1';
+        bus_s.ale    <= '0';
+        bus_s.we_n   <= '1';
+        bus_s.re_n   <= '1';
+        bus_s.dq_out <= cmd_byte_s;
+        bus_s.dq_oe  <= '1';
+      end if;
     end if;
-  end process bus_process;
+  end process bus_clock;
 
 end architecture;
