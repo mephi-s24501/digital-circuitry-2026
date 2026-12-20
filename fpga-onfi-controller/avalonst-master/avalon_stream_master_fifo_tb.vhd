@@ -16,7 +16,6 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal hdr_fifo_wr_full_s   : std_logic;
     signal hdr_fifo_data_s      : std_logic_vector(63 downto 0);
     signal hdr_fifo_empty_s     : std_logic;
-    signal hdr_fifo_count_s     : std_logic_vector(10 downto 0);
     signal hdr_fifo_rd_en_s     : std_logic;
     signal hdr_fifo_rd_usedw_s  : std_logic_vector(FIFO_ADDRESS_WIDTH_C downto 0);
 
@@ -26,7 +25,6 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal err_fifo_wr_full_s   : std_logic;
     signal err_fifo_data_s      : std_logic_vector(63 downto 0);
     signal err_fifo_empty_s     : std_logic;
-    signal err_fifo_count_s     : std_logic_vector(10 downto 0);
     signal err_fifo_rd_en_s     : std_logic;
     signal err_fifo_rd_usedw_s  : std_logic_vector(FIFO_ADDRESS_WIDTH_C downto 0);
 
@@ -36,7 +34,6 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal fsm_err_fifo_wr_full_s  : std_logic;
     signal fsm_err_fifo_data_s     : std_logic_vector(63 downto 0);
     signal fsm_err_fifo_empty_s    : std_logic;
-    signal fsm_err_fifo_count_s    : std_logic_vector(10 downto 0);
     signal fsm_err_fifo_rd_en_s    : std_logic;
     signal fsm_err_fifo_rd_usedw_s : std_logic_vector(FIFO_ADDRESS_WIDTH_C downto 0);
 
@@ -46,7 +43,6 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal data_fifo_wr_full_s  : std_logic;
     signal data_fifo_data_s     : std_logic_vector(63 downto 0);
     signal data_fifo_empty_s    : std_logic;
-    signal data_fifo_count_s    : std_logic_vector(10 downto 0);
     signal data_fifo_rd_en_s    : std_logic;
     signal data_fifo_rd_usedw_s : std_logic_vector(FIFO_ADDRESS_WIDTH_C downto 0);
 
@@ -57,13 +53,6 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal st_sop_s   : std_logic;
     signal st_eop_s   : std_logic;
 begin
-
-    -- Счётчики read-стороны FIFO имеют ширину ADDRESS_WIDTH_G + 1,
-    -- а мастер ожидает 11-битное значение. Расширяем нулями старшие биты.
-    hdr_fifo_count_s     <= "000000" & hdr_fifo_rd_usedw_s;
-    err_fifo_count_s     <= "000000" & err_fifo_rd_usedw_s;
-    fsm_err_fifo_count_s <= "000000" & fsm_err_fifo_rd_usedw_s;
-    data_fifo_count_s    <= "000000" & data_fifo_rd_usedw_s;
 
     tester_inst : entity work.avalon_stream_master_fifo_tester
         port map (
@@ -173,24 +162,27 @@ begin
         );
 
     dut_inst : entity work.avalon_stream_master
+        generic map (
+            FIFO_ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
+        )
         port map (
             clk_i                 => clk_s,
             rst_ni                => rst_n_s,
             hdr_fifo_data_i       => hdr_fifo_data_s,
             hdr_fifo_empty_i      => hdr_fifo_empty_s,
-            hdr_fifo_count_i      => hdr_fifo_count_s,
+            hdr_fifo_count_i      => hdr_fifo_rd_usedw_s,
             hdr_fifo_rd_en_o      => hdr_fifo_rd_en_s,
             err_fifo_data_i       => err_fifo_data_s,
             err_fifo_empty_i      => err_fifo_empty_s,
-            err_fifo_count_i      => err_fifo_count_s,
+            err_fifo_count_i      => err_fifo_rd_usedw_s,
             err_fifo_rd_en_o      => err_fifo_rd_en_s,
             fsm_err_fifo_data_i   => fsm_err_fifo_data_s,
             fsm_err_fifo_empty_i  => fsm_err_fifo_empty_s,
-            fsm_err_fifo_count_i  => fsm_err_fifo_count_s,
+            fsm_err_fifo_count_i  => fsm_err_fifo_rd_usedw_s,
             fsm_err_fifo_rd_en_o  => fsm_err_fifo_rd_en_s,
             data_fifo_data_i      => data_fifo_data_s,
             data_fifo_empty_i     => data_fifo_empty_s,
-            data_fifo_count_i     => data_fifo_count_s,
+            data_fifo_count_i     => data_fifo_rd_usedw_s,
             data_fifo_rd_en_o     => data_fifo_rd_en_s,
             avlstm_dout_o         => st_data_s,
             avlstm_valid_o        => st_valid_s,

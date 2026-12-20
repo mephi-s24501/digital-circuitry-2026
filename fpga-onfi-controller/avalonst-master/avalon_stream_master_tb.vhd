@@ -6,27 +6,29 @@ entity avalon_stream_master_tb is
 end entity avalon_stream_master_tb;
 
 architecture behavior of avalon_stream_master_tb is
+    constant FIFO_ADDRESS_WIDTH_C : positive := 4;
+
     signal clk_s   : std_logic;
     signal rst_n_s : std_logic;
 
     signal hdr_fifo_data_s   : std_logic_vector(63 downto 0);
     signal hdr_fifo_empty_s  : std_logic;
-    signal hdr_fifo_count_s  : unsigned(10 downto 0);
+    signal hdr_fifo_count_s  : unsigned(FIFO_ADDRESS_WIDTH_C downto 0);
     signal hdr_fifo_rd_en_s  : std_logic;
 
     signal err_fifo_data_s   : std_logic_vector(63 downto 0);
     signal err_fifo_empty_s  : std_logic;
-    signal err_fifo_count_s  : unsigned(10 downto 0);
+    signal err_fifo_count_s  : unsigned(FIFO_ADDRESS_WIDTH_C downto 0);
     signal err_fifo_rd_en_s  : std_logic;
 
     signal fsm_err_fifo_data_s   : std_logic_vector(63 downto 0);
     signal fsm_err_fifo_empty_s  : std_logic;
-    signal fsm_err_fifo_count_s  : unsigned(10 downto 0);
+    signal fsm_err_fifo_count_s  : unsigned(FIFO_ADDRESS_WIDTH_C downto 0);
     signal fsm_err_fifo_rd_en_s  : std_logic;
 
     signal data_fifo_data_s  : std_logic_vector(63 downto 0);
     signal data_fifo_empty_s : std_logic;
-    signal data_fifo_count_s : unsigned(10 downto 0);
+    signal data_fifo_count_s : unsigned(FIFO_ADDRESS_WIDTH_C downto 0);
     signal data_fifo_rd_en_s : std_logic;
 
     signal st_data_s   : std_logic_vector(63 downto 0);
@@ -36,6 +38,9 @@ architecture behavior of avalon_stream_master_tb is
     signal st_eop_s    : std_logic;
 begin
     tester_inst : entity work.avalon_stream_master_tester
+        generic map (
+            FIFO_ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
+        )
         port map (
             clk_o             => clk_s,
             rst_no           => rst_n_s,
@@ -63,6 +68,9 @@ begin
         );
 
     dut_inst : entity work.avalon_stream_master
+        generic map (
+            FIFO_ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
+        )
         port map (
             clk_i             => clk_s,
             rst_ni           => rst_n_s,
