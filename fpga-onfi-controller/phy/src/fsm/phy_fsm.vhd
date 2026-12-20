@@ -7,7 +7,7 @@ use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
-entity phy_fsm is
+entity PhyFsm is
   generic (
     MAX_READ_BYTES_G : positive := 8192
   );
@@ -44,7 +44,7 @@ entity phy_fsm is
   );
 end entity;
 
-architecture rtl of phy_fsm is
+architecture rtl of PhyFsm is
 
   constant C_ZERO_HDR_C : fsm_header_in_t := (
     id       => (others => '0'),
@@ -70,8 +70,9 @@ architecture rtl of phy_fsm is
   constant C_READ_DELAY_CYCLES_C : positive :=
     max_natural(T_RR_CYCLES_C, T_WHR_CYCLES_C);
 
-  type state_type is (
+  type fsm_t is (
     IDLE_STATE,
+    CAPTURE_HDR_STATE,
     GET_HDR_STATE,
     START_PAYLOAD_STATE,
     CMD1_STATE,
@@ -89,33 +90,33 @@ architecture rtl of phy_fsm is
     MODE_WAIT_STATE,
     ST_CYCLE_STATE
   );
-  signal state_r          : state_type;
-  signal next_state_r     : state_type;
-  signal delay_next_r     : state_type;
-  signal mode_next_r      : state_type;
+  signal state_s          : fsm_t;
+  signal next_state_s     : fsm_t;
+  signal delay_next_s     : fsm_t;
+  signal mode_next_s      : fsm_t;
 
-  signal raw_hdr_r : std_logic_vector(63 downto 0);
-  signal hdr_r     : fsm_header_in_t;
-  signal cmd_r     : onfi_command_t;
-  signal is_read_r : std_logic;
-  signal repeat_r  : std_logic;
-  signal status_r  : std_logic;
+  signal raw_hdr_s : std_logic_vector(63 downto 0);
+  signal hdr_s     : fsm_header_in_t;
+  signal cmd_s     : onfi_command_t;
+  signal is_read_s : std_logic;
+  signal repeat_s  : std_logic;
+  signal status_s  : std_logic;
 
-  signal addr_count_r    : natural range 0 to 30;
-  signal data_len_r      : natural range 0 to 65535;
-  signal payload_count_r : natural range 0 to 65565;
-  signal byte_cnt_r      : natural range 0 to 65535;
+  signal addr_count_s    : natural range 0 to 30;
+  signal data_len_s      : natural range 0 to 65535;
+  signal payload_count_s : natural range 0 to 65565;
+  signal byte_cnt_s      : natural range 0 to 65535;
 
-  signal cycle_kind_r   : onfi_cycle_t;
-  signal cycle_len_r    : natural range 0 to 65535;
-  signal cycle_repeat_r : std_logic;
-  signal cmd_data_r     : byte_t;
-  signal cmd_data_valid_r : std_logic;
-  signal start_sent_r   : std_logic;
-  signal synth_addr_r   : std_logic;
+  signal cycle_kind_s   : onfi_cycle_t;
+  signal cycle_len_s    : natural range 0 to 65535;
+  signal cycle_repeat_s : std_logic;
+  signal cmd_data_s     : byte_t;
+  signal cmd_data_valid_s : std_logic;
+  signal start_sent_s   : std_logic;
+  signal synth_addr_s   : std_logic;
 
-  signal delay_cnt_r : natural range 0 to T_ITC_CYCLES_C;
-  signal mode_req_r  : onfi_mode_t;
+  signal delay_cnt_s : natural range 0 to T_ITC_CYCLES_C;
+  signal mode_req_s  : onfi_mode_t;
 
   -- Разобранный хедер.
   signal hdr_decoded_cmb_s : fsm_header_in_t;
@@ -152,7 +153,7 @@ architecture rtl of phy_fsm is
 begin
 
   -- Комбинационное декодирование HDR_IN.
-  hdr_decode_process : process (raw_hdr_r, rst_ni, mode_ss_i)
+  hdr_decode_process : process (raw_hdr_s, rst_ni, mode_ss_i)
     variable header_v     : fsm_header_in_t;
     variable cmd_v        : onfi_command_t;
     variable addr_count_v : natural range 0 to 30;
@@ -165,7 +166,7 @@ begin
     variable invalid_v    : std_logic;
   begin
     if rst_ni = '1' then
-      header_v := vector_to_fsm_header_in(raw_hdr_r);
+      header_v := vector_to_fsm_header_in(raw_hdr_s);
     else
       header_v := C_ZERO_HDR_C;
     end if;
@@ -227,45 +228,45 @@ begin
     end if;
   end process hdr_decode_process;
 
-  read_data_cmb_s  <= '1' when is_read_r = '1' and data_len_r /= 0 else '0';
-  delay_done_cmb_s <= '1' when delay_cnt_r <= 1 else '0';
+  read_data_cmb_s  <= '1' when is_read_s = '1' and data_len_s /= 0 else '0';
+  delay_done_cmb_s <= '1' when delay_cnt_s <= 1 else '0';
 
   -- Выходы на другие модули PHY.
-  hdr_in_rd_en_o <= '1' when state_r = IDLE_STATE and hdr_in_empty_i = '0'
+  hdr_in_rd_en_o <= '1' when state_s = IDLE_STATE and hdr_in_empty_i = '0'
                     else '0';
-  payload_start_o <= '1' when state_r = START_PAYLOAD_STATE else '0';
-  payload_count_o <= payload_count_r;
-  cmd_data_o <= cmd_data_r;
-  cmd_data_valid_o <= cmd_data_valid_r;
+  payload_start_o <= '1' when state_s = START_PAYLOAD_STATE else '0';
+  payload_count_o <= payload_count_s;
+  cmd_data_o <= cmd_data_s;
+  cmd_data_valid_o <= cmd_data_valid_s;
 
-  wr_clear_o <= '1' when state_r = GET_HDR_STATE else '0';
-  wr_flush_o <= '1' when state_r = FLUSH_STATE else '0';
+  wr_clear_o <= '1' when state_s = GET_HDR_STATE else '0';
+  wr_flush_o <= '1' when state_s = FLUSH_STATE else '0';
 
-  mode_req_o <= mode_req_r;
-  mode_req_valid_o <= '1' when state_r = MODE_WAIT_STATE else '0';
+  mode_req_o <= mode_req_s;
+  mode_req_valid_o <= '1' when state_s = MODE_WAIT_STATE else '0';
 
-  rb_arm_o <= '1' when state_r = CMD1_STATE else '0';
-  rb_start_o <= '1' when state_r = START_RB_STATE else '0';
+  rb_arm_o <= '1' when state_s = CMD1_STATE else '0';
+  rb_start_o <= '1' when state_s = START_RB_STATE else '0';
 
-  hdr_out_wr_en_o <= '1' when state_r = WR_HDR_STATE and hdr_out_full_i = '0'
+  hdr_out_wr_en_o <= '1' when state_s = WR_HDR_STATE and hdr_out_full_i = '0'
                     else '0';
 
   cycle_start_cmb_s <= '1'
-    when state_r = ST_CYCLE_STATE and start_sent_r = '0' and
+    when state_s = ST_CYCLE_STATE and start_sent_s = '0' and
          cycle_rsp_i.ready = '1'
     else '0';
-  cycle_req_o.kind     <= cycle_kind_r;
+  cycle_req_o.kind     <= cycle_kind_s;
   cycle_req_o.start    <= cycle_start_cmb_s;
-  cycle_req_o.len      <= cycle_len_r;
+  cycle_req_o.len      <= cycle_len_s;
   cycle_req_o.delay_ns <= 0;
-  cycle_req_o.repeat   <= cycle_repeat_r;
+  cycle_req_o.repeat   <= cycle_repeat_s;
 
-  hdr_out_encode : process (hdr_r, status_r, byte_cnt_r)
+  hdr_out_encode : process (hdr_s, status_s, byte_cnt_s)
     variable out_v : fsm_header_out_t;
   begin
-    out_v.id              := hdr_r.id;
-    out_v.status          := status_r;
-    out_v.byte_cnt        := std_logic_vector(to_unsigned(byte_cnt_r, 16));
+    out_v.id              := hdr_s.id;
+    out_v.status          := status_s;
+    out_v.byte_cnt        := std_logic_vector(to_unsigned(byte_cnt_s, 16));
     hdr_out_data_o        <= fsm_header_to_vector(out_v);
   end process hdr_out_encode;
 
@@ -273,104 +274,107 @@ begin
   fsm_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      state_r <= IDLE_STATE;
+      state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_r is
+      case state_s is
         when IDLE_STATE =>
           if hdr_in_empty_i = '0' then
-            state_r <= GET_HDR_STATE;
+            state_s <= CAPTURE_HDR_STATE;
           end if;
+
+        when CAPTURE_HDR_STATE =>
+          state_s <= GET_HDR_STATE;
 
         when GET_HDR_STATE =>
           if hdr_invalid_cmb_s = '1' then
-            state_r <= FLUSH_STATE;
+            state_s <= FLUSH_STATE;
           elsif reset_switch_cmb_s = '1' then
-            state_r <= MODE_WAIT_STATE;
+            state_s <= MODE_WAIT_STATE;
           else
-            state_r <= START_PAYLOAD_STATE;
+            state_s <= START_PAYLOAD_STATE;
           end if;
 
         when START_PAYLOAD_STATE =>
-          state_r <= CMD1_STATE;
+          state_s <= CMD1_STATE;
 
         when CMD1_STATE | ADDRESS_STATE | DIN_STATE =>
-          state_r <= ST_CYCLE_STATE;
+          state_s <= ST_CYCLE_STATE;
 
         when CMD2_STATE =>
-          if hdr_r.cmd2_en = '1' then
-            state_r <= ST_CYCLE_STATE;
+          if hdr_s.cmd2_en = '1' then
+            state_s <= ST_CYCLE_STATE;
           else
-            state_r <= AFTER_COMMAND_STATE;
+            state_s <= AFTER_COMMAND_STATE;
           end if;
 
         when AFTER_ADDRESS_STATE =>
-          if (is_read_r = '0' and data_len_r /= 0) or
-             cmd_r = ONFI_CHANGE_WRITE_COLUMN then
-            state_r <= DELAY_STATE;
+          if (is_read_s = '0' and data_len_s /= 0) or
+             cmd_s = ONFI_CHANGE_WRITE_COLUMN then
+            state_s <= DELAY_STATE;
           else
-            state_r <= CMD2_STATE;
+            state_s <= CMD2_STATE;
           end if;
 
         when AFTER_COMMAND_STATE =>
-          if cmd_r = ONFI_SET_FEATURES then
-            state_r <= MODE_WAIT_STATE;
-          elsif waits_for_busy(cmd_r) then
-            state_r <= START_RB_STATE;
+          if cmd_s = ONFI_SET_FEATURES then
+            state_s <= MODE_WAIT_STATE;
+          elsif waits_for_busy(cmd_s) then
+            state_s <= START_RB_STATE;
           elsif read_data_cmb_s = '1' then
-            state_r <= DELAY_STATE;
+            state_s <= DELAY_STATE;
           else
-            state_r <= FLUSH_STATE;
+            state_s <= FLUSH_STATE;
           end if;
 
         when START_RB_STATE =>
-          state_r <= WAIT_RB_STATE;
+          state_s <= WAIT_RB_STATE;
 
         when WAIT_RB_STATE =>
           if rb_timeout_i = '1' then
-            state_r <= FLUSH_STATE;
+            state_s <= FLUSH_STATE;
           elsif rb_ready_i = '1' then
-            if cmd_r = ONFI_RESET then
-              state_r <= DELAY_STATE;
+            if cmd_s = ONFI_RESET then
+              state_s <= DELAY_STATE;
             elsif read_data_cmb_s = '1' then
-              state_r <= DELAY_STATE;
+              state_s <= DELAY_STATE;
             else
-              state_r <= FLUSH_STATE;
+              state_s <= FLUSH_STATE;
             end if;
           end if;
 
         when DELAY_STATE =>
           if delay_done_cmb_s = '1' then
-            state_r <= delay_next_r;
+            state_s <= delay_next_s;
           end if;
 
         when DOUT_STATE =>
-          if data_len_r /= 0 then
-            state_r <= ST_CYCLE_STATE;
+          if data_len_s /= 0 then
+            state_s <= ST_CYCLE_STATE;
           else
-            state_r <= FLUSH_STATE;
+            state_s <= FLUSH_STATE;
           end if;
 
         when FLUSH_STATE =>
           if wr_flush_ack_i = '1' then
-            state_r <= WR_HDR_STATE;
+            state_s <= WR_HDR_STATE;
           end if;
 
         when WR_HDR_STATE =>
           if hdr_out_full_i = '0' then
-            state_r <= IDLE_STATE;
+            state_s <= IDLE_STATE;
           end if;
 
         when MODE_WAIT_STATE =>
           if mode_done_i = '1' then
-            state_r <= mode_next_r;
+            state_s <= mode_next_s;
           end if;
 
         when ST_CYCLE_STATE =>
-          if start_sent_r = '1' and cycle_rsp_i.done = '1' then
+          if start_sent_s = '1' and cycle_rsp_i.done = '1' then
             if cycle_rsp_i.error = '1' then
-              state_r <= FLUSH_STATE;
+              state_s <= FLUSH_STATE;
             else
-              state_r <= next_state_r;
+              state_s <= next_state_s;
             end if;
           end if;
       end case;
@@ -381,28 +385,29 @@ begin
   header_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      raw_hdr_r       <= (others => '0');
-      hdr_r           <= C_ZERO_HDR_C;
-      cmd_r           <= ONFI_EMPTY;
-      is_read_r       <= '0';
-      repeat_r        <= '0';
-      addr_count_r    <= 0;
-      data_len_r      <= 0;
-      payload_count_r <= 0;
-      synth_addr_r    <= '0';
+      raw_hdr_s       <= (others => '0');
+      hdr_s           <= C_ZERO_HDR_C;
+      cmd_s           <= ONFI_EMPTY;
+      is_read_s       <= '0';
+      repeat_s        <= '0';
+      addr_count_s    <= 0;
+      data_len_s      <= 0;
+      payload_count_s <= 0;
+      synth_addr_s    <= '0';
     elsif rising_edge(clk_i) then
-      if state_r = IDLE_STATE and hdr_in_empty_i = '0' then
-        -- Show-ahead FIFO: слово захватывается в такте запроса чтения.
-        raw_hdr_r <= hdr_in_data_i;
-      elsif state_r = GET_HDR_STATE then
-        hdr_r           <= hdr_decoded_cmb_s;
-        cmd_r           <= cmd_decoded_cmb_s;
-        is_read_r       <= is_read_cmb_s;
-        repeat_r        <= repeat_cmb_s;
-        addr_count_r    <= addr_count_eff_cmb_s;
-        data_len_r      <= data_len_cmb_s;
-        payload_count_r <= payload_count_cmb_s;
-        synth_addr_r    <= synth_addr_cmb_s;
+      if state_s = CAPTURE_HDR_STATE then
+        -- Normal-mode FIFO: read_data обновляется после фронта в IDLE,
+        -- поэтому захватываем слово на следующем такте.
+        raw_hdr_s <= hdr_in_data_i;
+      elsif state_s = GET_HDR_STATE then
+        hdr_s           <= hdr_decoded_cmb_s;
+        cmd_s           <= cmd_decoded_cmb_s;
+        is_read_s       <= is_read_cmb_s;
+        repeat_s        <= repeat_cmb_s;
+        addr_count_s    <= addr_count_eff_cmb_s;
+        data_len_s      <= data_len_cmb_s;
+        payload_count_s <= payload_count_cmb_s;
+        synth_addr_s    <= synth_addr_cmb_s;
       end if;
     end if;
   end process header_process;
@@ -411,23 +416,23 @@ begin
   status_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      status_r   <= '0';
-      byte_cnt_r <= 0;
+      status_s   <= '0';
+      byte_cnt_s <= 0;
     elsif rising_edge(clk_i) then
-      if state_r = GET_HDR_STATE then
+      if state_s = GET_HDR_STATE then
         if hdr_invalid_cmb_s = '1' then
-          status_r <= '1';
+          status_s <= '1';
         else
-          status_r <= '0';
+          status_s <= '0';
         end if;
-        byte_cnt_r <= 0;
-      elsif state_r = WAIT_RB_STATE and rb_timeout_i = '1' then
-        status_r <= '1';
-      elsif state_r = ST_CYCLE_STATE and start_sent_r = '1' and
+        byte_cnt_s <= 0;
+      elsif state_s = WAIT_RB_STATE and rb_timeout_i = '1' then
+        status_s <= '1';
+      elsif state_s = ST_CYCLE_STATE and start_sent_s = '1' and
             cycle_rsp_i.done = '1' and cycle_rsp_i.error = '1' then
-        status_r <= '1';
-      elsif state_r = FLUSH_STATE and wr_flush_ack_i = '1' then
-        byte_cnt_r <= to_integer(unsigned(wr_bytes_written_i));
+        status_s <= '1';
+      elsif state_s = FLUSH_STATE and wr_flush_ack_i = '1' then
+        byte_cnt_s <= to_integer(unsigned(wr_bytes_written_i));
       end if;
     end if;
   end process status_process;
@@ -436,64 +441,64 @@ begin
   cycle_req_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      cycle_kind_r     <= CYCLE_IDLE;
-      cycle_len_r      <= 0;
-      cycle_repeat_r   <= '0';
-      cmd_data_r       <= (others => '0');
-      cmd_data_valid_r <= '0';
-      next_state_r     <= IDLE_STATE;
+      cycle_kind_s     <= CYCLE_IDLE;
+      cycle_len_s      <= 0;
+      cycle_repeat_s   <= '0';
+      cmd_data_s       <= (others => '0');
+      cmd_data_valid_s <= '0';
+      next_state_s     <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_r is
+      case state_s is
         when CMD1_STATE =>
-          cycle_kind_r     <= CYCLE_CMD;
-          cycle_len_r      <= 1;
-          cycle_repeat_r   <= '0';
-          cmd_data_r       <= hdr_r.cmd1;
-          cmd_data_valid_r <= '1';
-          if addr_count_r /= 0 then
-            next_state_r <= ADDRESS_STATE;
+          cycle_kind_s     <= CYCLE_CMD;
+          cycle_len_s      <= 1;
+          cycle_repeat_s   <= '0';
+          cmd_data_s       <= hdr_s.cmd1;
+          cmd_data_valid_s <= '1';
+          if addr_count_s /= 0 then
+            next_state_s <= ADDRESS_STATE;
           else
-            next_state_r <= AFTER_ADDRESS_STATE;
+            next_state_s <= AFTER_ADDRESS_STATE;
           end if;
 
         when ADDRESS_STATE =>
-          cycle_kind_r   <= CYCLE_ADDR;
-          cycle_len_r    <= addr_count_r;
-          cycle_repeat_r <= '0';
-          if synth_addr_r = '1' then
-            cmd_data_r       <= x"00";
-            cmd_data_valid_r <= '1';
+          cycle_kind_s   <= CYCLE_ADDR;
+          cycle_len_s    <= addr_count_s;
+          cycle_repeat_s <= '0';
+          if synth_addr_s = '1' then
+            cmd_data_s       <= x"00";
+            cmd_data_valid_s <= '1';
           else
-            cmd_data_valid_r <= '0';
+            cmd_data_valid_s <= '0';
           end if;
-          next_state_r <= AFTER_ADDRESS_STATE;
+          next_state_s <= AFTER_ADDRESS_STATE;
 
         when DIN_STATE =>
-          cycle_kind_r     <= CYCLE_DIN;
-          cycle_len_r      <= data_len_r;
-          cycle_repeat_r   <= repeat_r;
-          cmd_data_valid_r <= '0';
-          next_state_r     <= CMD2_STATE;
+          cycle_kind_s     <= CYCLE_DIN;
+          cycle_len_s      <= data_len_s;
+          cycle_repeat_s   <= repeat_s;
+          cmd_data_valid_s <= '0';
+          next_state_s     <= CMD2_STATE;
 
         when CMD2_STATE =>
-          if hdr_r.cmd2_en = '1' then
-            cycle_kind_r     <= CYCLE_CMD;
-            cycle_len_r      <= 1;
-            cycle_repeat_r   <= '0';
-            cmd_data_r       <= hdr_r.cmd2;
-            cmd_data_valid_r <= '1';
-            next_state_r     <= AFTER_COMMAND_STATE;
+          if hdr_s.cmd2_en = '1' then
+            cycle_kind_s     <= CYCLE_CMD;
+            cycle_len_s      <= 1;
+            cycle_repeat_s   <= '0';
+            cmd_data_s       <= hdr_s.cmd2;
+            cmd_data_valid_s <= '1';
+            next_state_s     <= AFTER_COMMAND_STATE;
           else
-            cmd_data_valid_r <= '0';
+            cmd_data_valid_s <= '0';
           end if;
 
         when DOUT_STATE =>
-          cmd_data_valid_r <= '0';
-          if data_len_r /= 0 then
-            cycle_kind_r   <= CYCLE_DOUT;
-            cycle_len_r    <= data_len_r;
-            cycle_repeat_r <= repeat_r;
-            next_state_r   <= DELAY_STATE;
+          cmd_data_valid_s <= '0';
+          if data_len_s /= 0 then
+            cycle_kind_s   <= CYCLE_DOUT;
+            cycle_len_s    <= data_len_s;
+            cycle_repeat_s <= repeat_s;
+            next_state_s   <= DELAY_STATE;
           end if;
 
         when others =>
@@ -506,56 +511,56 @@ begin
   delay_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      delay_cnt_r  <= 0;
-      delay_next_r <= IDLE_STATE;
+      delay_cnt_s  <= 0;
+      delay_next_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_r is
+      case state_s is
         when AFTER_ADDRESS_STATE =>
-          if (is_read_r = '0' and data_len_r /= 0) or
-             cmd_r = ONFI_CHANGE_WRITE_COLUMN then
-            if cmd_r = ONFI_CHANGE_WRITE_COLUMN then
-              delay_cnt_r <= T_CCS_CYCLES_C;
+          if (is_read_s = '0' and data_len_s /= 0) or
+             cmd_s = ONFI_CHANGE_WRITE_COLUMN then
+            if cmd_s = ONFI_CHANGE_WRITE_COLUMN then
+              delay_cnt_s <= T_CCS_CYCLES_C;
             else
-              delay_cnt_r <= T_ADL_CYCLES_C;
+              delay_cnt_s <= T_ADL_CYCLES_C;
             end if;
-            if is_read_r = '0' and data_len_r /= 0 then
-              delay_next_r <= DIN_STATE;
+            if is_read_s = '0' and data_len_s /= 0 then
+              delay_next_s <= DIN_STATE;
             else
-              delay_next_r <= CMD2_STATE;
+              delay_next_s <= CMD2_STATE;
             end if;
           end if;
 
         when AFTER_COMMAND_STATE =>
-          if (not waits_for_busy(cmd_r)) and cmd_r /= ONFI_SET_FEATURES and
+          if (not waits_for_busy(cmd_s)) and cmd_s /= ONFI_SET_FEATURES and
              read_data_cmb_s = '1' then
-            if cmd_r = ONFI_CHANGE_READ_COLUMN then
-              delay_cnt_r <= T_CCS_CYCLES_C;
+            if cmd_s = ONFI_CHANGE_READ_COLUMN then
+              delay_cnt_s <= T_CCS_CYCLES_C;
             else
-              delay_cnt_r <= C_READ_DELAY_CYCLES_C;
+              delay_cnt_s <= C_READ_DELAY_CYCLES_C;
             end if;
-            delay_next_r <= DOUT_STATE;
+            delay_next_s <= DOUT_STATE;
           end if;
 
         when WAIT_RB_STATE =>
           if rb_ready_i = '1' then
-            if cmd_r = ONFI_RESET then
-              delay_cnt_r  <= T_ITC_CYCLES_C;
-              delay_next_r <= FLUSH_STATE;
+            if cmd_s = ONFI_RESET then
+              delay_cnt_s  <= T_ITC_CYCLES_C;
+              delay_next_s <= FLUSH_STATE;
             elsif read_data_cmb_s = '1' then
-              delay_cnt_r  <= C_READ_DELAY_CYCLES_C;
-              delay_next_r <= DOUT_STATE;
+              delay_cnt_s  <= C_READ_DELAY_CYCLES_C;
+              delay_next_s <= DOUT_STATE;
             end if;
           end if;
 
         when DOUT_STATE =>
-          if data_len_r /= 0 then
-            delay_cnt_r  <= T_RHW_CYCLES_C;
-            delay_next_r <= FLUSH_STATE;
+          if data_len_s /= 0 then
+            delay_cnt_s  <= T_RHW_CYCLES_C;
+            delay_next_s <= FLUSH_STATE;
           end if;
 
         when DELAY_STATE =>
-          if delay_cnt_r > 1 then
-            delay_cnt_r <= delay_cnt_r - 1;
+          if delay_cnt_s > 1 then
+            delay_cnt_s <= delay_cnt_s - 1;
           end if;
 
         when others =>
@@ -568,15 +573,15 @@ begin
   mode_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      mode_req_r  <= MODE_ASYNC;
-      mode_next_r <= IDLE_STATE;
+      mode_req_s  <= MODE_ASYNC;
+      mode_next_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      if state_r = GET_HDR_STATE and reset_switch_cmb_s = '1' then
-        mode_req_r  <= MODE_ASYNC;
-        mode_next_r <= START_PAYLOAD_STATE;
-      elsif state_r = AFTER_COMMAND_STATE and cmd_r = ONFI_SET_FEATURES then
-        mode_req_r  <= MODE_SYNC;
-        mode_next_r <= FLUSH_STATE;
+      if state_s = GET_HDR_STATE and reset_switch_cmb_s = '1' then
+        mode_req_s  <= MODE_ASYNC;
+        mode_next_s <= START_PAYLOAD_STATE;
+      elsif state_s = AFTER_COMMAND_STATE and cmd_s = ONFI_SET_FEATURES then
+        mode_req_s  <= MODE_SYNC;
+        mode_next_s <= FLUSH_STATE;
       end if;
     end if;
   end process mode_process;
@@ -585,14 +590,14 @@ begin
   start_sent_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      start_sent_r <= '0';
+      start_sent_s <= '0';
     elsif rising_edge(clk_i) then
-      if state_r /= ST_CYCLE_STATE then
-        start_sent_r <= '0';
+      if state_s /= ST_CYCLE_STATE then
+        start_sent_s <= '0';
       elsif cycle_start_cmb_s = '1' then
-        start_sent_r <= '1';
-      elsif start_sent_r = '1' and cycle_rsp_i.done = '1' then
-        start_sent_r <= '0';
+        start_sent_s <= '1';
+      elsif start_sent_s = '1' and cycle_rsp_i.done = '1' then
+        start_sent_s <= '0';
       end if;
     end if;
   end process start_sent_process;

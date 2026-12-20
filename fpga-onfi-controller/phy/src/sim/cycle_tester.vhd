@@ -20,13 +20,13 @@ use work.onfi_phy_pkg.all;
 --
 -- Тестер не знает про пины: он общается только с cycle_async/cycle_sync
 -- через req/rsp и tx/rx.
-entity cycle_tester is
+entity CycleTester is
   generic (
     -- ONFI 2.0, §2.15.1: после подачи питания R/B# не определён первые 50 мкс,
     -- а в Ready (единица) обязан перейти не позднее 1 мс.
-    G_POWER_UP_TIME : time := 50 us;
+    POWER_UP_TIME_G : time := 50 us;
     -- Страховка на случай, если модель не отпустит R/B#.
-    G_RB_TIMEOUT    : time := 10 ms
+    RB_TIMEOUT_G    : time := 10 ms
   );
   port (
     clk_i  : in  std_logic;
@@ -50,7 +50,7 @@ entity cycle_tester is
   );
 end entity;
 
-architecture sim of cycle_tester is
+architecture sim of CycleTester is
 
   constant C_STATUS_READY_C : byte_t := x"E0";
   constant C_ONFI_O_C       : byte_t := x"4F";
@@ -61,36 +61,36 @@ architecture sim of cycle_tester is
   constant C_ASYNC_PAGE_START_C : byte_t := x"10";
   constant C_SYNC_PAGE_START_C  : byte_t := x"20";
 
-  signal mode_ss_r : std_logic := '0';
+  signal mode_ss_s : std_logic := '0';
 
-  signal tx_queue_r : byte_array_t(0 to 255) := (others => (others => '0'));
-  signal tx_len_r   : natural range 0 to 256 := 0;
-  signal tx_index_r : natural range 0 to 256 := 0;
-  signal tx_active_r : std_logic := '0';
-  signal tx_new_r    : std_logic := '0';
+  signal tx_queue_s : byte_array_t(0 to 255) := (others => (others => '0'));
+  signal tx_len_s   : natural range 0 to 256 := 0;
+  signal tx_index_s : natural range 0 to 256 := 0;
+  signal tx_active_s : std_logic := '0';
+  signal tx_new_s    : std_logic := '0';
 
-  signal rx_buffer_r : byte_array_t(0 to 255) := (others => (others => '0'));
-  signal rx_count_r  : natural range 0 to 256 := 0;
-  signal rx_clear_r  : std_logic := '0';
+  signal rx_buffer_s : byte_array_t(0 to 255) := (others => (others => '0'));
+  signal rx_count_s  : natural range 0 to 256 := 0;
+  signal rx_clear_s  : std_logic := '0';
 
 begin
 
-  mode_ss_o <= mode_ss_r;
+  mode_ss_o <= mode_ss_s;
   rx_ready_o <= '1';
-  tx_data_o  <= tx_queue_r(tx_index_r);
-  tx_valid_o <= tx_active_r;
+  tx_data_o  <= tx_queue_s(tx_index_s);
+  tx_valid_o <= tx_active_s;
 
   -- Передача байт в cycle-движки.
   tx_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      tx_index_r <= 0;
+      tx_index_s <= 0;
     elsif rising_edge(clk_i) then
-      if tx_new_r = '1' then
-        tx_index_r <= 0;
-      elsif tx_active_r = '1' and tx_ready_i = '1' then
-        if tx_index_r + 1 < tx_len_r then
-          tx_index_r <= tx_index_r + 1;
+      if tx_new_s = '1' then
+        tx_index_s <= 0;
+      elsif tx_active_s = '1' and tx_ready_i = '1' then
+        if tx_index_s + 1 < tx_len_s then
+          tx_index_s <= tx_index_s + 1;
         end if;
       end if;
     end if;
@@ -100,13 +100,13 @@ begin
   rx_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      rx_count_r <= 0;
+      rx_count_s <= 0;
     elsif rising_edge(clk_i) then
-      if rx_clear_r = '1' then
-        rx_count_r <= 0;
+      if rx_clear_s = '1' then
+        rx_count_s <= 0;
       elsif rx_valid_i = '1' then
-        rx_buffer_r(rx_count_r) <= rx_data_i;
-        rx_count_r <= rx_count_r + 1;
+        rx_buffer_s(rx_count_s) <= rx_data_i;
+        rx_count_s <= rx_count_s + 1;
       end if;
     end if;
   end process;
@@ -116,70 +116,70 @@ begin
 
     procedure set_tx_1(b : byte_t) is
     begin
-      tx_queue_r(0) <= b;
-      tx_len_r    <= 1;
-      tx_active_r <= '1';
-      tx_new_r    <= '1';
+      tx_queue_s(0) <= b;
+      tx_len_s    <= 1;
+      tx_active_s <= '1';
+      tx_new_s    <= '1';
       wait until rising_edge(clk_i);
-      tx_new_r <= '0';
+      tx_new_s <= '0';
     end procedure;
 
     procedure set_tx_4(b0, b1, b2, b3 : byte_t) is
     begin
-      tx_queue_r(0) <= b0;
-      tx_queue_r(1) <= b1;
-      tx_queue_r(2) <= b2;
-      tx_queue_r(3) <= b3;
-      tx_len_r    <= 4;
-      tx_active_r <= '1';
-      tx_new_r    <= '1';
+      tx_queue_s(0) <= b0;
+      tx_queue_s(1) <= b1;
+      tx_queue_s(2) <= b2;
+      tx_queue_s(3) <= b3;
+      tx_len_s    <= 4;
+      tx_active_s <= '1';
+      tx_new_s    <= '1';
       wait until rising_edge(clk_i);
-      tx_new_r <= '0';
+      tx_new_s <= '0';
     end procedure;
 
     procedure set_tx_const(len : natural; b : byte_t) is
     begin
       for i in 0 to len - 1 loop
-        tx_queue_r(i) <= b;
+        tx_queue_s(i) <= b;
       end loop;
-      tx_len_r    <= len;
-      tx_active_r <= '1';
-      tx_new_r    <= '1';
+      tx_len_s    <= len;
+      tx_active_s <= '1';
+      tx_new_s    <= '1';
       wait until rising_edge(clk_i);
-      tx_new_r <= '0';
+      tx_new_s <= '0';
     end procedure;
 
     procedure set_tx_5(b0, b1, b2, b3, b4 : byte_t) is
     begin
-      tx_queue_r(0) <= b0;
-      tx_queue_r(1) <= b1;
-      tx_queue_r(2) <= b2;
-      tx_queue_r(3) <= b3;
-      tx_queue_r(4) <= b4;
-      tx_len_r    <= 5;
-      tx_active_r <= '1';
-      tx_new_r    <= '1';
+      tx_queue_s(0) <= b0;
+      tx_queue_s(1) <= b1;
+      tx_queue_s(2) <= b2;
+      tx_queue_s(3) <= b3;
+      tx_queue_s(4) <= b4;
+      tx_len_s    <= 5;
+      tx_active_s <= '1';
+      tx_new_s    <= '1';
       wait until rising_edge(clk_i);
-      tx_new_r <= '0';
+      tx_new_s <= '0';
     end procedure;
 
     procedure set_tx_pattern(len : natural; first : byte_t) is
     begin
       for i in 0 to len - 1 loop
-        tx_queue_r(i) <= std_logic_vector(unsigned(first) + to_unsigned(i, 8));
+        tx_queue_s(i) <= std_logic_vector(unsigned(first) + to_unsigned(i, 8));
       end loop;
-      tx_len_r    <= len;
-      tx_active_r <= '1';
-      tx_new_r    <= '1';
+      tx_len_s    <= len;
+      tx_active_s <= '1';
+      tx_new_s    <= '1';
       wait until rising_edge(clk_i);
-      tx_new_r <= '0';
+      tx_new_s <= '0';
     end procedure;
 
     procedure clear_rx is
     begin
-      rx_clear_r <= '1';
+      rx_clear_s <= '1';
       wait until rising_edge(clk_i);
-      rx_clear_r <= '0';
+      rx_clear_s <= '0';
     end procedure;
 
     -- Хост обязан выдавать команды только при R/B# = 1 (ONFI 2.0, §2.15).
@@ -188,7 +188,7 @@ begin
     begin
       start_v := now;
       while to_X01(rb_n_i) /= '1' loop
-        if now - start_v > G_RB_TIMEOUT then
+        if now - start_v > RB_TIMEOUT_G then
           report "NAND R/B# timeout: device is not ready" severity failure;
         end if;
         wait until rising_edge(clk_i);
@@ -262,42 +262,42 @@ begin
     begin
       set_tx_1(b);
       async_cycle(CYCLE_CMD, 1, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure async_addr(b : byte_t) is
     begin
       set_tx_1(b);
       async_cycle(CYCLE_ADDR, 1, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure async_addr_multi(len : natural; b : byte_t) is
     begin
       set_tx_const(len, b);
       async_cycle(CYCLE_ADDR, len, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure async_addr_5(b0, b1, b2, b3, b4 : byte_t) is
     begin
       set_tx_5(b0, b1, b2, b3, b4);
       async_cycle(CYCLE_ADDR, 5, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure async_din_4(b0, b1, b2, b3 : byte_t) is
     begin
       set_tx_4(b0, b1, b2, b3);
       async_cycle(CYCLE_DIN, 4, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure async_din_pattern(len : natural; first : byte_t) is
     begin
       set_tx_pattern(len, first);
       async_cycle(CYCLE_DIN, len, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure async_dout(len : natural) is
@@ -322,42 +322,42 @@ begin
     begin
       set_tx_1(b);
       sync_cycle(CYCLE_CMD, 1, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure sync_addr(b : byte_t) is
     begin
       set_tx_1(b);
       sync_cycle(CYCLE_ADDR, 1, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure sync_addr_multi(len : natural; b : byte_t) is
     begin
       set_tx_const(len, b);
       sync_cycle(CYCLE_ADDR, len, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure sync_addr_5(b0, b1, b2, b3, b4 : byte_t) is
     begin
       set_tx_5(b0, b1, b2, b3, b4);
       sync_cycle(CYCLE_ADDR, 5, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure sync_din_4(b0, b1, b2, b3 : byte_t) is
     begin
       set_tx_4(b0, b1, b2, b3);
       sync_cycle(CYCLE_DIN, 4, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure sync_din_pattern(len : natural; first : byte_t) is
     begin
       set_tx_pattern(len, first);
       sync_cycle(CYCLE_DIN, len, 0, '0');
-      tx_active_r <= '0';
+      tx_active_s <= '0';
     end procedure;
 
     procedure sync_dout(len : natural; rep : std_logic) is
@@ -410,9 +410,9 @@ begin
       async_cmd(x"70");
       async_idle(120);
       async_dout(1);
-      assert rx_count_r >= 1 and rx_buffer_r(0) = C_STATUS_READY_C
+      assert rx_count_s >= 1 and rx_buffer_s(0) = C_STATUS_READY_C
         report "Async Read Status: expected E0, got " &
-               to_hstring(rx_buffer_r(0))
+               to_hstring(rx_buffer_s(0))
         severity failure;
     end procedure;
 
@@ -421,9 +421,9 @@ begin
       sync_cmd(x"70");
       sync_idle(120);
       sync_dout(1, '1');
-      assert rx_count_r >= 1 and rx_buffer_r(0) = C_STATUS_READY_C
+      assert rx_count_s >= 1 and rx_buffer_s(0) = C_STATUS_READY_C
         report "Sync Read Status: expected E0, got " &
-               to_hstring(rx_buffer_r(0))
+               to_hstring(rx_buffer_s(0))
         severity failure;
     end procedure;
 
@@ -433,14 +433,14 @@ begin
       async_addr(x"20");
       async_idle(120);
       async_dout(4);
-      assert rx_count_r >= 4 and
-             rx_buffer_r(0) = C_ONFI_O_C and
-             rx_buffer_r(1) = C_ONFI_N_C and
-             rx_buffer_r(2) = C_ONFI_F_C and
-             rx_buffer_r(3) = C_ONFI_I_C
+      assert rx_count_s >= 4 and
+             rx_buffer_s(0) = C_ONFI_O_C and
+             rx_buffer_s(1) = C_ONFI_N_C and
+             rx_buffer_s(2) = C_ONFI_F_C and
+             rx_buffer_s(3) = C_ONFI_I_C
         report "Async Read ID: expected ONFI signature, got " &
-               to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
-               to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
+               to_hstring(rx_buffer_s(0)) & to_hstring(rx_buffer_s(1)) &
+               to_hstring(rx_buffer_s(2)) & to_hstring(rx_buffer_s(3))
         severity failure;
     end procedure;
 
@@ -450,14 +450,14 @@ begin
       sync_addr(x"20");
       sync_idle(120);
       sync_dout(4, '1');
-      assert rx_count_r >= 4 and
-             rx_buffer_r(0) = C_ONFI_O_C and
-             rx_buffer_r(1) = C_ONFI_N_C and
-             rx_buffer_r(2) = C_ONFI_F_C and
-             rx_buffer_r(3) = C_ONFI_I_C
+      assert rx_count_s >= 4 and
+             rx_buffer_s(0) = C_ONFI_O_C and
+             rx_buffer_s(1) = C_ONFI_N_C and
+             rx_buffer_s(2) = C_ONFI_F_C and
+             rx_buffer_s(3) = C_ONFI_I_C
         report "Sync Read ID: expected ONFI signature, got " &
-               to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
-               to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
+               to_hstring(rx_buffer_s(0)) & to_hstring(rx_buffer_s(1)) &
+               to_hstring(rx_buffer_s(2)) & to_hstring(rx_buffer_s(3))
         severity failure;
     end procedure;
 
@@ -468,14 +468,14 @@ begin
       wait_rb_ready;
       async_idle(300);
       async_dout(4);
-      assert rx_count_r >= 4 and
-             rx_buffer_r(0) = C_ONFI_O_C and
-             rx_buffer_r(1) = C_ONFI_N_C and
-             rx_buffer_r(2) = C_ONFI_F_C and
-             rx_buffer_r(3) = C_ONFI_I_C
+      assert rx_count_s >= 4 and
+             rx_buffer_s(0) = C_ONFI_O_C and
+             rx_buffer_s(1) = C_ONFI_N_C and
+             rx_buffer_s(2) = C_ONFI_F_C and
+             rx_buffer_s(3) = C_ONFI_I_C
         report "Async Read Parameter Page: expected ONFI signature, got " &
-               to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
-               to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
+               to_hstring(rx_buffer_s(0)) & to_hstring(rx_buffer_s(1)) &
+               to_hstring(rx_buffer_s(2)) & to_hstring(rx_buffer_s(3))
         severity failure;
     end procedure;
 
@@ -489,15 +489,15 @@ begin
       wait_rb_ready;
       sync_idle(200);
       sync_dout(8, '0');
-      assert rx_count_r >= 8 and
-             rx_buffer_r(0) = C_ONFI_O_C and
-             rx_buffer_r(1) = C_ONFI_N_C and
-             rx_buffer_r(2) = C_ONFI_F_C and
-             rx_buffer_r(3) = C_ONFI_I_C
+      assert rx_count_s >= 8 and
+             rx_buffer_s(0) = C_ONFI_O_C and
+             rx_buffer_s(1) = C_ONFI_N_C and
+             rx_buffer_s(2) = C_ONFI_F_C and
+             rx_buffer_s(3) = C_ONFI_I_C
         report "Sync Read Parameter Page: expected 8 bytes and ONFI signature, got " &
-               integer'image(rx_count_r) & " bytes: " &
-               to_hstring(rx_buffer_r(0)) & to_hstring(rx_buffer_r(1)) &
-               to_hstring(rx_buffer_r(2)) & to_hstring(rx_buffer_r(3))
+               integer'image(rx_count_s) & " bytes: " &
+               to_hstring(rx_buffer_s(0)) & to_hstring(rx_buffer_s(1)) &
+               to_hstring(rx_buffer_s(2)) & to_hstring(rx_buffer_s(3))
         severity failure;
     end procedure;
 
@@ -523,15 +523,15 @@ begin
       wait_rb_ready;
       async_idle(300);
       async_dout(8);
-      assert rx_count_r >= 8
+      assert rx_count_s >= 8
         report "Async Page Read: expected 8 bytes, got " &
-               integer'image(rx_count_r)
+               integer'image(rx_count_s)
         severity failure;
       for i in 0 to 7 loop
-        assert rx_buffer_r(i) =
+        assert rx_buffer_s(i) =
                std_logic_vector(unsigned(C_ASYNC_PAGE_START_C) + to_unsigned(i, 8))
           report "Async Page Read: byte " & integer'image(i) &
-                 " mismatch, got " & to_hstring(rx_buffer_r(i))
+                 " mismatch, got " & to_hstring(rx_buffer_s(i))
           severity failure;
       end loop;
     end procedure;
@@ -559,20 +559,20 @@ begin
       wait_rb_ready;
       sync_idle(300);
       sync_dout(8, '0');
-      assert rx_count_r >= 8
+      assert rx_count_s >= 8
         report "Sync Page Read: expected 8 bytes, got " &
-               integer'image(rx_count_r)
+               integer'image(rx_count_s)
         severity failure;
       report "Sync Page Read bytes: " &
-             to_hstring(rx_buffer_r(0)) & " " & to_hstring(rx_buffer_r(1)) & " " &
-             to_hstring(rx_buffer_r(2)) & " " & to_hstring(rx_buffer_r(3)) & " " &
-             to_hstring(rx_buffer_r(4)) & " " & to_hstring(rx_buffer_r(5)) & " " &
-             to_hstring(rx_buffer_r(6)) & " " & to_hstring(rx_buffer_r(7));
+             to_hstring(rx_buffer_s(0)) & " " & to_hstring(rx_buffer_s(1)) & " " &
+             to_hstring(rx_buffer_s(2)) & " " & to_hstring(rx_buffer_s(3)) & " " &
+             to_hstring(rx_buffer_s(4)) & " " & to_hstring(rx_buffer_s(5)) & " " &
+             to_hstring(rx_buffer_s(6)) & " " & to_hstring(rx_buffer_s(7));
       for i in 0 to 7 loop
-        assert rx_buffer_r(i) =
+        assert rx_buffer_s(i) =
                std_logic_vector(unsigned(C_SYNC_PAGE_START_C) + to_unsigned(i, 8))
           report "Sync Page Read: byte " & integer'image(i) &
-                 " mismatch, got " & to_hstring(rx_buffer_r(i))
+                 " mismatch, got " & to_hstring(rx_buffer_s(i))
           severity failure;
       end loop;
     end procedure;
@@ -604,7 +604,7 @@ begin
 
     wait until rst_ni = '1';
     -- Дать NAND прийти в себя после включения питания.
-    wait for G_POWER_UP_TIME;
+    wait for POWER_UP_TIME_G;
     wait_rb_ready;
 
     -- 0. Reset (FFh).
@@ -621,7 +621,7 @@ begin
 
     -- 2. Переход в sync.
     wait for 1 us;
-    mode_ss_r <= '1';
+    mode_ss_s <= '1';
     -- После старта CLK модель делает внутренний reset смены timing mode.
     wait for 1 us;
     wait_rb_ready;

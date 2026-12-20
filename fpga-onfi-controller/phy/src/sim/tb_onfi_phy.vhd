@@ -5,12 +5,12 @@ library work;
   use work.Onfi_Pkg.all;
 library nand_sim;
 
--- Только соединения компонентов сквозного теста `onfi_phy`.
--- Сценарий и проверки находятся в `phy_tester`.
-entity tb_onfi_phy is
+-- Только соединения компонентов сквозного теста `OnfiPhy`.
+-- Сценарий и проверки находятся в `PhyTester`.
+entity TbOnfiPhy is
 end entity;
 
-architecture sim of tb_onfi_phy is
+architecture sim of TbOnfiPhy is
 
   signal clk_50m_s     : std_logic := '0';
   signal clk_logic_s   : std_logic;
@@ -66,7 +66,7 @@ begin
 
   clk_50m_s <= not clk_50m_s after 10 ns;
 
-  clkgen_inst : entity work.onfi_clkgen
+  clkgen_inst : entity work.OnfiClkgen
     port map (
       clk_50m_i     => clk_50m_s,
       areset_i      => not rst_n_s,
@@ -84,12 +84,12 @@ begin
     wait;
   end process;
 
-  fifos_inst : entity work.onfi_fifo_if
+  fifos_inst : entity work.OnfiFifoIf
     generic map (
-      G_HDR_WIDTH  => 64,
-      G_HDR_DEPTH  => 64,
-      G_DATA_WIDTH => 64,
-      G_DATA_DEPTH => 1024
+      HDR_WIDTH_G  => 64,
+      HDR_DEPTH_G  => 64,
+      DATA_WIDTH_G => 64,
+      DATA_DEPTH_G => 1024
     )
     port map (
       nRst_i      => rst_n_s,
@@ -123,13 +123,11 @@ begin
       rdata_full_o         => ph_rdata_full_s
     );
 
-  dut_inst : entity work.onfi_phy
+  dut_inst : entity work.OnfiPhy
     generic map (
-      G_FIFO_HDR_WIDTH    => 64,
-      G_FIFO_HDR_DEPTH    => 64,
-      G_FIFO_DATA_WIDTH   => 64,
-      G_FIFO_DATA_DEPTH   => 1024,
-      G_RB_TIMEOUT_CYCLES => 400000
+      FIFO_HDR_ADDR_WIDTH_G  => 6,
+      FIFO_DATA_ADDR_WIDTH_G => 10,
+      RB_TIMEOUT_CYCLES_G    => 400000
     )
     port map (
       clk_logic_i   => clk_logic_s,
@@ -189,7 +187,7 @@ begin
       Re_c  => '1'
     );
 
-  tester_inst : entity work.phy_tester
+  tester_inst : entity work.PhyTester
     port map (
       clk_i  => clk_logic_s,
       rst_ni => rst_n_s,

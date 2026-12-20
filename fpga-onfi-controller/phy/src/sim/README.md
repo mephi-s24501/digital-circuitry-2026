@@ -25,9 +25,9 @@ set nand {/path/to/nand-model}
 
 Пути можно писать с прямыми слешами `/` на любой ОС.
 
-## Сквозной тест `onfi_phy` (все команды через FIFO)
+## Сквозной тест `OnfiPhy` (все команды через FIFO)
 
-Тестирует `onfi_phy` целиком: `onfi_clkgen` + `onfi_fifo_if` + `onfi_phy` +
+Тестирует `OnfiPhy` целиком: `OnfiClkgen` + `OnfiFifoIf` + `OnfiPhy` +
 внешняя NAND-модель. Покрывает все команды PHY, async/sync, Repeat Bytes,
 переходы режимов, `tCCS`, таймаут `R/B#` и границы 64-битных слов.
 
@@ -35,7 +35,7 @@ set nand {/path/to/nand-model}
 
 ```tcl
 do "$phy/src/sim/phy_top_tb_compile.do"
-add wave sim:/tb_onfi_phy/*
+add wave sim:/TbOnfiPhy/*
 run -all
 ```
 
@@ -49,9 +49,9 @@ Errors: 0
 Предупреждения `vopt-2182` могут приходить из внешней NAND-модели — это не
 ошибки теста. Прогон занимает около 1–2 минут из-за моделирования Program/Erase.
 
-## Тест цикловых автоматов `cycle_async` / `cycle_sync`
+## Тест цикловых автоматов `CycleAsync` / `CycleSync`
 
-Проверяет циклы phy-уровня без `phy_fsm` и FIFO: `CMD/ADDR/DIN/DOUT/IDLE`,
+Проверяет циклы phy-уровня без `PhyFsm` и FIFO: `CMD/ADDR/DIN/DOUT/IDLE`,
 async и sync, Read Status/ID/Parameter Page, Page Program/Read, Set Features,
 zero-length циклы.
 
@@ -59,7 +59,7 @@ zero-length циклы.
 
 ```tcl
 do "$phy/src/sim/phy_io_tb_compile.do"
-add wave sim:/tb_onfi_cycles/*
+add wave sim:/TbOnfiCycles/*
 run -all
 ```
 
@@ -72,7 +72,7 @@ Errors: 0
 
 ## Запуск из командной строки (без GUI)
 
-Для сквозного теста `onfi_phy`:
+Для сквозного теста `OnfiPhy`:
 
 ```bash
 mkdir -p /tmp/onfi-sim

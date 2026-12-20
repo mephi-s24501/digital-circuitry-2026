@@ -5,11 +5,11 @@ library work;
   use work.onfi_phy_pkg.all;
 library nand_sim;
 
--- Только соединение компонентов. Сценарий находится в cycle_tester.
-entity tb_onfi_cycles is
+-- Только соединение компонентов. Сценарий находится в CycleTester.
+entity TbOnfiCycles is
 end entity;
 
-architecture sim of tb_onfi_cycles is
+architecture sim of TbOnfiCycles is
 
   signal clk_50m_s     : std_logic := '0';
   signal clk_logic_s   : std_logic;
@@ -66,7 +66,7 @@ begin
   -- Тактирование: тестовая PLL-фикстура (production PLL — на top-level).
   clk_50m_s <= not clk_50m_s after 10 ns;
 
-  clkgen_inst : entity work.onfi_clkgen
+  clkgen_inst : entity work.OnfiClkgen
     port map (
       clk_50m_i     => clk_50m_s,
       areset_i      => not rst_n_s,
@@ -93,7 +93,7 @@ begin
   -- R/B# — open-drain: подтяжка к питанию.
   nand_rb_n_s <= 'H';
 
-  tester_inst : entity work.cycle_tester
+  tester_inst : entity work.CycleTester
     port map (
       clk_i       => clk_logic_s,
       rst_ni      => rst_n_s,
@@ -111,7 +111,7 @@ begin
       rx_ready_o  => rx_ready_s
     );
 
-  io_inst : entity work.onfi_io
+  io_inst : entity work.OnfiIo
     port map (
       clk_logic_i   => clk_logic_s,
       clk_onfi_i    => clk_onfi_s,

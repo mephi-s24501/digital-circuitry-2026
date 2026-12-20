@@ -5,9 +5,9 @@ use ieee.numeric_std.all;
 library work;
 use work.Onfi_Pkg.all;
 
-entity payload_writer is
+entity PayloadWriter is
   generic (
-    G_WIDTH : positive := 64
+    WIDTH_G : positive := 64
   );
   port (
     clk_i          : in  std_logic;
@@ -18,25 +18,25 @@ entity payload_writer is
     flush_i        : in  std_logic;
     flush_ack_o    : out std_logic;
     clear_i        : in  std_logic;
-    fifo_data_o    : out std_logic_vector(G_WIDTH - 1 downto 0);
+    fifo_data_o    : out std_logic_vector(WIDTH_G - 1 downto 0);
     fifo_wr_en_o   : out std_logic;
     fifo_full_i    : in  std_logic;
     bytes_written_o : out std_logic_vector(15 downto 0)
   );
 end entity;
 
-architecture rtl of payload_writer is
+architecture rtl of PayloadWriter is
 
   constant BYTE_BITS_C      : positive := byte_t'length;
-  constant BYTES_PER_WORD_C : natural  := G_WIDTH / BYTE_BITS_C;
+  constant BYTES_PER_WORD_C : natural  := WIDTH_G / BYTE_BITS_C;
 
-  signal word_buffer_r                 : std_logic_vector(G_WIDTH - 1 downto 0);
-  signal last_fifo_word_r              : std_logic_vector(G_WIDTH - 1 downto 0);
-  signal buffered_byte_count_r         : natural range 0 to BYTES_PER_WORD_C;
-  signal transaction_bytes_accepted_r  : unsigned(bytes_written_o'range);
-  signal flush_input_previous_r        : std_logic;
-  signal flush_pending_r               : std_logic;
-  signal flush_ack_r                   : std_logic;
+  signal word_buffer_s                 : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal last_fifo_word_s              : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal buffered_byte_count_s         : natural range 0 to BYTES_PER_WORD_C;
+  signal transaction_bytes_accepted_s  : unsigned(bytes_written_o'range);
+  signal flush_input_previous_s        : std_logic;
+  signal flush_pending_s               : std_logic;
+  signal flush_ack_s                   : std_logic;
 
   signal flush_requested_s : std_logic;
   signal word_pending_s    : std_logic;
@@ -45,66 +45,66 @@ architecture rtl of payload_writer is
 
 begin
 
-  assert G_WIDTH mod BYTE_BITS_C = 0
+  assert WIDTH_G mod BYTE_BITS_C = 0
     report "Payload width must be a whole number of bytes"
     severity failure;
 
   -- Remember a pulse until completion and accept a held request only once.
-  flush_requested_s <= flush_pending_r or (flush_i and not flush_input_previous_r);
-  word_pending_s <= '1' when buffered_byte_count_r = BYTES_PER_WORD_C or
-                             (flush_requested_s = '1' and buffered_byte_count_r /= 0) else '0';
+  flush_requested_s <= flush_pending_s or (flush_i and not flush_input_previous_s);
+  word_pending_s <= '1' when buffered_byte_count_s = BYTES_PER_WORD_C or
+                             (flush_requested_s = '1' and buffered_byte_count_s /= 0) else '0';
   byte_ready_s <= '1' when rst_ni = '1' and clear_i = '0' and flush_i = '0' and
-                           flush_pending_r = '0' and buffered_byte_count_r < BYTES_PER_WORD_C else '0';
+                           flush_pending_s = '0' and buffered_byte_count_s < BYTES_PER_WORD_C else '0';
   fifo_write_s <= '1' when rst_ni = '1' and clear_i = '0' and
                            word_pending_s = '1' and fifo_full_i = '0' else '0';
 
   byte_ready_o    <= byte_ready_s;
   fifo_wr_en_o    <= fifo_write_s;
-  fifo_data_o     <= word_buffer_r when word_pending_s = '1' else last_fifo_word_r;
-  flush_ack_o     <= flush_ack_r when clear_i = '0' else '0';
-  bytes_written_o <= std_logic_vector(transaction_bytes_accepted_r);
+  fifo_data_o     <= word_buffer_s when word_pending_s = '1' else last_fifo_word_s;
+  flush_ack_o     <= flush_ack_s when clear_i = '0' else '0';
+  bytes_written_o <= std_logic_vector(transaction_bytes_accepted_s);
 
   write_payload : process (clk_i, rst_ni)
     variable byte_low_bit_v : natural;
   begin
     if rst_ni = '0' then
-      word_buffer_r                <= (others => '0');
-      last_fifo_word_r             <= (others => '0');
-      buffered_byte_count_r        <= 0;
-      transaction_bytes_accepted_r <= (others => '0');
-      flush_input_previous_r       <= '0';
-      flush_pending_r              <= '0';
-      flush_ack_r                  <= '0';
+      word_buffer_s                <= (others => '0');
+      last_fifo_word_s             <= (others => '0');
+      buffered_byte_count_s        <= 0;
+      transaction_bytes_accepted_s <= (others => '0');
+      flush_input_previous_s       <= '0';
+      flush_pending_s              <= '0';
+      flush_ack_s                  <= '0';
     elsif rising_edge(clk_i) then
-      flush_input_previous_r <= flush_i;
-      flush_ack_r            <= '0';
+      flush_input_previous_s <= flush_i;
+      flush_ack_s            <= '0';
 
       if clear_i = '1' then
-        word_buffer_r                <= (others => '0');
-        last_fifo_word_r             <= (others => '0');
-        buffered_byte_count_r        <= 0;
-        transaction_bytes_accepted_r <= (others => '0');
-        flush_pending_r              <= '0';
+        word_buffer_s                <= (others => '0');
+        last_fifo_word_s             <= (others => '0');
+        buffered_byte_count_s        <= 0;
+        transaction_bytes_accepted_s <= (others => '0');
+        flush_pending_s              <= '0';
       else
         if fifo_write_s = '1' then
           -- Hold the accepted word on the output through the flush acknowledgement.
-          last_fifo_word_r      <= word_buffer_r;
-          word_buffer_r         <= (others => '0');
-          buffered_byte_count_r <= 0;
+          last_fifo_word_s      <= word_buffer_s;
+          word_buffer_s         <= (others => '0');
+          buffered_byte_count_s <= 0;
         elsif byte_valid_i = '1' and byte_ready_s = '1' then
           -- Untouched byte lanes remain zero for a partial word.
-          byte_low_bit_v := buffered_byte_count_r * BYTE_BITS_C;
-          word_buffer_r(byte_low_bit_v + BYTE_BITS_C - 1 downto byte_low_bit_v) <= byte_data_i;
-          buffered_byte_count_r        <= buffered_byte_count_r + 1;
-          transaction_bytes_accepted_r <= transaction_bytes_accepted_r + 1;
+          byte_low_bit_v := buffered_byte_count_s * BYTE_BITS_C;
+          word_buffer_s(byte_low_bit_v + BYTE_BITS_C - 1 downto byte_low_bit_v) <= byte_data_i;
+          buffered_byte_count_s        <= buffered_byte_count_s + 1;
+          transaction_bytes_accepted_s <= transaction_bytes_accepted_s + 1;
         end if;
 
         if flush_requested_s = '1' then
-          if fifo_write_s = '1' or buffered_byte_count_r = 0 then
-            flush_pending_r <= '0';
-            flush_ack_r     <= '1';
+          if fifo_write_s = '1' or buffered_byte_count_s = 0 then
+            flush_pending_s <= '0';
+            flush_ack_s     <= '1';
           else
-            flush_pending_r <= '1';
+            flush_pending_s <= '1';
           end if;
         end if;
       end if;

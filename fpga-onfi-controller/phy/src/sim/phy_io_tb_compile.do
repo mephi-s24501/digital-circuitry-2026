@@ -19,7 +19,7 @@
 # NAND-модель и результаты сборки НЕ коммитьте в Git!
 #
 # После успешной сборки выберете нужные сигналы и запустите симуляцию (не входит в do-скрипт):
-#   `add wave sim:/tb_onfi_cycles/*`
+#   `add wave sim:/TbOnfiCycles/*`
 #   `run 20 ms`
 
 onerror {abort}
@@ -100,4 +100,4 @@ vcom -2008 -work work \
 # Elaborate design.
 vsim -t 1ps -voptargs=+acc \
     -L altera_mf -L nand_sim \
-    work.tb_onfi_cycles
+    work.TbOnfiCycles

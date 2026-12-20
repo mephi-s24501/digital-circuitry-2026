@@ -9,13 +9,11 @@ use work.onfi_timings.all;
 -- Clock and FIFO-side ports connect to the top-level integration/build flow.
 -- PLL/clock generation and the four FIFO IPs are instantiated outside PHY;
 -- this module contains neither PLL nor FIFO IP.
-entity onfi_phy is
+entity OnfiPhy is
   generic (
-    G_FIFO_HDR_WIDTH   : positive := 64;
-    G_FIFO_HDR_DEPTH   : positive := 64;
-    G_FIFO_DATA_WIDTH  : positive := 64;
-    G_FIFO_DATA_DEPTH  : positive := 1024;
-    G_RB_TIMEOUT_CYCLES : positive := RB_TIMEOUT_CYCLES_C
+    FIFO_HDR_ADDR_WIDTH_G  : positive := 6;
+    FIFO_DATA_ADDR_WIDTH_G : positive := 10;
+    RB_TIMEOUT_CYCLES_G    : positive := RB_TIMEOUT_CYCLES_C
   );
   port (
     clk_logic_i   : in  std_logic;
@@ -24,16 +22,16 @@ entity onfi_phy is
     rst_ni        : in  std_logic;
 
     -- PHY-side of the external FIFOs (FIFOs are instantiated at top level).
-    hdr_in_rd_data_i     : in  std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
+    hdr_in_rd_data_i     : in  std_logic_vector(63 downto 0);
     hdr_in_rd_en_o       : out std_logic;
     hdr_in_empty_i       : in  std_logic;
-    payload_in_rd_data_i : in  std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
+    payload_in_rd_data_i : in  std_logic_vector(63 downto 0);
     payload_in_rd_en_o   : out std_logic;
     payload_in_empty_i   : in  std_logic;
-    hdr_out_wr_data_o    : out std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
+    hdr_out_wr_data_o    : out std_logic_vector(63 downto 0);
     hdr_out_wr_en_o      : out std_logic;
     hdr_out_full_i       : in  std_logic;
-    rdata_wr_data_o      : out std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
+    rdata_wr_data_o      : out std_logic_vector(63 downto 0);
     rdata_wr_en_o        : out std_logic;
     rdata_full_i         : in  std_logic;
 
@@ -49,17 +47,17 @@ entity onfi_phy is
   );
 end entity;
 
-architecture rtl of onfi_phy is
+architecture rtl of OnfiPhy is
 
-  signal reset_sync_r   : std_logic_vector(1 downto 0);
+  signal reset_sync_s   : std_logic_vector(1 downto 0);
   signal core_reset_n_s : std_logic;
 
-  signal clk_en_s : std_logic;
-  signal clk_en_r : std_logic;
+  signal clk_en_s      : std_logic;
+  signal clk_en_onfi_s : std_logic;
 
-  signal hdr_out_wr_data_s : std_logic_vector(G_FIFO_HDR_WIDTH - 1 downto 0);
+  signal hdr_out_wr_data_s : std_logic_vector(63 downto 0);
   signal hdr_out_wr_en_s   : std_logic;
-  signal rdata_wr_data_s   : std_logic_vector(G_FIFO_DATA_WIDTH - 1 downto 0);
+  signal rdata_wr_data_s   : std_logic_vector(63 downto 0);
   signal rdata_wr_en_s     : std_logic;
 
   signal payload_start_s : std_logic;
@@ -119,31 +117,33 @@ architecture rtl of onfi_phy is
   signal dq_in_l_s  : byte_t;
   signal dqs_in_s   : std_logic;
 
+  constant C_MAX_READ_BYTES_C : positive := (2 ** FIFO_DATA_ADDR_WIDTH_G) * 8;
+
 begin
 
-  assert G_FIFO_HDR_WIDTH = 64 and G_FIFO_DATA_WIDTH = 64
-    report "ONFI PHY exposes 64-bit FIFO words" severity failure;
-  assert G_FIFO_DATA_DEPTH = 2 ** clog2(G_FIFO_DATA_DEPTH)
-    report "FIFO data depth must be a power of two" severity failure;
+  -- Ширина слов фиксирована (64 бита); глубины FIFO задаются разрядностями
+  -- адреса: HDR_IN/HDR_OUT — 2**FIFO_HDR_ADDR_WIDTH_G слов,
+  -- PAYLOAD_IN/RDATA — 2**FIFO_DATA_ADDR_WIDTH_G слов.
+
 
   -- Reset release synchronized to clk_logic.
   reset_sync : process (clk_logic_i, rst_ni)
   begin
     if rst_ni = '0' then
-      reset_sync_r <= (others => '0');
+      reset_sync_s <= (others => '0');
     elsif rising_edge(clk_logic_i) then
-      reset_sync_r <= reset_sync_r(0) & '1';
+      reset_sync_s <= reset_sync_s(0) & '1';
     end if;
   end process reset_sync;
-  core_reset_n_s <= reset_sync_r(1);
+  core_reset_n_s <= reset_sync_s(1);
 
   -- Change CLK enable while clk_onfi is high; a parked NAND CLK stays high.
   clk_en_sync : process (clk_onfi_i, core_reset_n_s)
   begin
     if core_reset_n_s = '0' then
-      clk_en_r <= '0';
+      clk_en_onfi_s <= '0';
     elsif rising_edge(clk_onfi_i) then
-      clk_en_r <= clk_en_s;
+      clk_en_onfi_s <= clk_en_s;
     end if;
   end process clk_en_sync;
 
@@ -171,8 +171,8 @@ begin
   cycle_rsp_s <= cycle_rsp_async_s when mode_ss_s = '0' else
                  cycle_rsp_sync_s;
 
-  -- TX stream: bytes of CMD and synthetic address come from phy_fsm,
-  -- ADDR/DIN bytes come from payload_reader.
+  -- TX stream: bytes of CMD and synthetic address come from PhyFsm,
+  -- ADDR/DIN bytes come from PayloadReader.
   cycle_tx_ready_s <= cycle_tx_ready_async_s when mode_ss_s = '0' else
                       cycle_tx_ready_sync_s;
   cycle_tx_data_s <= cmd_data_s when cmd_data_valid_s = '1' else
@@ -187,7 +187,7 @@ begin
                          (cycle_req_s.kind = CYCLE_ADDR or
                           cycle_req_s.kind = CYCLE_DIN) else '0';
 
-  -- RX stream: active cycle engine -> payload_writer.
+  -- RX stream: active cycle engine -> PayloadWriter.
   wr_byte_data_s <= cycle_rx_data_async_s when mode_ss_s = '0' else
                     cycle_rx_data_sync_s;
   wr_byte_valid_s <= cycle_rx_valid_async_s when mode_ss_s = '0' else
@@ -195,8 +195,8 @@ begin
   cycle_rx_ready_async_s <= wr_byte_ready_s when mode_ss_s = '0' else '0';
   cycle_rx_ready_sync_s  <= wr_byte_ready_s when mode_ss_s = '1' else '0';
 
-  reader_inst : entity work.payload_reader
-    generic map (G_WIDTH => G_FIFO_DATA_WIDTH)
+  reader_inst : entity work.PayloadReader
+    generic map (WIDTH_G => 64)
     port map (
       clk_i        => clk_logic_i,
       rst_ni       => core_reset_n_s,
@@ -210,8 +210,8 @@ begin
       byte_ready_i => reader_byte_ready_s
     );
 
-  writer_inst : entity work.payload_writer
-    generic map (G_WIDTH => G_FIFO_DATA_WIDTH)
+  writer_inst : entity work.PayloadWriter
+    generic map (WIDTH_G => 64)
     port map (
       clk_i           => clk_logic_i,
       rst_ni          => core_reset_n_s,
@@ -262,7 +262,7 @@ begin
       dqs_in_i   => dqs_in_s
     );
 
-  mode_ctrl_inst : entity work.mode_ctrl
+  mode_ctrl_inst : entity work.ModeCtrl
     port map (
       clk_i            => clk_logic_i,
       rst_ni           => core_reset_n_s,
@@ -275,9 +275,9 @@ begin
       clk_en_o         => clk_en_s
     );
 
-  rb_wait_inst : entity work.rb_wait
+  rb_wait_inst : entity work.RbWait
     generic map (
-      G_TIMEOUT_CYCLES_G => G_RB_TIMEOUT_CYCLES
+      TIMEOUT_CYCLES_G => RB_TIMEOUT_CYCLES_G
     )
     port map (
       clk_i     => clk_logic_i,
@@ -290,9 +290,9 @@ begin
       timeout_o => rb_timeout_s
     );
 
-  fsm_inst : entity work.phy_fsm
+  fsm_inst : entity work.PhyFsm
     generic map (
-      MAX_READ_BYTES_G => G_FIFO_DATA_DEPTH * (G_FIFO_DATA_WIDTH / 8)
+      MAX_READ_BYTES_G => C_MAX_READ_BYTES_C
     )
     port map (
       clk_i  => clk_logic_i,
@@ -330,12 +330,12 @@ begin
       hdr_out_full_i  => hdr_out_full_i
     );
 
-  onfi_io_inst : entity work.onfi_io
+  onfi_io_inst : entity work.OnfiIo
     port map (
       clk_logic_i   => clk_logic_i,
       clk_onfi_i    => clk_onfi_i,
       clk_onfi_90_i => clk_onfi_90_i,
-      clk_en_i      => clk_en_r,
+      clk_en_i      => clk_en_onfi_s,
       rst_ni        => core_reset_n_s,
       mode_ss_i     => mode_ss_s,
       ce_n_i        => ce_n_s,

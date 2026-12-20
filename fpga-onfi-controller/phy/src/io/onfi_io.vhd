@@ -7,7 +7,7 @@ use work.onfi_phy_pkg.all;
 
 -- Физический слой PHY: NAND-пины, BIDIR для DQ/DQS, tri-state,
 -- MUX async/sync и захват входных DQ/DQS.
-entity onfi_io is
+entity OnfiIo is
   port (
     -- Клоки и ресет.
     clk_logic_i   : in  std_logic;
@@ -22,7 +22,7 @@ entity onfi_io is
     ce_n_i        : in  std_logic;
     wp_n_i        : in  std_logic;
 
-    -- Абстрактные сигналы циклов от cycle_async/cycle_sync.
+    -- Абстрактные сигналы циклов от CycleAsync/CycleSync.
     bus_async_i   : in  onfi_bus_async_t;
     bus_sync_i    : in  onfi_bus_sync_t;
 
@@ -45,7 +45,7 @@ entity onfi_io is
   );
 end entity;
 
-architecture rtl of onfi_io is
+architecture rtl of OnfiIo is
 
   -- MUX async/sync для DQ.
   signal dq_datain_h_s  : byte_t;
@@ -66,9 +66,9 @@ architecture rtl of onfi_io is
   -- Sync CLE/ALE/W/R# are registered on the same clock edge as the SDR data
   -- launch so that they change synchronously to clk_onfi and satisfy tCALS
   -- before the rising edge on which NAND samples command/address.
-  signal cle_sync_r : std_logic;
-  signal ale_sync_r : std_logic;
-  signal wr_sync_r  : std_logic;
+  signal cle_sync_s : std_logic;
+  signal ale_sync_s : std_logic;
+  signal wr_sync_s  : std_logic;
 
 begin
 
@@ -82,25 +82,25 @@ begin
   -- sync  — CLK/W/R# и CLE/ALE из bus_sync.
   -- В sync CLE/ALE/W/R# регистрируются на падающем фронте clk_onfi, чтобы
   -- меняться одновременно и быть стабильными до rising-фронта выборки NAND.
-  cle_o  <= bus_async_i.cle  when mode_ss_i = '0' else cle_sync_r;
-  ale_o  <= bus_async_i.ale  when mode_ss_i = '0' else ale_sync_r;
+  cle_o  <= bus_async_i.cle  when mode_ss_i = '0' else cle_sync_s;
+  ale_o  <= bus_async_i.ale  when mode_ss_i = '0' else ale_sync_s;
 
   sync_ctrl_process : process (clk_onfi_i, rst_ni)
   begin
     if rst_ni = '0' then
-      cle_sync_r <= '0';
-      ale_sync_r <= '0';
-      wr_sync_r  <= '1';
+      cle_sync_s <= '0';
+      ale_sync_s <= '0';
+      wr_sync_s  <= '1';
     elsif falling_edge(clk_onfi_i) then
-      cle_sync_r <= bus_sync_i.cle;
-      ale_sync_r <= bus_sync_i.ale;
-      wr_sync_r  <= bus_sync_i.wr;
+      cle_sync_s <= bus_sync_i.cle;
+      ale_sync_s <= bus_sync_i.ale;
+      wr_sync_s  <= bus_sync_i.wr;
     end if;
   end process;
 
   -- clk_en_i parks CLK high while CE# is high (ONFI 2.0, 2.6.1).
   we_n_o <= bus_async_i.we_n when mode_ss_i = '0' else (clk_onfi_i or not clk_en_i);
-  re_n_o <= bus_async_i.re_n when mode_ss_i = '0' else wr_sync_r;
+  re_n_o <= bus_async_i.re_n when mode_ss_i = '0' else wr_sync_s;
 
   -- DQ:
   -- async — SDR, один и тот же байт на оба фронта clk_logic;

@@ -1,7 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 
-entity onfi_clkgen is
+entity OnfiClkgen is
   port (
     clk_50m_i     : in  std_logic;
     areset_i      : in  std_logic;
@@ -12,7 +12,7 @@ entity onfi_clkgen is
   );
 end entity;
 
-architecture rtl of onfi_clkgen is
+architecture rtl of OnfiClkgen is
 
 begin
 
