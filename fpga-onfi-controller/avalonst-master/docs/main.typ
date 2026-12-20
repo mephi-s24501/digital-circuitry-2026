@@ -597,7 +597,7 @@ Cyclone 10 LP `10CL080YF780C6G`: синтез и размещение завер
 
 #dozen_image(
   "static/compilation_report.png",
-  width: 75%,
+  width: 85%,
   caption: [Сводка ресурсов проекта `avalon_stream_master` в Quartus Prime],
 )
 
