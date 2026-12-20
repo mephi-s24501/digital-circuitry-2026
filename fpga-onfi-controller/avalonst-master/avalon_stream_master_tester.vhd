@@ -4,7 +4,8 @@ use ieee.numeric_std.all;
 
 entity avalon_stream_master_tester is
     generic (
-        FIFO_ADDRESS_WIDTH_G : positive := 4
+        HEADER_FIFO_ADDRESS_WIDTH_G : positive := 4;
+        DATA_FIFO_ADDRESS_WIDTH_G   : positive := 4
     );
     port (
         clk_o             : out std_logic;
@@ -12,22 +13,22 @@ entity avalon_stream_master_tester is
 
         hdr_fifo_data_o   : out std_logic_vector(63 downto 0);
         hdr_fifo_empty_o  : out std_logic;
-        hdr_fifo_count_o  : out unsigned(FIFO_ADDRESS_WIDTH_G downto 0);
+        hdr_fifo_count_o  : out unsigned(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         hdr_fifo_rd_en_i  : in  std_logic;
 
         err_fifo_data_o   : out std_logic_vector(63 downto 0);
         err_fifo_empty_o  : out std_logic;
-        err_fifo_count_o  : out unsigned(FIFO_ADDRESS_WIDTH_G downto 0);
+        err_fifo_count_o  : out unsigned(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         err_fifo_rd_en_i  : in  std_logic;
 
         fsm_err_fifo_data_o   : out std_logic_vector(63 downto 0);
         fsm_err_fifo_empty_o  : out std_logic;
-        fsm_err_fifo_count_o  : out unsigned(FIFO_ADDRESS_WIDTH_G downto 0);
+        fsm_err_fifo_count_o  : out unsigned(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         fsm_err_fifo_rd_en_i  : in  std_logic;
 
         data_fifo_data_o  : out std_logic_vector(63 downto 0);
         data_fifo_empty_o : out std_logic;
-        data_fifo_count_o : out unsigned(FIFO_ADDRESS_WIDTH_G downto 0);
+        data_fifo_count_o : out unsigned(DATA_FIFO_ADDRESS_WIDTH_G downto 0);
         data_fifo_rd_en_i : in  std_logic;
 
         st_data_i         : in  std_logic_vector(63 downto 0);
@@ -122,7 +123,7 @@ begin
 
     hdr_fifo_empty_o <= '1' when header_index_s >= header_limit_s else '0';
     hdr_fifo_count_o <= to_unsigned(header_limit_s - header_index_s,
-                                    FIFO_ADDRESS_WIDTH_G + 1)
+                                    HEADER_FIFO_ADDRESS_WIDTH_G + 1)
         when header_index_s < header_limit_s else (others => '0');
 
     err_fifo_data_o <= err_fifo_read_data_s
@@ -130,7 +131,7 @@ begin
 
     err_fifo_empty_o <= '1' when error_index_s >= error_limit_s else '0';
     err_fifo_count_o <= to_unsigned(error_limit_s - error_index_s,
-                                    FIFO_ADDRESS_WIDTH_G + 1)
+                                    HEADER_FIFO_ADDRESS_WIDTH_G + 1)
         when error_index_s < error_limit_s else (others => '0');
 
     fsm_err_fifo_data_o <= fsm_err_fifo_read_data_s
@@ -138,7 +139,7 @@ begin
 
     fsm_err_fifo_empty_o <= '1' when fsm_error_index_s >= fsm_error_limit_s else '0';
     fsm_err_fifo_count_o <= to_unsigned(fsm_error_limit_s - fsm_error_index_s,
-                                        FIFO_ADDRESS_WIDTH_G + 1)
+                                        HEADER_FIFO_ADDRESS_WIDTH_G + 1)
         when fsm_error_index_s < fsm_error_limit_s else (others => '0');
 
     data_fifo_data_o <= data_fifo_read_data_s
@@ -146,7 +147,7 @@ begin
 
     data_fifo_empty_o <= '1' when data_index_s >= data_limit_s else '0';
     data_fifo_count_o <= to_unsigned(data_limit_s - data_index_s,
-                                     FIFO_ADDRESS_WIDTH_G + 1)
+                                     DATA_FIFO_ADDRESS_WIDTH_G + 1)
         when data_index_s < data_limit_s else (others => '0');
 
     -- Чтение данных из FIFO.

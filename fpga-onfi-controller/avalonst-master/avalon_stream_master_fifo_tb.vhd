@@ -5,7 +5,8 @@ entity avalon_stream_master_fifo_tb is
 end entity avalon_stream_master_fifo_tb;
 
 architecture behavior of avalon_stream_master_fifo_tb is
-    constant FIFO_ADDRESS_WIDTH_C : positive := 4;
+    constant HEADER_FIFO_ADDRESS_WIDTH_C : positive := 4;
+    constant DATA_FIFO_ADDRESS_WIDTH_C   : positive := 4;
 
     signal clk_s   : std_logic;
     signal rst_n_s : std_logic;
@@ -17,7 +18,7 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal hdr_fifo_data_s      : std_logic_vector(63 downto 0);
     signal hdr_fifo_empty_s     : std_logic;
     signal hdr_fifo_rd_en_s     : std_logic;
-    signal hdr_fifo_rd_usedw_s  : std_logic_vector(FIFO_ADDRESS_WIDTH_C downto 0);
+    signal hdr_fifo_rd_usedw_s  : std_logic_vector(HEADER_FIFO_ADDRESS_WIDTH_C downto 0);
 
     -- FIFO заголовков ошибок от slave.
     signal err_fifo_wr_req_s    : std_logic;
@@ -26,7 +27,7 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal err_fifo_data_s      : std_logic_vector(63 downto 0);
     signal err_fifo_empty_s     : std_logic;
     signal err_fifo_rd_en_s     : std_logic;
-    signal err_fifo_rd_usedw_s  : std_logic_vector(FIFO_ADDRESS_WIDTH_C downto 0);
+    signal err_fifo_rd_usedw_s  : std_logic_vector(HEADER_FIFO_ADDRESS_WIDTH_C downto 0);
 
     -- FIFO заголовков ошибок от FSM.
     signal fsm_err_fifo_wr_req_s   : std_logic;
@@ -35,7 +36,7 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal fsm_err_fifo_data_s     : std_logic_vector(63 downto 0);
     signal fsm_err_fifo_empty_s    : std_logic;
     signal fsm_err_fifo_rd_en_s    : std_logic;
-    signal fsm_err_fifo_rd_usedw_s : std_logic_vector(FIFO_ADDRESS_WIDTH_C downto 0);
+    signal fsm_err_fifo_rd_usedw_s : std_logic_vector(HEADER_FIFO_ADDRESS_WIDTH_C downto 0);
 
     -- FIFO полезных данных.
     signal data_fifo_wr_req_s   : std_logic;
@@ -44,7 +45,7 @@ architecture behavior of avalon_stream_master_fifo_tb is
     signal data_fifo_data_s     : std_logic_vector(63 downto 0);
     signal data_fifo_empty_s    : std_logic;
     signal data_fifo_rd_en_s    : std_logic;
-    signal data_fifo_rd_usedw_s : std_logic_vector(FIFO_ADDRESS_WIDTH_C downto 0);
+    signal data_fifo_rd_usedw_s : std_logic_vector(DATA_FIFO_ADDRESS_WIDTH_C downto 0);
 
     -- Avalon-ST выход мастера.
     signal st_data_s  : std_logic_vector(63 downto 0);
@@ -88,7 +89,7 @@ begin
     hdr_fifo_inst : entity work.async_fifo
         generic map (
             DATA_WIDTH_G    => 64,
-            ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
+            ADDRESS_WIDTH_G => HEADER_FIFO_ADDRESS_WIDTH_C
         )
         port map (
             nrst_i       => rst_n_s,
@@ -107,7 +108,7 @@ begin
     err_fifo_inst : entity work.async_fifo
         generic map (
             DATA_WIDTH_G    => 64,
-            ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
+            ADDRESS_WIDTH_G => HEADER_FIFO_ADDRESS_WIDTH_C
         )
         port map (
             nrst_i       => rst_n_s,
@@ -126,7 +127,7 @@ begin
     fsm_err_fifo_inst : entity work.async_fifo
         generic map (
             DATA_WIDTH_G    => 64,
-            ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
+            ADDRESS_WIDTH_G => HEADER_FIFO_ADDRESS_WIDTH_C
         )
         port map (
             nrst_i       => rst_n_s,
@@ -145,7 +146,7 @@ begin
     data_fifo_inst : entity work.async_fifo
         generic map (
             DATA_WIDTH_G    => 64,
-            ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
+            ADDRESS_WIDTH_G => DATA_FIFO_ADDRESS_WIDTH_C
         )
         port map (
             nrst_i       => rst_n_s,
@@ -163,7 +164,8 @@ begin
 
     dut_inst : entity work.avalon_stream_master
         generic map (
-            FIFO_ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
+            HEADER_FIFO_ADDRESS_WIDTH_G => HEADER_FIFO_ADDRESS_WIDTH_C,
+            DATA_FIFO_ADDRESS_WIDTH_G   => DATA_FIFO_ADDRESS_WIDTH_C
         )
         port map (
             clk_i                 => clk_s,
