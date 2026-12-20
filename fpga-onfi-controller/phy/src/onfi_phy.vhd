@@ -11,9 +11,9 @@ use work.onfi_timings.all;
 -- this module contains neither PLL nor FIFO IP.
 entity OnfiPhy is
   generic (
-    FIFO_HDR_ADDR_WIDTH_G  : positive := 6;
-    FIFO_DATA_ADDR_WIDTH_G : positive := 10;
-    RB_TIMEOUT_CYCLES_G    : positive := RB_TIMEOUT_CYCLES_C
+    -- Переопределяется только в тестах, чтобы сократить ожидание таймаута
+    -- R/B#; в интеграции используется RB_TIMEOUT_CYCLES_C.
+    RB_TIMEOUT_CYCLES_G : positive := RB_TIMEOUT_CYCLES_C
   );
   port (
     clk_logic_i   : in  std_logic;
@@ -117,14 +117,14 @@ architecture rtl of OnfiPhy is
   signal dq_in_l_s  : byte_t;
   signal dqs_in_s   : std_logic;
 
-  constant C_MAX_READ_BYTES_C : positive := (2 ** FIFO_DATA_ADDR_WIDTH_G) * 8;
+  -- Требование к интеграции: RDATA FIFO должна вмещать максимум 8192 байта
+  -- (1024 слова по 64 бита). PHY не знает глубину FIFO и задаёт лишь предел
+  -- длины чтения.
+  constant C_MAX_READ_BYTES_C : positive := 8192;
 
 begin
 
-  -- Ширина слов фиксирована (64 бита); глубины FIFO задаются разрядностями
-  -- адреса: HDR_IN/HDR_OUT — 2**FIFO_HDR_ADDR_WIDTH_G слов,
-  -- PAYLOAD_IN/RDATA — 2**FIFO_DATA_ADDR_WIDTH_G слов.
-
+  -- Ширина слов внешних FIFO фиксирована (64 бита).
 
   -- Reset release synchronized to clk_logic.
   reset_sync : process (clk_logic_i, rst_ni)

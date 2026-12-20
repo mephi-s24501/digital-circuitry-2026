@@ -125,9 +125,7 @@ begin
 
   dut_inst : entity work.OnfiPhy
     generic map (
-      FIFO_HDR_ADDR_WIDTH_G  => 6,
-      FIFO_DATA_ADDR_WIDTH_G => 10,
-      RB_TIMEOUT_CYCLES_G    => 400000
+      RB_TIMEOUT_CYCLES_G => 400000
     )
     port map (
       clk_logic_i   => clk_logic_s,
