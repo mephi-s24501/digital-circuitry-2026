@@ -49,13 +49,10 @@ package Onfi_Pkg is
     AVLST_SYMBOLS_PER_BEAT_C * byte_t'length - 1 downto 0
   );
 
-  -- Byte position within an Avalon-ST word.
-  subtype avlst_byte_lane_t is natural range 0 to AVLST_SYMBOLS_PER_BEAT_C - 1;
-
   -- Applies a bit mask to the selected byte lane of the word.
   function avlst_apply_mask_to_lane(
     word : avlst_word_t;
-    lane : avlst_byte_lane_t;
+    lane : natural range 0 to AVLST_SYMBOLS_PER_BEAT_C - 1;
     mask : byte_t
   ) return avlst_word_t;
 
@@ -189,7 +186,7 @@ package body Onfi_Pkg is
 
   function avlst_apply_mask_to_lane(
     word : avlst_word_t;
-    lane : avlst_byte_lane_t;
+    lane : natural range 0 to AVLST_SYMBOLS_PER_BEAT_C - 1;
     mask : byte_t
   ) return avlst_word_t is
     variable result_v : avlst_word_t := word;
