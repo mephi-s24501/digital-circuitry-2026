@@ -114,7 +114,8 @@ Avalon Stream Slave принимает запросы, которые буфер
   достоверности данных, начала и конца пакета и принимает сигнал готовности получателя;
 - четыре входные FIFO: `hdr_fifo` для заголовков успешных ответов, `err_fifo` для
   ошибок Slave, `fsm_err_fifo` для ошибок FSM/PHY, `data_fifo` для данных успешных
-  ответов; FIFO работают в режиме show-ahead;
+  ответов; FIFO работают в обычном режиме чтения: слово появляется на выходе
+  после принятого запроса `rd_en`;
 - пакет ответа состоит из двух слов заголовка `WORD 0` и `WORD 1`, после которых
   для успешного ответа с ненулевой длиной передаётся `ceil(LENGTH/8)` слов данных;
 - признак начала пакета выставляется на `WORD 0`; признак конца пакета выставляется на `WORD 1` для ответа без
@@ -167,25 +168,21 @@ Avalon Stream Slave принимает запросы, которые буфер
     table.cell(colspan: 2)[*Очередь заголовков успешных ответов*],
     [`hdr_fifo_data_i[63:0]`], [Вход слова из очереди заголовков успешных ответов],
     [`hdr_fifo_empty_i`], [Вход признака пустой очереди],
-    [`hdr_fifo_full_i`], [Вход признака полной очереди],
     [`hdr_fifo_count_i[10:0]`], [Вход числа доступных слов в очереди],
     [`hdr_fifo_rd_en_o`], [Выход разрешения чтения из очереди],
     table.cell(colspan: 2)[*Очередь заголовков ошибок от Slave*],
     [`err_fifo_data_i[63:0]`], [Вход слова из очереди заголовков ошибок от Slave],
     [`err_fifo_empty_i`], [Вход признака пустой очереди],
-    [`err_fifo_full_i`], [Вход признака полной очереди],
     [`err_fifo_count_i[10:0]`], [Вход числа доступных слов в очереди],
     [`err_fifo_rd_en_o`], [Выход разрешения чтения из очереди],
     table.cell(colspan: 2)[*Очередь заголовков ошибок от FSM/PHY*],
     [`fsm_err_fifo_data_i[63:0]`], [Вход слова из очереди заголовков ошибок от FSM/PHY],
     [`fsm_err_fifo_empty_i`], [Вход признака пустой очереди],
-    [`fsm_err_fifo_full_i`], [Вход признака полной очереди],
     [`fsm_err_fifo_count_i[10:0]`], [Вход числа доступных слов в очереди],
     [`fsm_err_fifo_rd_en_o`], [Выход разрешения чтения из очереди],
     table.cell(colspan: 2)[*Очередь полезных данных успешных ответов*],
     [`data_fifo_data_i[63:0]`], [Вход слова из очереди полезных данных успешных ответов],
     [`data_fifo_empty_i`], [Вход признака пустой очереди],
-    [`data_fifo_full_i`], [Вход признака полной очереди],
     [`data_fifo_count_i[10:0]`], [Вход числа доступных слов в очереди],
     [`data_fifo_rd_en_o`], [Выход разрешения чтения из очереди],
     table.cell(colspan: 2)[*Интерфейс Avalon-ST*],
@@ -302,12 +299,16 @@ $ N = ceil("LENGTH" / 8), quad N = 0 " при " "LENGTH" = 0. $
     [`header_src_r`], [2], [Источник текущего заголовка: успешный, Slave-ошибка, FSM-ошибка],
     [`header_data_cmb_s`], [64], [Выбранное слово заголовка из мультиплексора очередей],
     [`word_0_r`, `word_1_r`], [64], [Захваченные слова `WORD 0` и `WORD 1`],
-    [`hdr_word_cnt_r`], [2], [Номер читаемого слова заголовка],
+    [`hdr_word_cnt_r`], [2], [Номер захватываемого слова заголовка],
     [`payload_words_cnt_r`], [8], [Число слов полезной нагрузки `ceil(LENGTH/8)`],
-    [`words_left_cnt_r`], [8], [Сколько слов нагрузки осталось прочитать],
+    [`words_left_cnt_r`], [8], [Сколько слов нагрузки осталось захватить],
     [`last_byte_lane_r`], [3], [Номер последнего байта в слове: `(LENGTH - 1) mod 8`],
     [`data_r`], [64], [Выходной регистр данных],
     [`valid_r`, `sop_r`, `eop_r`], [1], [Выходные признаки Avalon-ST],
+    [`hdr_read_pending_r`, `data_read_pending_r`], [1], [Запрошенное слово находится на выходе FIFO и ждёт захвата],
+    [`header_available_cmb_s`], [1], [Выбранная очередь заголовков не пуста (`empty_i = '0'`)],
+    [`header_req_cmb_s`, `header_capture_cmb_s`], [1], [Запрос чтения заголовка и захват пришедшего слова],
+    [`data_req_cmb_s`, `data_capture_cmb_s`], [1], [Запрос чтения данных и захват пришедшего слова],
     [`output_free_cmb_s`], [1], [Готовность выходного регистра: `not valid_r or ready`],
   ),
   caption: [Основные внутренние сигналы],
@@ -332,11 +333,16 @@ data_fifo ─> чтение и маски ───────┘
 затем ошибкам от Avalon Stream Slave и затем ошибкам от автомата ONFI.
 Выбранная очередь остаётся источником обоих слов заголовка.
 
-Головное слово непустой очереди доступно заранее. На переднем фронте такта
-мастер сохраняет это слово, а очередь по разрешению чтения переходит к
-следующему. Из первого слова мастер берёт длину нагрузки и по ней определяет
-общее число слов данных и положение последнего полезного байта. Во втором
-слове находятся маски первого и последнего байтов нагрузки.
+Сигнал `header_available_cmb_s` проверяет `empty_i = '0'` только выбранной
+очереди. FIFO работает в обычном режиме чтения: принятый на фронте запрос
+`header_req_cmb_s` выставляет слово на выход FIFO после этого фронта, а мастер
+захватывает его на следующем фронте при `header_capture_cmb_s = 1`. Ожидание
+захвата хранит `hdr_read_pending_r`. Запрос `WORD 1` может быть выдан в такт
+захвата `WORD 0`, если очередь не пуста, поэтому `hdr_read_pending_r` остаётся
+равным 1. Счётчик `hdr_word_cnt_r` переключается `0 → 1 → 0` при захвате: при
+захвате `WORD 0` мастер запоминает `LENGTH` и вычисляет
+`payload_words_cnt_r`, начальные `words_left_cnt_r` и `last_byte_lane_r`; при
+захвате `WORD 1` запоминаются `FIRST_MASK` и `LAST_MASK`.
 
 Дальнейшие действия зависят от типа ответа. Для ответа об ошибке или
 ответа без данных мастер сразу готовит к передаче два слова заголовка.
@@ -354,11 +360,11 @@ data_fifo ─> чтение и маски ───────┘
     align: (left, left, left),
     [*Состояние*], [*Действие*], [*Переход*],
     [`IDLE_MASTER_STATE`], [Ожидание двух слов заголовка в одной из очередей], [`READ_HEADERS`],
-    [`READ_HEADERS_MASTER_STATE`], [Чтение `WORD 0` и `WORD 1` из выбранной очереди], [`WAIT_DATA` или `SEND_WORD_0`],
+    [`READ_HEADERS_MASTER_STATE`], [Запрос и захват `WORD 0` и `WORD 1` с учётом задержки чтения FIFO], [`WAIT_DATA` или `SEND_WORD_0`],
     [`WAIT_DATA_MASTER_STATE`], [Ожидание полного объёма данных в `data_fifo`], [`SEND_WORD_0`],
     [`SEND_WORD_0_MASTER_STATE`], [Выдача `WORD 0` с `sop = 1` при готовности выхода], [`SEND_WORD_1`],
-    [`SEND_WORD_1_MASTER_STATE`], [Выдача `WORD 1`; `eop = 1` для пакета без данных или ошибки], [`SEND_DATA` или `FINISH_PACKET`],
-    [`SEND_DATA_MASTER_STATE`], [Чтение и выдача данных; на последнем слове `eop = 1`], [`FINISH_PACKET`],
+    [`SEND_WORD_1_MASTER_STATE`], [Выдача `WORD 1`; запрос первого слова данных; `eop = 1` для пакета без данных или ошибки], [`SEND_DATA` или `FINISH_PACKET`],
+    [`SEND_DATA_MASTER_STATE`], [Захват и выдача данных с предвыборкой следующего слова; на последнем слове `eop = 1`], [`FINISH_PACKET`],
     [`FINISH_PACKET_MASTER_STATE`], [Ожидание приёма последнего слова с `eop = 1`], [`IDLE`],
   ),
   caption: [Состояния конечного автомата],
@@ -377,11 +383,15 @@ data_fifo ─> чтение и маски ───────┘
 
 $ "output_free" = not "valid" or "ready". $
 
-При `ready = 0` и `valid = 1` регистры и состояние автомата не меняются. Чтение
-`data_fifo` в `SEND_DATA_MASTER_STATE` также требует `data_fifo_empty_i = '0'` и
-`output_free = 1`, поэтому при остановке данные не читаются, а выход удерживается.
-При `ready = 1` новое слово загружается на том же фронте, на котором принимается
-предыдущее.
+При `ready = 0` и `valid = 1` регистры и состояние автомата не меняются. В
+`SEND_DATA_MASTER_STATE` запрос чтения `data_fifo` (`data_req_cmb_s`) требует
+`empty_i = '0'` и `output_free = 1`, а захват пришедшего через такт слова
+(`data_capture_cmb_s`) дополнительно требует `data_read_pending_r = 1` и
+`output_free = 1`. Поэтому при остановке данные не читаются, а выход
+удерживается. Первое слово данных запрашивается в `SEND_WORD_1_MASTER_STATE`,
+чтобы его захват совмещался с приёмом `WORD 1`; следующее слово запрашивается
+в такт захвата предыдущего (кроме последнего), что даёт выдачу по слову за такт
+при `ready = 1`.
 
 == Маскирование нагрузки
 
@@ -394,7 +404,7 @@ $ "output_free" = not "valid" or "ready". $
 
 Функция `mask_last_byte` выбирает байт по `last_byte_lane_r`, функция
 `length_to_words` вычисляет `ceil(LENGTH/8)` как `(LENGTH + 7) / 8`. После
-каждого чтения `data_fifo` счётчик `words_left_cnt_r` уменьшается; на последнем
+каждого захвата слова данных счётчик `words_left_cnt_r` уменьшается; на последнем
 слове формируется `eop = 1` и выполняется переход в
 `FINISH_PACKET_MASTER_STATE`.
 
@@ -406,11 +416,15 @@ $ "output_free" = not "valid" or "ready". $
 регистры `data_r`, `valid_r`, `sop_r`, `eop_r`. Выход `valid` после сброса равен
 нулю.
 
-FIFO работают в режиме show-ahead. Заголовок читается только из выбранной
-очереди в `READ_HEADERS_MASTER_STATE` при `empty_i = '0'`, данные — в
-`SEND_DATA_MASTER_STATE` при `empty_i = '0'` и `output_free = 1`. Флаги `full_i`
-в интерфейсе есть, но мастер их не использует: контроль `full` обеспечивает
-сторона записи.
+FIFO работают в обычном режиме чтения: принятый запрос `rd_en` выставляет
+очередное слово на выход FIFO после положительного фронта, а мастер захватывает
+его на следующем фронте по сигналу `header_capture_cmb_s` или
+`data_capture_cmb_s`; ожидание слова хранят `hdr_read_pending_r` и
+`data_read_pending_r`. Заголовок читается только из выбранной очереди в
+`READ_HEADERS_MASTER_STATE` при `empty_i = '0'`, данные — в
+`SEND_DATA_MASTER_STATE` при `empty_i = '0'` и `output_free = 1` (первое слово
+запрашивается в `SEND_WORD_1_MASTER_STATE`). Сигналов `full_i` в интерфейсе нет:
+контроль заполнения обеспечивает сторона записи.
 
 В интеграционном окружении применяются `async_fifo` с `DATA_WIDTH_G = 64` и
 `ADDRESS_WIDTH_G = 4` (глубина 16 слов); пятиразрядный `rd_usedw_o` расширяется
@@ -457,8 +471,8 @@ FIFO работают в режиме show-ahead. Заголовок читае�
   caption: [Сценарии unit- и интеграционного тестирования],
 )
 
-Все шесть сценариев пройдены в обоих окружениях. Unit-тест завершился на 1445 нс,
-интеграционный тест — на 2185 нс.
+Все шесть сценариев пройдены в обоих окружениях. Unit-тест завершился на 1595 нс,
+интеграционный тест — на 2335 нс.
 
 #dozen_table(
   table(
@@ -467,12 +481,12 @@ FIFO работают в режиме show-ahead. Заголовок читае�
     inset: 4pt,
     align: (center, center, center),
     [*Тест*], [*Интервал unit-теста, нс*], [*Интервал интеграционного теста, нс*],
-    [1], [25–185], [25–285],
-    [2], [185–415], [285–645],
-    [3], [415–665], [645–995],
-    [4], [665–845], [995–1225],
-    [5], [845–1245], [1225–1875],
-    [6], [1245–1445], [1875–2185],
+    [1], [25–195], [25–295],
+    [2], [195–435], [295–665],
+    [3], [435–715], [665–1045],
+    [4], [715–925], [1045–1305],
+    [5], [925–1375], [1305–2005],
+    [6], [1375–1595], [2005–2335],
   ),
   caption: [Временные интервалы моделирования],
 )
@@ -518,8 +532,8 @@ FIFO работают в режиме show-ahead. Заголовок читае�
 Cyclone 10 LP `10CL080YF780C6G`: синтез и размещение завершены успешно. Верхний
 уровень — сам модуль без внешних FIFO, временные ограничения не задавались,
 поэтому результаты Timing Analyzer для оценки рабочей частоты не использовались.
-Ресурсы: 420 логических элементов (< 1 %), 377 комбинационных функций,
-224 регистра, 0 блоков памяти, 0 PLL.
+Ресурсы: 424 логических элемента (< 1 %), 385 комбинационных функций,
+226 регистров, 0 блоков памяти, 0 PLL.
 
 #dozen_image(
   "static/compilation_report.png",
@@ -567,7 +581,8 @@ use ieee.std_logic_unsigned.all;
 -- Master собирает ответ из трёх FIFO и отправляет его по Avalon-ST.
 -- FIFO заголовков выдаёт корректные заголовки, FIFO ошибок — заголовки
 -- пакетов с ошибками. FIFO данных содержит только корректную нагрузку.
--- Все FIFO работают в режиме show-ahead. Слово видно до запроса чтения.
+-- Все FIFO работают в обычном режиме: слово появляется на выходе после
+-- принятого запроса чтения (rd_en = 1) со следующего такта.
 
 entity avalon_stream_master is
     port (
@@ -578,28 +593,24 @@ entity avalon_stream_master is
         -- Очередь корректных заголовков.
         hdr_fifo_data_i  : in  std_logic_vector(63 downto 0);
         hdr_fifo_empty_i : in  std_logic;
-        hdr_fifo_full_i  : in  std_logic;
         hdr_fifo_count_i : in  std_logic_vector(10 downto 0);
         hdr_fifo_rd_en_o : out std_logic;
 
         -- Очередь заголовков пакетов с ошибками от slave.
         err_fifo_data_i  : in  std_logic_vector(63 downto 0);
         err_fifo_empty_i : in  std_logic;
-        err_fifo_full_i  : in  std_logic;
         err_fifo_count_i : in  std_logic_vector(10 downto 0);
         err_fifo_rd_en_o : out std_logic;
 
         -- Очередь заголовков пакетов с ошибками от FSM (ошибка ONFI PHY).
         fsm_err_fifo_data_i  : in  std_logic_vector(63 downto 0);
         fsm_err_fifo_empty_i : in  std_logic;
-        fsm_err_fifo_full_i  : in  std_logic;
         fsm_err_fifo_count_i : in  std_logic_vector(10 downto 0);
         fsm_err_fifo_rd_en_o : out std_logic;
 
         -- Очередь полезных данных корректных пакетов.
         data_fifo_data_i  : in  std_logic_vector(63 downto 0);
         data_fifo_empty_i : in  std_logic;
-        data_fifo_full_i  : in  std_logic;
         data_fifo_count_i : in  std_logic_vector(10 downto 0);
         data_fifo_rd_en_o : out std_logic;
 
@@ -637,7 +648,7 @@ architecture rtl of avalon_stream_master is
     alias word_1_first_mask   : std_logic_vector(7 downto 0) is word_1_r(23 downto 16);
     alias word_1_last_mask    : std_logic_vector(7 downto 0) is word_1_r(31 downto 24);
     signal payload_words_cnt_r  : std_logic_vector(7 downto 0);
-    -- Этот счётчик уменьшается после каждого чтения данных из FIFO.
+    -- Этот счётчик уменьшается после захвата каждого слова данных.
     signal words_left_cnt_r     : std_logic_vector(7 downto 0);
     -- Номер читаемого слова заголовка: 0 — WORD 0, 1 — WORD 1.
     signal hdr_word_cnt_r       : std_logic_vector(1 downto 0);
@@ -660,11 +671,18 @@ architecture rtl of avalon_stream_master is
     signal sop_r   : std_logic;
     signal eop_r   : std_logic;
 
+    -- Запрошенное слово находится на выходе FIFO и ждёт захвата.
+    signal hdr_read_pending_r  : std_logic;
+    signal data_read_pending_r : std_logic;
+
     -- Общие условия чтения и рукопожатия
-    signal header_read_cmb_s : std_logic;
-    signal data_read_cmb_s   : std_logic;
-    signal output_free_cmb_s : std_logic;
-    signal header_data_cmb_s : std_logic_vector(63 downto 0);
+    signal header_available_cmb_s : std_logic;
+    signal header_req_cmb_s       : std_logic;
+    signal header_capture_cmb_s   : std_logic;
+    signal data_req_cmb_s         : std_logic;
+    signal data_capture_cmb_s     : std_logic;
+    signal output_free_cmb_s      : std_logic;
+    signal header_data_cmb_s      : std_logic_vector(63 downto 0);
 
     alias header_length_cmb : std_logic_vector(9 downto 0) is header_data_cmb_s(33 downto 24);
 
@@ -725,17 +743,15 @@ architecture rtl of avalon_stream_master is
 
 begin
     -- Читаем только ту очередь заголовков, из которой взят текущий пакет.
-    hdr_fifo_rd_en_o     <= header_read_cmb_s and not from_error_fifo_r;
-    err_fifo_rd_en_o     <= header_read_cmb_s and from_error_fifo_r and
+    hdr_fifo_rd_en_o     <= header_req_cmb_s and not from_error_fifo_r;
+    err_fifo_rd_en_o     <= header_req_cmb_s and from_error_fifo_r and
                             not from_fsm_error_fifo_r;
-    fsm_err_fifo_rd_en_o <= header_read_cmb_s and from_fsm_error_fifo_r;
-    data_fifo_rd_en_o    <= data_read_cmb_s;
+    fsm_err_fifo_rd_en_o <= header_req_cmb_s and from_fsm_error_fifo_r;
+    data_fifo_rd_en_o    <= data_req_cmb_s;
     avlstm_dout_o          <= data_r;
     avlstm_valid_o         <= valid_r;
     avlstm_sop_o           <= sop_r;
     avlstm_eop_o           <= eop_r;
-
-    -- Флаги full сохранены в интерфейсе. Они нужны стороне записи FIFO.
 
     -- Данные выбранной очереди заголовков. Это мультиплексор, а не условие:
     -- результат нужен сразу в процессах захвата WORD 0 и WORD 1.
@@ -743,22 +759,50 @@ begin
                        else err_fifo_data_i when from_error_fifo_r = '1'
                        else hdr_fifo_data_i;
 
-    -- Читаем заголовок, когда выбранная очередь не пуста.
-    header_read_cmb_s <= '1'
+    -- Выбранная очередь заголовков не пуста.
+    header_available_cmb_s <= '1'
+        when (from_fsm_error_fifo_r = '1' and fsm_err_fifo_empty_i = '0') or
+             (from_fsm_error_fifo_r = '0' and from_error_fifo_r = '1' and
+              err_fifo_empty_i = '0') or
+             (from_error_fifo_r = '0' and hdr_fifo_empty_i = '0')
+        else '0';
+
+    -- Запрос чтения заголовка. При захвате WORD 0 запрос WORD 1 может быть
+    -- совмещён с ним, если очередь не пуста.
+    header_req_cmb_s <= '1'
         when state_master_state_r = READ_HEADERS_MASTER_STATE and
-             ((from_fsm_error_fifo_r = '1' and fsm_err_fifo_empty_i = '0') or
-              (from_fsm_error_fifo_r = '0' and from_error_fifo_r = '1' and
-               err_fifo_empty_i = '0') or
-              (from_error_fifo_r = '0' and hdr_fifo_empty_i = '0'))
+             header_available_cmb_s = '1' and
+             (hdr_read_pending_r = '0' or hdr_word_cnt_r = "00")
+        else '0';
+
+    -- Захват слова заголовка через такт после запроса.
+    header_capture_cmb_s <= '1'
+        when state_master_state_r = READ_HEADERS_MASTER_STATE and
+             hdr_read_pending_r = '1'
         else '0';
 
     -- Регистр можно заполнить, когда он пуст или старое слово примут.
     output_free_cmb_s <= not valid_r or avlstm_ready_i;
 
-    -- Читаем данные, только если сейчас их выдаём и можем сохранить слово.
-    data_read_cmb_s <= '1'
+    -- Запрос данных: первое слово запрашивается в SEND_WORD_1, чтобы к
+    -- захвату WORD 1 в SEND_DATA оно уже было на выходе FIFO; остальные
+    -- слова запрашиваются при захвате предыдущего. Последнее слово заранее
+    -- не запрашивается.
+    data_req_cmb_s <= '1'
+        when data_fifo_empty_i = '0' and
+             ((state_master_state_r = SEND_WORD_1_MASTER_STATE and
+               output_free_cmb_s = '1' and from_error_fifo_r = '0' and
+               payload_words_cnt_r /= "00000000") or
+              (state_master_state_r = SEND_DATA_MASTER_STATE and
+               output_free_cmb_s = '1' and
+               (data_read_pending_r = '0' or
+                words_left_cnt_r /= "00000001")))
+        else '0';
+
+    -- Захват слова данных, пришедшего на выход FIFO после запроса.
+    data_capture_cmb_s <= '1'
         when state_master_state_r = SEND_DATA_MASTER_STATE and
-             data_fifo_empty_i = '0' and output_free_cmb_s = '1'
+             data_read_pending_r = '1' and output_free_cmb_s = '1'
         else '0';
 
     -- Процесс 1. Конечный автомат.
@@ -777,7 +821,7 @@ begin
                     end if;
 
                 when READ_HEADERS_MASTER_STATE =>
-                    if header_read_cmb_s = '1' and hdr_word_cnt_r = "01" then
+                    if header_capture_cmb_s = '1' and hdr_word_cnt_r = "01" then
                         -- Для пакета из FIFO ошибок отправляем только его заголовок.
                         if from_error_fifo_r = '1' or
                            payload_words_cnt_r = 0 then
@@ -812,7 +856,8 @@ begin
 
                 when SEND_DATA_MASTER_STATE =>
                     -- Последнее слово забирается из FIFO в выходной регистр.
-                    if data_read_cmb_s = '1' and words_left_cnt_r = "00000001" then
+                    if data_capture_cmb_s = '1' and
+                       words_left_cnt_r = "00000001" then
                         state_master_state_r <= FINISH_PACKET_MASTER_STATE;
                     end if;
 
@@ -832,16 +877,36 @@ begin
         if rst_ni = '0' then
             hdr_word_cnt_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_r = READ_HEADERS_MASTER_STATE and
-               header_read_cmb_s = '1' then
-                if hdr_word_cnt_r = "00" then
-                    hdr_word_cnt_r <= "01";
-                else
-                    hdr_word_cnt_r <= "00";
+            if state_master_state_r = READ_HEADERS_MASTER_STATE then
+                if header_capture_cmb_s = '1' then
+                    if hdr_word_cnt_r = "00" then
+                        hdr_word_cnt_r <= "01";
+                    else
+                        hdr_word_cnt_r <= "00";
+                    end if;
                 end if;
+            else
+                hdr_word_cnt_r <= (others => '0');
             end if;
         end if;
     end process header_word_index_process;
+
+
+    -- Процесс 2.1а. Ожидание захвата запрошенного слова заголовка.
+    header_pending_process: process(clk_i, rst_ni)
+    begin
+        if rst_ni = '0' then
+            hdr_read_pending_r <= '0';
+        elsif rising_edge(clk_i) then
+            if state_master_state_r /= READ_HEADERS_MASTER_STATE then
+                hdr_read_pending_r <= '0';
+            elsif header_req_cmb_s = '1' then
+                hdr_read_pending_r <= '1';
+            elsif header_capture_cmb_s = '1' then
+                hdr_read_pending_r <= '0';
+            end if;
+        end if;
+    end process header_pending_process;
 
 
     -- Процесс 2.2. Запоминание очереди, из которой взят текущий пакет.
@@ -869,8 +934,7 @@ begin
         if rst_ni = '0' then
             word_0_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_r = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_r = "00" and header_read_cmb_s = '1' then
+            if header_capture_cmb_s = '1' and hdr_word_cnt_r = "00" then
                 word_0_r <= header_data_cmb_s;
             end if;
         end if;
@@ -883,8 +947,7 @@ begin
         if rst_ni = '0' then
             word_1_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_r = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_r = "01" and header_read_cmb_s = '1' then
+            if header_capture_cmb_s = '1' and hdr_word_cnt_r = "01" then
                 word_1_r <= header_data_cmb_s;
             end if;
         end if;
@@ -897,8 +960,7 @@ begin
         if rst_ni = '0' then
             payload_words_cnt_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_r = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_r = "00" and header_read_cmb_s = '1' then
+            if header_capture_cmb_s = '1' and hdr_word_cnt_r = "00" then
                 -- Длина в WORD 0 задана в байтах и лежит в [33:24].
                 payload_words_cnt_r <= length_to_words(header_length_cmb);
             end if;
@@ -912,11 +974,10 @@ begin
         if rst_ni = '0' then
             words_left_cnt_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_r = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_r = "00" and header_read_cmb_s = '1' then
+            if header_capture_cmb_s = '1' and hdr_word_cnt_r = "00" then
                 words_left_cnt_r <= length_to_words(header_length_cmb);
             elsif state_master_state_r = SEND_DATA_MASTER_STATE then
-                if data_read_cmb_s = '1' then
+                if data_capture_cmb_s = '1' then
                     words_left_cnt_r <= words_left_cnt_r - 1;
                 end if;
             end if;
@@ -930,8 +991,7 @@ begin
         if rst_ni = '0' then
             last_byte_lane_r <= (others => '0');
         elsif rising_edge(clk_i) then
-            if state_master_state_r = READ_HEADERS_MASTER_STATE and
-               hdr_word_cnt_r = "00" and header_read_cmb_s = '1' then
+            if header_capture_cmb_s = '1' and hdr_word_cnt_r = "00" then
                 if header_length_cmb /= 0 then
                     last_byte_lane_r <= last_byte_lane(header_length_cmb);
                 else
@@ -940,6 +1000,26 @@ begin
             end if;
         end if;
     end process last_byte_lane_process;
+
+
+    -- Процесс 2.8. Ожидание захвата запрошенного слова данных.
+    data_pending_process: process(clk_i, rst_ni)
+    begin
+        if rst_ni = '0' then
+            data_read_pending_r <= '0';
+        elsif rising_edge(clk_i) then
+            if state_master_state_r = SEND_WORD_1_MASTER_STATE or
+               state_master_state_r = SEND_DATA_MASTER_STATE then
+                if data_req_cmb_s = '1' then
+                    data_read_pending_r <= '1';
+                elsif data_capture_cmb_s = '1' then
+                    data_read_pending_r <= '0';
+                end if;
+            else
+                data_read_pending_r <= '0';
+            end if;
+        end if;
+    end process data_pending_process;
 
 
     -- Процесс 3.1. Заполнение выходного регистра данных.
@@ -976,7 +1056,7 @@ begin
                 );
             end if;
 
-            if data_read_cmb_s = '1' then
+            if data_capture_cmb_s = '1' then
                 data_r <= masked_data_v;
             end if;
         end if;
@@ -999,7 +1079,7 @@ begin
                     valid_r <= '1';
 
                 elsif state_master_state_r = SEND_DATA_MASTER_STATE then
-                    if data_read_cmb_s = '1' then
+                    if data_capture_cmb_s = '1' then
                         valid_r <= '1';
                     end if;
                 end if;
@@ -1041,7 +1121,7 @@ begin
                     end if;
 
                 elsif state_master_state_r = SEND_DATA_MASTER_STATE then
-                    if data_read_cmb_s = '1' then
+                    if data_capture_cmb_s = '1' then
                         if words_left_cnt_r = "00000001" then
                             eop_r <= '1';
                         end if;

@@ -11,25 +11,21 @@ architecture behavior of avalon_stream_master_tb is
 
     signal hdr_fifo_data_s   : std_logic_vector(63 downto 0);
     signal hdr_fifo_empty_s  : std_logic;
-    signal hdr_fifo_full_s   : std_logic;
     signal hdr_fifo_count_s  : unsigned(10 downto 0);
     signal hdr_fifo_rd_en_s  : std_logic;
 
     signal err_fifo_data_s   : std_logic_vector(63 downto 0);
     signal err_fifo_empty_s  : std_logic;
-    signal err_fifo_full_s   : std_logic;
     signal err_fifo_count_s  : unsigned(10 downto 0);
     signal err_fifo_rd_en_s  : std_logic;
 
     signal fsm_err_fifo_data_s   : std_logic_vector(63 downto 0);
     signal fsm_err_fifo_empty_s  : std_logic;
-    signal fsm_err_fifo_full_s   : std_logic;
     signal fsm_err_fifo_count_s  : unsigned(10 downto 0);
     signal fsm_err_fifo_rd_en_s  : std_logic;
 
     signal data_fifo_data_s  : std_logic_vector(63 downto 0);
     signal data_fifo_empty_s : std_logic;
-    signal data_fifo_full_s  : std_logic;
     signal data_fifo_count_s : unsigned(10 downto 0);
     signal data_fifo_rd_en_s : std_logic;
 
@@ -45,22 +41,18 @@ begin
             rst_no           => rst_n_s,
             hdr_fifo_data_o   => hdr_fifo_data_s,
             hdr_fifo_empty_o  => hdr_fifo_empty_s,
-            hdr_fifo_full_o   => hdr_fifo_full_s,
             hdr_fifo_count_o  => hdr_fifo_count_s,
             hdr_fifo_rd_en_i  => hdr_fifo_rd_en_s,
             err_fifo_data_o   => err_fifo_data_s,
             err_fifo_empty_o  => err_fifo_empty_s,
-            err_fifo_full_o   => err_fifo_full_s,
             err_fifo_count_o  => err_fifo_count_s,
             err_fifo_rd_en_i  => err_fifo_rd_en_s,
             fsm_err_fifo_data_o  => fsm_err_fifo_data_s,
             fsm_err_fifo_empty_o => fsm_err_fifo_empty_s,
-            fsm_err_fifo_full_o  => fsm_err_fifo_full_s,
             fsm_err_fifo_count_o => fsm_err_fifo_count_s,
             fsm_err_fifo_rd_en_i => fsm_err_fifo_rd_en_s,
             data_fifo_data_o  => data_fifo_data_s,
             data_fifo_empty_o => data_fifo_empty_s,
-            data_fifo_full_o  => data_fifo_full_s,
             data_fifo_count_o => data_fifo_count_s,
             data_fifo_rd_en_i => data_fifo_rd_en_s,
             st_data_i         => st_data_s,
@@ -76,22 +68,18 @@ begin
             rst_ni           => rst_n_s,
             hdr_fifo_data_i   => hdr_fifo_data_s,
             hdr_fifo_empty_i  => hdr_fifo_empty_s,
-            hdr_fifo_full_i   => hdr_fifo_full_s,
             hdr_fifo_count_i  => std_logic_vector(hdr_fifo_count_s),
             hdr_fifo_rd_en_o  => hdr_fifo_rd_en_s,
             err_fifo_data_i   => err_fifo_data_s,
             err_fifo_empty_i  => err_fifo_empty_s,
-            err_fifo_full_i   => err_fifo_full_s,
             err_fifo_count_i  => std_logic_vector(err_fifo_count_s),
             err_fifo_rd_en_o  => err_fifo_rd_en_s,
             fsm_err_fifo_data_i   => fsm_err_fifo_data_s,
             fsm_err_fifo_empty_i  => fsm_err_fifo_empty_s,
-            fsm_err_fifo_full_i   => fsm_err_fifo_full_s,
             fsm_err_fifo_count_i  => std_logic_vector(fsm_err_fifo_count_s),
             fsm_err_fifo_rd_en_o  => fsm_err_fifo_rd_en_s,
             data_fifo_data_i  => data_fifo_data_s,
             data_fifo_empty_i => data_fifo_empty_s,
-            data_fifo_full_i  => data_fifo_full_s,
             data_fifo_count_i => std_logic_vector(data_fifo_count_s),
             data_fifo_rd_en_o => data_fifo_rd_en_s,
             AvlSTM_Dout_o       => st_data_s,
