@@ -7,7 +7,7 @@ library ieee;
 entity onfi_controller is
   port (
     -- Reference clock and reset.
-    ref_clk_i : in std_logic;
+    clk_ref_i : in std_logic;
     rst_ni    : in std_logic;
 
     -- Avalon Stream Slave.
@@ -111,8 +111,8 @@ architecture rtl of onfi_controller is
   -- PLL status.
   signal pll_locked_s  : std_logic;
   signal lock_sync_r   : std_logic_vector(1 downto 0) := (others => '0');
-  signal reset_delay_r : std_logic_vector(clog2(RESET_RELEASE_CYCLES_C + 1) - 1 downto 0) := (others => '0');
-  signal rst_n_s       : std_logic := '0';
+  signal rst_delay_counter_r : std_logic_vector(clog2(RESET_RELEASE_CYCLES_C + 1) - 1 downto 0) := (others => '0');
+  signal rst_delayed_ns       : std_logic := '0';
 
   -- PHY -> Command Display read notifications.
   signal display_header_req_s  : std_logic;
@@ -140,7 +140,7 @@ begin
   -- PLL.
   u_pll : entity work.pll_core
     port map (
-      inclk0 => ref_clk_i,
+      inclk0 => clk_ref_i,
       areset => not rst_ni, -- require VHDL-2008?
       c0     => clk_avalon_s,
       c1     => clk_logic_s,
@@ -150,24 +150,24 @@ begin
     );
 
   -- Release reset after PLL lock sync and RESET_RELEASE_CYCLES_C reference clock cycles.
-  reset_release : process (ref_clk_i, rst_ni, pll_locked_s) is
+  reset_release : process (clk_ref_i, rst_ni, pll_locked_s) is
   begin
     if rst_ni = '0' or pll_locked_s = '0' then
-      lock_sync_r   <= (others => '0');
-      reset_delay_r <= conv_std_logic_vector(RESET_RELEASE_CYCLES_C, reset_delay_r'length);
-      rst_n_s       <= '0';
+      lock_sync_r         <= (others => '0');
+      rst_delay_counter_r <= conv_std_logic_vector(RESET_RELEASE_CYCLES_C, rst_delay_counter_r'length);
+      rst_delayed_ns      <= '0';
 
-    elsif rising_edge(ref_clk_i) then
+    elsif rising_edge(clk_ref_i) then
       lock_sync_r(0) <= '1';
       lock_sync_r(1) <= lock_sync_r(0);
 
       -- Start countdown on the 3rd reference clock edge after PLL lock.
-      if lock_sync_r(1) = '1' and reset_delay_r /= 0 then
-        if reset_delay_r = 1 then
-          rst_n_s <= '1';
+      if lock_sync_r(1) = '1' and rst_delay_counter_r /= 0 then
+        if rst_delay_counter_r = 1 then
+          rst_delayed_ns <= '1';
         end if;
 
-        reset_delay_r <= reset_delay_r - 1;
+        rst_delay_counter_r <= rst_delay_counter_r - 1;
       end if;
     end if;
   end process reset_release;
@@ -188,7 +188,7 @@ begin
   u_slave : entity work.AvalonStreamInput(rtl)
     port map (
       Sys_Clock_i           => clk_avalon_s,
-      Sys_ResetN_i          => rst_n_s,
+      Sys_ResetN_i          => rst_delayed_ns,
       AvlST_Data_i          => avlsts_din_i,
       AvlST_Valid_i         => avlsts_valid_i,
       AvlST_StartOfPacket_i => avlsts_sop_i,
@@ -214,7 +214,7 @@ begin
     -- )
     port map (
       clk_i                => clk_avalon_s,
-      rst_ni               => rst_n_s,
+      rst_ni               => rst_delayed_ns,
       hdr_fifo_data_i      => resp_hdr_s.rd_data,
       hdr_fifo_empty_i     => resp_hdr_s.rd_empty,
       hdr_fifo_count_i     => master_count(resp_hdr_usedw_s), -- TODO: remove hardcoded 11‑bit width in Master
@@ -253,7 +253,7 @@ begin
     )
     port map (
       clk_i              => clk_logic_s,
-      rst_ni             => rst_n_s,
+      rst_ni             => rst_delayed_ns,
       req_hdr_data_i     => req_hdr_s.rd_data,
       req_hdr_empty_i    => req_hdr_s.rd_empty,
       req_hdr_rd_en_o    => req_hdr_s.rd_req,
@@ -294,7 +294,7 @@ begin
       clk_logic_i          => clk_logic_s,
       clk_onfi_i           => clk_onfi_s,
       clk_onfi_90_i        => clk_onfi_90_s,
-      rst_ni               => rst_n_s,
+      rst_ni               => rst_delayed_ns,
       hdr_in_rd_data_i     => hdr_in_s.rd_data,
       hdr_in_rd_en_o       => hdr_in_s.rd_req,
       hdr_in_empty_i       => hdr_in_s.rd_empty,
@@ -338,7 +338,7 @@ begin
       display_sda_io  => display_sda_io,
       display_scl_io  => display_scl_io,
       clk_i           => clk_logic_s,
-      rst_ni          => rst_n_s
+      rst_ni          => rst_delayed_ns
     );
 
   -- FIFO: Slave -> Master (errors).
@@ -349,7 +349,7 @@ begin
       ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_avalon_s,
       rd_clk_i     => clk_avalon_s,
       wr_req_i     => slave_err_s.wr_req,
@@ -370,7 +370,7 @@ begin
       ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_avalon_s,
       rd_clk_i     => clk_logic_s,
       wr_req_i     => req_hdr_s.wr_req,
@@ -389,7 +389,7 @@ begin
       ADDRESS_WIDTH_G => DATA_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_avalon_s,
       rd_clk_i     => clk_logic_s,
       wr_req_i     => req_wdata_s.wr_req,
@@ -410,7 +410,7 @@ begin
       ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_logic_s,
       rd_clk_i     => clk_avalon_s,
       wr_req_i     => resp_hdr_s.wr_req,
@@ -429,7 +429,7 @@ begin
       ADDRESS_WIDTH_G => DATA_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_logic_s,
       rd_clk_i     => clk_avalon_s,
       wr_req_i     => resp_rdata_s.wr_req,
@@ -448,7 +448,7 @@ begin
       ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_logic_s,
       rd_clk_i     => clk_avalon_s,
       wr_req_i     => fsm_err_s.wr_req,
@@ -469,7 +469,7 @@ begin
       ADDRESS_WIDTH_G => PHY_HEADER_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_logic_s,
       rd_clk_i     => clk_logic_s,
       wr_req_i     => hdr_in_s.wr_req,
@@ -488,7 +488,7 @@ begin
       ADDRESS_WIDTH_G => PHY_DATA_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_logic_s,
       rd_clk_i     => clk_logic_s,
       wr_req_i     => payload_in_s.wr_req,
@@ -509,7 +509,7 @@ begin
       ADDRESS_WIDTH_G => PHY_HEADER_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_logic_s,
       rd_clk_i     => clk_logic_s,
       wr_req_i     => hdr_out_s.wr_req,
@@ -528,7 +528,7 @@ begin
       ADDRESS_WIDTH_G => PHY_DATA_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => rst_n_s,
+      nrst_i       => rst_delayed_ns,
       wr_clk_i     => clk_logic_s,
       rd_clk_i     => clk_logic_s,
       wr_req_i     => rdata_s.wr_req,
