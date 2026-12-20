@@ -14,6 +14,7 @@
 )
 
 #set text(font: "Liberation Serif", size: 12pt)
+#set par(first-line-indent: (amount: 1.5cm, all: true))
 #set math.equation(numbering: "(1)")
 
 // Подсветка VHDL и нумерация строк в листинге приложения.
@@ -155,11 +156,28 @@ Avalon Stream Slave принимает запросы, которые буфер
 
 = Порты и внутренние сигналы
 
-Generic `HEADER_FIFO_ADDRESS_WIDTH_G : positive := 4` задаёт ширину адреса
-трёх заголовочных FIFO (`hdr_fifo`, `err_fifo`, `fsm_err_fifo`), а
-`DATA_FIFO_ADDRESS_WIDTH_G : positive := 4` — для `data_fifo`. Ширина счётчиков
+Модуль параметризуется двумя generic-параметрами (таблица 1). Ширина счётчиков
 `*_fifo_count_i` равна ширине адреса соответствующего generic плюс 1 и
-соответствует `rd_usedw_o` FIFO глубиной `2 ** <ширина адреса>` слов.
+соответствует `rd_usedw_o` FIFO глубиной `2 ** <ширина адреса>` слов. Порты
+модуля приведены в таблице 2.
+
+#dozen_table(
+  {
+    set text(size: 10pt)
+    table(
+      columns: (auto, auto, 2fr),
+      stroke: 0.5pt,
+      inset: 4pt,
+      align: (left, left, left),
+      [*Generic*], [*Тип и значение*], [*Назначение*],
+      [`HEADER_FIFO_ADDRESS_WIDTH_G`], [`positive := 4`],
+      [Ширина адреса трёх заголовочных FIFO (`hdr_fifo`, `err_fifo`, `fsm_err_fifo`); глубина каждого — `2 ** HEADER_FIFO_ADDRESS_WIDTH_G` слов],
+      [`DATA_FIFO_ADDRESS_WIDTH_G`], [`positive := 4`],
+      [Ширина адреса FIFO данных `data_fifo`; глубина — `2 ** DATA_FIFO_ADDRESS_WIDTH_G` слов],
+    )
+  },
+  caption: [Generic-параметры модуля `avalon_stream_master`],
+)
 
 #dozen_table(
   {
@@ -281,6 +299,10 @@ Generic `HEADER_FIFO_ADDRESS_WIDTH_G : positive := 4` задаёт ширину 
 `RSV` обозначает зарезервированные разряды. Мастер передаёт оба слова
 заголовка без изменений и использует длину и маски при обработке нагрузки.
 
+При ошибке Slave (`err_fifo`) `WORD 0` содержит код ошибки, а `WORD 1` —
+исходный `WORD 1` запроса; данные запроса Slave игнорирует, хост распознаёт
+ошибку по полю `ERROR_CODE`.
+
 Байт с номером `k` занимает разряды `[8k+7:8k]`. Признак начала пакета
 передаётся с `WORD 0`. Признак конца передаётся с последним словом нагрузки
 или с `WORD 1`, если нагрузки нет либо ответ взят из очереди ошибок.
@@ -299,7 +321,7 @@ $ N = ceil("LENGTH" / 8), quad N = 0 " при " "LENGTH" = 0. $
 
 #dozen_table(
   table(
-    columns: (1.5fr, auto, 2.6fr),
+    columns: (1.2fr, 0.44fr, 2.6fr),
     stroke: 0.5pt,
     inset: 4pt,
     align: (left, center, left),
@@ -553,8 +575,8 @@ Cyclone 10 LP `10CL080YF780C6G`: синтез и размещение завер
 ограничений `avalon_stream_master.sdc`: задан такт `clk_i` с периодом 20 нс
 (50 МГц), асинхронный сброс `rst_ni` исключён из анализа, для внешних
 синхронных входов и выходов принят бюджет задержек 2.0 нс (max) и 0.5 нс (min).
-Результаты анализа приведены в таблице. Ресурсы: 424 логических элемента
-(< 1 %), 385 комбинационных функций, 226 регистров, 0 блоков памяти, 0 PLL.
+Результаты анализа приведены в таблице. Ресурсы: 405 логических элементов
+(< 1 %), 372 комбинационные функции, 226 регистров, 0 блоков памяти, 0 PLL.
 
 #dozen_table(
   table(
