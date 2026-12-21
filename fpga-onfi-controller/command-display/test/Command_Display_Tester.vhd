@@ -30,8 +30,8 @@ entity Command_Display_Tester is
     pgup_no       : out std_logic;
     pgdown_no     : out std_logic;
     shot_o        : out natural range 0 to 3;
-    sda_io        : in std_logic;
-    scl_io        : in std_logic
+    sda_i         : in std_logic;
+    scl_i         : in std_logic
   );
 end entity Command_Display_Tester;
 
@@ -110,8 +110,8 @@ begin
       )
     )
     port map (
-      sda_i => sda_io,
-      scl_i => scl_io,
+      sda_i => sda_i,
+      scl_i => scl_i,
       shot_i => shot_s,
       frame_cnt_o => frame_cnt_s
     );

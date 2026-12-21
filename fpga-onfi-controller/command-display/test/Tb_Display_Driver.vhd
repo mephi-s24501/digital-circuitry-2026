@@ -119,8 +119,8 @@ begin
       pgup_no        => pgup_n_s,
       pgdown_no      => pgdown_n_s,
       shot_o         => shot_s,
-      sda_io         => sda_s,
-      scl_io         => scl_s
+      sda_i         => sda_s,
+      scl_i         => scl_s
     );
 
 end architecture sim;
