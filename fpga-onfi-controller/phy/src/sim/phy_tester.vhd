@@ -583,7 +583,6 @@ begin
       report "Unexpected extra words left in HDR_OUT/RDATA" severity failure;
 
     report "ONFI PHY END-TO-END TEST PASSED" severity note;
-    std.env.finish;
     wait;
   end process;
 

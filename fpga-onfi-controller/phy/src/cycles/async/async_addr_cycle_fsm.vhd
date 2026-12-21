@@ -62,8 +62,8 @@ architecture rtl of AsyncAddrCycleFsm is
   signal state_s : fsm_t;
 
   signal addr_byte_s  : byte_t;
-  signal bytes_left_s : std_logic_vector(15 downto 0);
-  signal timer_s      : std_logic_vector(7 downto 0);
+  signal bytes_left_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal timer_s      : std_logic_vector(7 downto 0) := (others => '0');
   signal tx_ready_s   : std_logic;
   signal done_s       : std_logic;
   signal bus_s        : onfi_bus_async_t;
@@ -177,7 +177,6 @@ begin
         end if;
         -- HOLD_STATE: ни одно условие не сработало — таймер остаётся 1.
       else
-        -- Обычный счёт без дублирования по состояниям.
         if (timer_s > 1) then
           timer_s <= timer_s - 1;
         end if;

@@ -52,9 +52,9 @@ architecture rtl of SyncDinCycleFsm is
   );
   signal state_s : fsm_t;
 
-  signal bytes_left_s : std_logic_vector(16 downto 0);
-  signal tail_cnt_s   : std_logic_vector(1 downto 0);
-  signal post_cnt_s   : std_logic_vector(3 downto 0);
+  signal bytes_left_s : std_logic_vector(16 downto 0) := (others => '0');
+  signal tail_cnt_s   : std_logic_vector(1 downto 0) := (others => '0');
+  signal post_cnt_s   : std_logic_vector(3 downto 0) := (others => '0');
   signal done_s       : std_logic;
   signal error_s      : std_logic;
 
@@ -72,7 +72,7 @@ architecture rtl of SyncDinCycleFsm is
   signal onfi_rise_tick_cmb_s : std_logic;
   signal onfi_fall_tick_cmb_s : std_logic;
 
-  signal wire_len_cmb_s : std_logic_vector(16 downto 0);
+  signal wire_len_cmb_s : std_logic_vector(16 downto 0) := (others => '0');
 
   signal need_l_cmb_s    : std_logic;
   signal need_h_cmb_s    : std_logic;

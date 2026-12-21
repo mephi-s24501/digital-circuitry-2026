@@ -20,7 +20,7 @@ end entity;
 
 architecture rtl of OnfiPhaseGen is
 
-  signal phase_s     : std_logic_vector(3 downto 0);
+  signal phase_s     : std_logic_vector(3 downto 0) := (others => '0');
   signal ref_clk_s   : std_logic;
   signal nand_clk_s  : std_logic;
 

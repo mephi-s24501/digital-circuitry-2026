@@ -62,7 +62,7 @@ architecture rtl of AsyncCmdCycleFsm is
   signal state_s : fsm_t;
 
   signal cmd_byte_s : byte_t;
-  signal timer_s    : std_logic_vector(7 downto 0);
+  signal timer_s    : std_logic_vector(7 downto 0) := (others => '0');
   signal tx_ready_s : std_logic;
   signal done_s     : std_logic;
   signal bus_s      : onfi_bus_async_t;

@@ -41,7 +41,7 @@ architecture rtl of SyncIdleCycleFsm is
   );
   signal state_s : fsm_t;
 
-  signal timer_s : std_logic_vector(13 downto 0);
+  signal timer_s : std_logic_vector(13 downto 0) := (others => '0');
   signal done_s  : std_logic;
 
   signal timer_done_cmb_s : std_logic;
@@ -102,7 +102,6 @@ begin
           timer_s <= conv_std_logic_vector(ns_to_cycles(conv_integer(delay_ns_i)), timer_s'length);
         end if;
       else
-        -- Обычный счёт без дублирования по состояниям.
         if (timer_s > 1) then
           timer_s <= timer_s - 1;
         end if;

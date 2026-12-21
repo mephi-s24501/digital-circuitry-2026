@@ -33,14 +33,14 @@ architecture rtl of PayloadReader is
   type reader_state_t is (ST_REQUEST_WORD, ST_CAPTURE_WORD, ST_PREFETCHED);
   signal state_s : reader_state_t;
 
-  signal word_shift_s                  : std_logic_vector(WIDTH_G - 1 downto 0);
-  signal word_bytes_remaining_s        : word_byte_count_t;
-  signal prefetched_word_s             : std_logic_vector(WIDTH_G - 1 downto 0);
-  signal prefetched_word_byte_count_s  : word_byte_count_t;
-  signal transaction_bytes_remaining_s : std_logic_vector(16 downto 0);
+  signal word_shift_s                  : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
+  signal word_bytes_remaining_s        : word_byte_count_t := (others => '0');
+  signal prefetched_word_s             : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
+  signal prefetched_word_byte_count_s  : word_byte_count_t := (others => '0');
+  signal transaction_bytes_remaining_s : std_logic_vector(16 downto 0) := (others => '0');
 
-  signal unbuffered_bytes_s : std_logic_vector(16 downto 0);
-  signal fifo_word_bytes_s  : word_byte_count_t;
+  signal unbuffered_bytes_s : std_logic_vector(16 downto 0) := (others => '0');
+  signal fifo_word_bytes_s  : word_byte_count_t := (others => '0');
   signal word_slot_free_s   : std_logic;
   signal fifo_read_s        : std_logic;
   signal byte_valid_s       : std_logic;

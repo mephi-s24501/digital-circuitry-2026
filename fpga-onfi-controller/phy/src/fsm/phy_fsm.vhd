@@ -90,27 +90,27 @@ architecture rtl of PhyFsm is
   signal delay_resume_state_s : fsm_t;
   signal mode_resume_state_s  : fsm_t;
 
-  signal raw_header_s               : std_logic_vector(63 downto 0);
+  signal raw_header_s               : std_logic_vector(63 downto 0) := (others => '0');
   signal header_s                   : fsm_header_in_t;
   signal command_s                  : onfi_command_t;
   signal read_operation_s           : std_logic;
   signal repeat_bytes_s             : std_logic;
   signal insert_parameter_address_s : std_logic;
-  signal address_byte_count_s       : address_byte_count_t;
-  signal data_byte_count_s          : data_byte_count_t;
-  signal payload_byte_count_s       : payload_byte_count_t;
+  signal address_byte_count_s       : address_byte_count_t := (others => '0');
+  signal data_byte_count_s          : data_byte_count_t := (others => '0');
+  signal payload_byte_count_s       : payload_byte_count_t := (others => '0');
 
   signal transaction_status_s  : std_logic;
-  signal response_byte_count_s : data_byte_count_t;
+  signal response_byte_count_s : data_byte_count_t := (others => '0');
 
   signal cycle_kind_s       : onfi_cycle_t;
-  signal cycle_byte_count_s : data_byte_count_t;
+  signal cycle_byte_count_s : data_byte_count_t := (others => '0');
   signal cycle_repeat_s     : std_logic;
   signal command_byte_s     : byte_t;
   signal command_valid_s    : std_logic;
   signal cycle_start_sent_s : std_logic;
 
-  signal delay_timer_s : std_logic_vector(6 downto 0);
+  signal delay_timer_s : std_logic_vector(6 downto 0) := (others => '0');
   signal mode_request_s : onfi_mode_t;
 
   signal decoded_header_s                   : fsm_header_in_t;
@@ -118,9 +118,9 @@ architecture rtl of PhyFsm is
   signal decoded_read_operation_s           : std_logic;
   signal decoded_repeat_bytes_s             : std_logic;
   signal decoded_insert_parameter_address_s : std_logic;
-  signal decoded_address_byte_count_s       : address_byte_count_t;
-  signal decoded_data_byte_count_s          : data_byte_count_t;
-  signal decoded_payload_byte_count_s       : payload_byte_count_t;
+  signal decoded_address_byte_count_s       : address_byte_count_t := (others => '0');
+  signal decoded_data_byte_count_s          : data_byte_count_t := (others => '0');
+  signal decoded_payload_byte_count_s       : payload_byte_count_t := (others => '0');
   signal decoded_header_invalid_s           : std_logic;
   signal reset_to_async_s                    : std_logic;
 

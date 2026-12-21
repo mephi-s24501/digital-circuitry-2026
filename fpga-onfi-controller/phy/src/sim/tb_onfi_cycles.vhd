@@ -16,7 +16,7 @@ architecture sim of TbOnfiCycles is
   signal pll_locked_s  : std_logic;
   signal rst_n_s       : std_logic := '0';
 
-  signal phase_s        : std_logic_vector(3 downto 0);
+  signal phase_s        : std_logic_vector(3 downto 0) := (others => '0');
   signal clk_onfi_ref_s : std_logic;
   signal nand_clk_s     : std_logic;
 

@@ -54,8 +54,8 @@ architecture rtl of SyncCmdAdrCycleFsm is
   signal state_s : fsm_t;
 
   signal byte_s       : byte_t;
-  signal bytes_left_s : std_logic_vector(15 downto 0);
-  signal timer_s      : std_logic_vector(7 downto 0);
+  signal bytes_left_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal timer_s      : std_logic_vector(7 downto 0) := (others => '0');
   signal tx_ready_s   : std_logic;
   signal done_s       : std_logic;
 
@@ -191,7 +191,6 @@ begin
           timer_s <= conv_std_logic_vector(T_CAD_CYCLES_C, timer_s'length);
         end if;
       else
-        -- Обычный счёт без дублирования по состояниям.
         if (timer_s > 1) then
           timer_s <= timer_s - x"01";
         end if;

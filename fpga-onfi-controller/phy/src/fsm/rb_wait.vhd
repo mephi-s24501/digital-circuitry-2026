@@ -32,7 +32,7 @@ architecture rtl of RbWait is
   signal rb_sync_s : std_logic;
   signal armed_s : std_logic;
   signal saw_busy_s : std_logic;
-  signal count_s : std_logic_vector(21 downto 0);
+  signal count_s : std_logic_vector(21 downto 0) := (others => '0');
 
 begin
 

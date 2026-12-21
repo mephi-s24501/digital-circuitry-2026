@@ -57,13 +57,13 @@ architecture rtl of SyncDoutCycleFsm is
   );
   signal state_s : fsm_t;
 
-  signal turn_timer_s : std_logic_vector(3 downto 0);
-  signal rel_timer_s  : std_logic_vector(3 downto 0);
-  signal end_cnt_s    : std_logic_vector(1 downto 0);
+  signal turn_timer_s : std_logic_vector(3 downto 0) := (others => '0');
+  signal rel_timer_s  : std_logic_vector(3 downto 0) := (others => '0');
+  signal end_cnt_s    : std_logic_vector(1 downto 0) := (others => '0');
   signal done_s       : std_logic;
   signal error_s      : std_logic;
 
-  signal bytes_done_s : std_logic_vector(15 downto 0);
+  signal bytes_done_s : std_logic_vector(15 downto 0) := (others => '0');
 
   signal dqs_meta_s    : std_logic;
   signal dqs_sync_s    : std_logic;
@@ -74,7 +74,7 @@ architecture rtl of SyncDoutCycleFsm is
   signal dqs_fall_cmb_s : std_logic;
   signal schedule_cmb_s : std_logic;
 
-  signal dqs_wait_s : std_logic_vector(6 downto 0);
+  signal dqs_wait_s : std_logic_vector(6 downto 0) := (others => '0');
 
   signal rx_data_s  : byte_t;
   signal rx_valid_s : std_logic;
@@ -82,10 +82,10 @@ architecture rtl of SyncDoutCycleFsm is
   -- Skid-буфер на 2 байта сверх выходного регистра.
   signal skid_data0_s : byte_t;
   signal skid_data1_s : byte_t;
-  signal skid_count_s : std_logic_vector(1 downto 0);
+  signal skid_count_s : std_logic_vector(1 downto 0) := (others => '0');
 
   -- Сколько байт реально захвачено с DQS (не больше len_i).
-  signal bytes_captured_s : std_logic_vector(15 downto 0);
+  signal bytes_captured_s : std_logic_vector(15 downto 0) := (others => '0');
 
   signal capture_cmb_s   : std_logic;
   signal overflow_cmb_s  : std_logic;

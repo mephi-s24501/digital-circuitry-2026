@@ -57,16 +57,16 @@ architecture rtl of CycleSync is
   signal state_s : fsm_t;
 
   signal kind_s      : onfi_cycle_t;
-  signal len_s       : std_logic_vector(15 downto 0);
-  signal delay_ns_s  : std_logic_vector(15 downto 0);
+  signal len_s       : std_logic_vector(15 downto 0) := (others => '0');
+  signal delay_ns_s  : std_logic_vector(15 downto 0) := (others => '0');
   signal repeat_s    : std_logic;
   signal error_s     : std_logic;
-  signal bytes_done_s : std_logic_vector(15 downto 0);
+  signal bytes_done_s : std_logic_vector(15 downto 0) := (others => '0');
   signal done_s      : std_logic;
 
   signal cle_cmb_s        : std_logic;
   signal ale_cmb_s        : std_logic;
-  signal cmd_adr_len_cmb_s : std_logic_vector(15 downto 0);
+  signal cmd_adr_len_cmb_s : std_logic_vector(15 downto 0) := (others => '0');
 
   -- Start-импульсы подавтоматов.
   signal start_cmd_adr_s : std_logic;
@@ -92,7 +92,7 @@ architecture rtl of CycleSync is
   signal rx_data_dout_s  : byte_t;
   signal rx_valid_dout_s : std_logic;
   signal error_dout_s    : std_logic;
-  signal bytes_dout_s    : std_logic_vector(15 downto 0);
+  signal bytes_dout_s    : std_logic_vector(15 downto 0) := (others => '0');
 
   signal active_cmd_adr_cmb_s : std_logic;
   signal active_din_cmb_s     : std_logic;
