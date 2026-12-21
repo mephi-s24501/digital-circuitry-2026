@@ -3,32 +3,32 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity avalon_stream_master_tester is
+    generic (
+        HEADER_FIFO_ADDRESS_WIDTH_G : positive := 4;
+        DATA_FIFO_ADDRESS_WIDTH_G   : positive := 4
+    );
     port (
         clk_o             : out std_logic;
         rst_no           : out std_logic;
 
         hdr_fifo_data_o   : out std_logic_vector(63 downto 0);
         hdr_fifo_empty_o  : out std_logic;
-        hdr_fifo_full_o   : out std_logic;
-        hdr_fifo_count_o  : out unsigned(10 downto 0);
+        hdr_fifo_count_o  : out unsigned(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         hdr_fifo_rd_en_i  : in  std_logic;
 
         err_fifo_data_o   : out std_logic_vector(63 downto 0);
         err_fifo_empty_o  : out std_logic;
-        err_fifo_full_o   : out std_logic;
-        err_fifo_count_o  : out unsigned(10 downto 0);
+        err_fifo_count_o  : out unsigned(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         err_fifo_rd_en_i  : in  std_logic;
 
         fsm_err_fifo_data_o   : out std_logic_vector(63 downto 0);
         fsm_err_fifo_empty_o  : out std_logic;
-        fsm_err_fifo_full_o   : out std_logic;
-        fsm_err_fifo_count_o  : out unsigned(10 downto 0);
+        fsm_err_fifo_count_o  : out unsigned(HEADER_FIFO_ADDRESS_WIDTH_G downto 0);
         fsm_err_fifo_rd_en_i  : in  std_logic;
 
         data_fifo_data_o  : out std_logic_vector(63 downto 0);
         data_fifo_empty_o : out std_logic;
-        data_fifo_full_o  : out std_logic;
-        data_fifo_count_o : out unsigned(10 downto 0);
+        data_fifo_count_o : out unsigned(DATA_FIFO_ADDRESS_WIDTH_G downto 0);
         data_fifo_rd_en_i : in  std_logic;
 
         st_data_i         : in  std_logic_vector(63 downto 0);
@@ -99,6 +99,16 @@ architecture behavior of avalon_stream_master_tester is
     signal data_index_s   : natural range 0 to DATA_WORDS_C'length := 0;
     signal data_limit_s   : natural range 0 to DATA_WORDS_C'length := 0;
 
+    -- Выходные регистры FIFO в обычном режиме чтения. Слово появляется на
+    -- выходе после такта с принятым rd_en и удерживается до следующего чтения.
+    signal hdr_fifo_read_data_s  : std_logic_vector(63 downto 0) := (others => '0');
+    signal hdr_fifo_read_valid_s : std_logic := '0';
+    signal err_fifo_read_data_s  : std_logic_vector(63 downto 0) := (others => '0');
+    signal err_fifo_read_valid_s : std_logic := '0';
+    signal fsm_err_fifo_read_data_s  : std_logic_vector(63 downto 0) := (others => '0');
+    signal fsm_err_fifo_read_valid_s : std_logic := '0';
+    signal data_fifo_read_data_s  : std_logic_vector(63 downto 0) := (others => '0');
+    signal data_fifo_read_valid_s : std_logic := '0';
 begin
 
     clk_internal_s <= not clk_internal_s after CLK_PERIOD_C / 2 when finished_r = '0' else '0';
@@ -107,37 +117,37 @@ begin
     rst_no    <= reset_n_r;
     st_ready_o <= ready_r;
 
-    -- Моделирование FIFO заголовков, ошибок и данных.
-    hdr_fifo_data_o <= HEADER_WORDS_C(header_index_s)
-        when header_index_s < header_limit_s else (others => '0');
+    -- Моделирование FIFO заголовков, ошибок и данных в обычном режиме чтения.
+    hdr_fifo_data_o <= hdr_fifo_read_data_s
+        when hdr_fifo_read_valid_s = '1' else (others => '0');
 
     hdr_fifo_empty_o <= '1' when header_index_s >= header_limit_s else '0';
-    hdr_fifo_full_o  <= '1' when header_limit_s = header_index_s + 4 else '0';
-    hdr_fifo_count_o <= to_unsigned(header_limit_s - header_index_s, 11)
+    hdr_fifo_count_o <= to_unsigned(header_limit_s - header_index_s,
+                                    HEADER_FIFO_ADDRESS_WIDTH_G + 1)
         when header_index_s < header_limit_s else (others => '0');
 
-    err_fifo_data_o <= ERROR_WORDS_C(error_index_s)
-        when error_index_s < error_limit_s else (others => '0');
+    err_fifo_data_o <= err_fifo_read_data_s
+        when err_fifo_read_valid_s = '1' else (others => '0');
 
     err_fifo_empty_o <= '1' when error_index_s >= error_limit_s else '0';
-    err_fifo_full_o  <= '1' when error_limit_s = error_index_s + 4 else '0';
-    err_fifo_count_o <= to_unsigned(error_limit_s - error_index_s, 11)
+    err_fifo_count_o <= to_unsigned(error_limit_s - error_index_s,
+                                    HEADER_FIFO_ADDRESS_WIDTH_G + 1)
         when error_index_s < error_limit_s else (others => '0');
 
-    fsm_err_fifo_data_o <= FSM_ERROR_WORDS_C(fsm_error_index_s)
-        when fsm_error_index_s < fsm_error_limit_s else (others => '0');
+    fsm_err_fifo_data_o <= fsm_err_fifo_read_data_s
+        when fsm_err_fifo_read_valid_s = '1' else (others => '0');
 
     fsm_err_fifo_empty_o <= '1' when fsm_error_index_s >= fsm_error_limit_s else '0';
-    fsm_err_fifo_full_o  <= '1' when fsm_error_limit_s = fsm_error_index_s + 4 else '0';
-    fsm_err_fifo_count_o <= to_unsigned(fsm_error_limit_s - fsm_error_index_s, 11)
+    fsm_err_fifo_count_o <= to_unsigned(fsm_error_limit_s - fsm_error_index_s,
+                                        HEADER_FIFO_ADDRESS_WIDTH_G + 1)
         when fsm_error_index_s < fsm_error_limit_s else (others => '0');
 
-    data_fifo_data_o <= DATA_WORDS_C(data_index_s)
-        when data_index_s < data_limit_s else (others => '0');
+    data_fifo_data_o <= data_fifo_read_data_s
+        when data_fifo_read_valid_s = '1' else (others => '0');
 
     data_fifo_empty_o <= '1' when data_index_s >= data_limit_s else '0';
-    data_fifo_full_o  <= '1' when data_limit_s = data_index_s + 3 else '0';
-    data_fifo_count_o <= to_unsigned(data_limit_s - data_index_s, 11)
+    data_fifo_count_o <= to_unsigned(data_limit_s - data_index_s,
+                                     DATA_FIFO_ADDRESS_WIDTH_G + 1)
         when data_index_s < data_limit_s else (others => '0');
 
     -- Чтение данных из FIFO.
@@ -145,29 +155,41 @@ begin
     begin
         if rising_edge(clk_internal_s) then
             if reset_n_r = '0' then
-                header_index_s    <= 0;
-                error_index_s     <= 0;
-                fsm_error_index_s <= 0;
-                data_index_s      <= 0;
+                header_index_s        <= 0;
+                error_index_s         <= 0;
+                fsm_error_index_s     <= 0;
+                data_index_s          <= 0;
+                hdr_fifo_read_valid_s <= '0';
+                err_fifo_read_valid_s <= '0';
+                fsm_err_fifo_read_valid_s <= '0';
+                data_fifo_read_valid_s    <= '0';
             else
                 if hdr_fifo_rd_en_i = '1' then
                     assert header_index_s < header_limit_s
                         report "Read from an empty header FIFO" severity failure;
+                    hdr_fifo_read_data_s  <= HEADER_WORDS_C(header_index_s);
+                    hdr_fifo_read_valid_s <= '1';
                     header_index_s <= header_index_s + 1;
                 end if;
                 if err_fifo_rd_en_i = '1' then
                     assert error_index_s < error_limit_s
                         report "Read from an empty error FIFO" severity failure;
+                    err_fifo_read_data_s  <= ERROR_WORDS_C(error_index_s);
+                    err_fifo_read_valid_s <= '1';
                     error_index_s <= error_index_s + 1;
                 end if;
                 if fsm_err_fifo_rd_en_i = '1' then
                     assert fsm_error_index_s < fsm_error_limit_s
                         report "Read from an empty FSM error FIFO" severity failure;
+                    fsm_err_fifo_read_data_s  <= FSM_ERROR_WORDS_C(fsm_error_index_s);
+                    fsm_err_fifo_read_valid_s <= '1';
                     fsm_error_index_s <= fsm_error_index_s + 1;
                 end if;
                 if data_fifo_rd_en_i = '1' then
                     assert data_index_s < data_limit_s
                         report "Read from an empty data FIFO" severity failure;
+                    data_fifo_read_data_s  <= DATA_WORDS_C(data_index_s);
+                    data_fifo_read_valid_s <= '1';
                     data_index_s <= data_index_s + 1;
                 end if;
             end if;
@@ -222,7 +244,7 @@ begin
         wait until rising_edge(clk_internal_s);
         reset_n_r <= '1';
 
-        -- ТЕСТ 1 [25 нс, 185 нс]: Пакет без данных и остановка передачи.
+        -- ТЕСТ 1 [25 нс, 195 нс]: Пакет без данных и остановка передачи.
         -- В FIFO заголовков сначала только WORD 0 (header_limit_s = 1), поэтому
         -- мастер не должен начинать пакет: valid остаётся равным 0. После
         -- появления WORD 1 (header_limit_s = 2) мастер читает оба слова
@@ -257,7 +279,7 @@ begin
         assert data_index_s = 0
             report "Zero-length packet read payload" severity failure;
 
-        -- ТЕСТ 2 [185 нс, 415 нс]: Задержка данных и маски.
+        -- ТЕСТ 2 [195 нс, 435 нс]: Задержка данных и маски.
         -- Тест проверяет два пакета: длиной 9 и 1 байт. В очереди данных
         -- сначала только одно слово (data_limit_s = 1). Первый пакет имеет
         -- length = 9 байт и требует два слова данных, поэтому мастер ждёт
@@ -294,7 +316,7 @@ begin
         expect_word(HEADER_WORDS_C(5), '0', '0');
         expect_word(x"0000000000000030", '0', '1');
 
-        -- ТЕСТ 3 [415 нс, 665 нс]: Пакеты разной длины.
+        -- ТЕСТ 3 [435 нс, 715 нс]: Пакеты разной длины.
         -- Тест проверяет три пакета: длиной 5, 8 и 16 байт. Сначала идёт пакет
         -- длиной 5 байт: одно слово данных, LAST_MASK = 0x0F обнуляет старшие
         -- полубайты последнего (пятого) байта, поэтому 0xFE -> 0x0E. Затем пакет
@@ -321,7 +343,7 @@ begin
         expect_word(DATA_WORDS_C(5), '0', '0');
         expect_word(DATA_WORDS_C(6), '0', '1');
 
-        -- ТЕСТ 4 [665 нс, 845 нс]: Приоритет очередей и ошибки.
+        -- ТЕСТ 4 [715 нс, 925 нс]: Приоритет очередей и ошибки.
         -- В трёх очередях одновременно есть по два слова: корректный заголовок,
         -- ошибка от slave и ошибка от FSM. Мастер должен выбрать корректный
         -- заголовок первым. Пакет имеет length = 0, поэтому после WORD 1 сразу
@@ -344,7 +366,7 @@ begin
         assert data_index_s = 7
             report "Payload of an error packet was read" severity failure;
 
-        -- ТЕСТ 5 [845 нс, 1245 нс]: Последнее слово при разной длине.
+        -- ТЕСТ 5 [925 нс, 1375 нс]: Последнее слово при разной длине.
         -- Последовательно проверяются пакеты длиной 2, 3, 4, 6 и 7 байт.
         -- Каждый пакет занимает два слова заголовка и одно слово данных.
         -- На последнем слове данных должны одновременно стоять EOP = 1 и
@@ -365,7 +387,7 @@ begin
             );
         end loop;
 
-        -- ТЕСТ 6 [1245 нс, 1445 нс]: Сброс во время передачи.
+        -- ТЕСТ 6 [1375 нс, 1595 нс]: Сброс во время передачи.
         -- Начинается передача пакета длиной 16 байт (два слова данных).
         -- После выдачи WORD 0, WORD 1 и первого слова данных ready опускается:
         -- мастер удерживает первое слово данных и не читает второе. Затем
