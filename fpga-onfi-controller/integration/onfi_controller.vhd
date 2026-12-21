@@ -226,13 +226,11 @@ begin
   -- ONFI PHY.
 
   u_phy : entity work.onfi_phy(rtl)
-    generic map (
-      -- TODO: ?
-    )
+    -- generic map (
+    --   TODO: ?
+    -- )
     port map (
       clk_logic_i          => clk_logic_i,
-      clk_onfi_i           => clk_onfi_i,
-      clk_onfi_90_i        => clk_onfi_90_i,
       rst_ni               => rst_ni,
       hdr_in_rd_data_i     => hdr_in_s.rd_data,
       hdr_in_rd_en_o       => hdr_in_s.rd_req,
