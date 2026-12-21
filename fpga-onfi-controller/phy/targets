@@ -1,0 +1,53 @@
+allow_no_qsf
+
+package=(
+  src/onfi_timings.vhd
+  src/onfi_phy_pkg.vhd
+)
+
+rtl=(
+  src/queues/payload_reader.vhd
+  src/queues/payload_writer.vhd
+
+  src/cycles/async/async_addr_cycle_fsm.vhd
+  src/cycles/async/async_cmd_cycle_fsm.vhd
+  src/cycles/async/async_din_cycle_fsm.vhd
+  src/cycles/async/async_dout_cycle_fsm.vhd
+  src/cycles/async/async_idle_cycle_fsm.vhd
+  src/cycles/async/cycle_async.vhd
+  src/cycles/onfi_phase_gen.vhd
+  src/cycles/sync/sync_cmd_adr_cycle_fsm.vhd
+  src/cycles/sync/sync_din_cycle_fsm.vhd
+  src/cycles/sync/sync_dout_cycle_fsm.vhd
+  src/cycles/sync/sync_idle_cycle_fsm.vhd
+  src/cycles/sync/cycle_sync.vhd
+
+  src/fsm/rb_wait.vhd
+  src/fsm/mode_ctrl.vhd
+  src/fsm/phy_fsm.vhd
+  src/io/onfi_io.vhd
+  src/onfi_phy.vhd
+)
+
+# Generated IP: copy all sidecar files; only .qip enters Quartus QSF.
+ip=(
+  ip/*.qip
+  ip/*.vhd
+  ip/*.bsf
+  ip/*.cmp
+  ip/*.inc
+  ip/*.ppf
+)
+
+tester=(
+  src/sim/clk/onfi_clkgen.vhd
+  src/sim/cycle_tester.vhd
+  src/sim/phy_tester.vhd
+  src/sim/queues/async_fifo.vhd
+  src/sim/queues/onfi_fifo_if.vhd
+)
+
+bench=(
+  src/sim/tb_onfi_cycles.vhd
+  src/sim/tb_onfi_phy.vhd
+)

@@ -1,0 +1,5 @@
+allow_no_qsf
+
+rtl=(
+  AvalonStreamInput.vhd
+)
