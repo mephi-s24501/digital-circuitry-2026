@@ -26,6 +26,11 @@ architecture sim of tb_onfi_fsm_large_geometry is
   signal wdata_s : word_t := (others => '0');
   signal completion_s : word_t := (others => '0');
   signal rdata_s : word_t := (others => '0');
+  -- Registered-read FIFO model: data changes only after an accepted read.
+  signal req_q_s : word_t := (others => '0');
+  signal wdata_q_s : word_t := (others => '0');
+  signal completion_q_s : word_t := (others => '0');
+  signal rdata_q_s : word_t := (others => '0');
   signal req_empty_s : std_logic := '1';
   signal wdata_empty_s : std_logic := '1';
   signal completion_empty_s : std_logic := '1';
@@ -54,6 +59,21 @@ begin
   clk_s <= not clk_s after 5 ns;
   writes_s <= payload_wr_s & hdr_wr_s & resp_data_wr_s & resp_wr_s & err_wr_s;
 
+  fifo_outputs : process (clk_s, rst_n_s)
+  begin
+    if rst_n_s = '0' then
+      req_q_s <= (others => '0');
+      wdata_q_s <= (others => '0');
+      completion_q_s <= (others => '0');
+      rdata_q_s <= (others => '0');
+    elsif rising_edge(clk_s) then
+      if req_rd_s = '1' and req_empty_s = '0' then req_q_s <= req_s; end if;
+      if wdata_rd_s = '1' and wdata_empty_s = '0' then wdata_q_s <= wdata_s; end if;
+      if completion_rd_s = '1' and completion_empty_s = '0' then completion_q_s <= completion_s; end if;
+      if rdata_rd_s = '1' and rdata_empty_s = '0' then rdata_q_s <= rdata_s; end if;
+    end if;
+  end process fifo_outputs;
+
   dut : entity work.onfi_fsm_control
     generic map (
       PAGE_DATA_BYTES_G => geometry_value(16384, 65536),
@@ -67,10 +87,10 @@ begin
     port map (
       clk_i => clk_s,
       rst_ni => rst_n_s,
-      req_hdr_data_i => req_s,
+      req_hdr_data_i => req_q_s,
       req_hdr_empty_i => req_empty_s,
       req_hdr_rd_en_o => req_rd_s,
-      req_wdata_data_i => wdata_s,
+      req_wdata_data_i => wdata_q_s,
       req_wdata_empty_i => wdata_empty_s,
       req_wdata_rd_en_o => wdata_rd_s,
       hdr_in_data_o => hdr_s,
@@ -79,10 +99,10 @@ begin
       payload_in_data_o => payload_s,
       payload_in_full_i => payload_full_s,
       payload_in_wr_en_o => payload_wr_s,
-      hdr_out_data_i => completion_s,
+      hdr_out_data_i => completion_q_s,
       hdr_out_empty_i => completion_empty_s,
       hdr_out_rd_en_o => completion_rd_s,
-      rdata_data_i => rdata_s,
+      rdata_data_i => rdata_q_s,
       rdata_empty_i => rdata_empty_s,
       rdata_rd_en_o => rdata_rd_s,
       resp_hdr_data_o => resp_s,
@@ -178,7 +198,7 @@ begin
     ) is
     begin
       request((63 downto 34 => '0') & std_logic_vector(to_unsigned(length, 10)) & id & opcode,
-              x"00" & std_logic_vector(to_unsigned(2 ** ((length + 7) mod 8 + 1) - 1, 8)) & address);
+              x"FFFF" & address);
     end procedure;
 
     procedure expect_error(
