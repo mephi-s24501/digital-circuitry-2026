@@ -38,7 +38,7 @@ architecture rtl of ModeCtrl is
   signal target_s : onfi_mode_t;
   signal ce_n_s   : std_logic;
   signal clk_en_s : std_logic;
-  signal left_s   : std_logic_vector(6 downto 0);
+  signal left_s   : std_logic_vector(6 downto 0) := (others => '0');
 
 begin
 

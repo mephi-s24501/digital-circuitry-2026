@@ -99,7 +99,7 @@ begin
       ale_sync_s <= '0';
       wr_sync_s  <= '1';
     elsif rising_edge(clk_logic_i) then
-      if phase_i = 4 then
+      if phase_i = "0100" then
         cle_sync_s <= bus_sync_i.cle;
         ale_sync_s <= bus_sync_i.ale;
         wr_sync_s  <= bus_sync_i.wr;
@@ -124,14 +124,14 @@ begin
       dqs_l_latched_s <= '0';
     elsif rising_edge(clk_logic_i) then
       if mode_ss_i = '1' then
-        if phase_i = 9 then
+        if phase_i = "1001" then
           dq_h_latched_s <= bus_sync_i.dq_out_h;
           dq_l_latched_s <= bus_sync_i.dq_out_l;
         end if;
-        if phase_i = 4 then
+        if phase_i = "0100" then
           sdr_byte_s <= bus_sync_i.dq_out_h;
         end if;
-        if phase_i = 2 then
+        if phase_i = "0010" then
           dqs_h_latched_s <= bus_sync_i.dqs_out_h;
           dqs_l_latched_s <= bus_sync_i.dqs_out_l;
         end if;
@@ -151,7 +151,7 @@ begin
     if mode_ss_i = '0' then
       dq_serial_s <= (others => '0');
     elsif sync_sdr_s = '1' then
-      if phase_i = 4 then
+      if phase_i = "0100" then
         dq_serial_s <= bus_sync_i.dq_out_h;
       else
         dq_serial_s <= sdr_byte_s;
@@ -159,9 +159,9 @@ begin
     else
       -- DDR: h — первая половина периода NAND CLK (phase 0..4),
       -- l — вторая (phase 5..9).
-      if phase_i = 9 then
+      if phase_i = "1001" then
         dq_serial_s <= bus_sync_i.dq_out_h;
-      elsif phase_i <= 3 then
+      elsif phase_i = "0000" or phase_i = "0001" or phase_i = "0010" or phase_i = "0011" then
         dq_serial_s <= dq_h_latched_s;
       else
         dq_serial_s <= dq_l_latched_s;
@@ -176,9 +176,9 @@ begin
   begin
     if mode_ss_i = '0' then
       dqs_serial_s <= '1';
-    elsif phase_i = 2 then
+    elsif phase_i = "0010" then
       dqs_serial_s <= bus_sync_i.dqs_out_h;
-    elsif phase_i >= 3 and phase_i <= 6 then
+    elsif phase_i = "0011" or phase_i = "0100" or phase_i = "0101" or phase_i = "0110" then
       dqs_serial_s <= dqs_h_latched_s;
     else
       dqs_serial_s <= dqs_l_latched_s;

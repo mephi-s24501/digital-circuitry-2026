@@ -34,10 +34,10 @@ architecture rtl of PayloadWriter is
   type writer_state_t is (ST_COLLECT_BYTES, ST_WAIT_FLUSH_WRITE);
   signal state_s : writer_state_t;
 
-  signal word_buffer_s                : std_logic_vector(WIDTH_G - 1 downto 0);
-  signal last_written_word_s          : std_logic_vector(WIDTH_G - 1 downto 0);
-  signal word_byte_count_s            : std_logic_vector(3 downto 0);
-  signal transaction_bytes_accepted_s : std_logic_vector(bytes_written_o'range);
+  signal word_buffer_s                : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
+  signal last_written_word_s          : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
+  signal word_byte_count_s            : std_logic_vector(3 downto 0) := (others => '0');
+  signal transaction_bytes_accepted_s : std_logic_vector(bytes_written_o'range) := (others => '0');
 
   signal previous_flush_s  : std_logic;
   signal flush_requested_s : std_logic;

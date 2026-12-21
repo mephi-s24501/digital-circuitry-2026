@@ -47,21 +47,21 @@ end entity;
 
 architecture rtl of OnfiPhy is
 
-  signal reset_sync_s   : std_logic_vector(1 downto 0);
+  signal reset_sync_s   : std_logic_vector(1 downto 0) := (others => '0');
   signal core_reset_n_s : std_logic;
 
   signal clk_en_s        : std_logic;
-  signal phase_s         : std_logic_vector(3 downto 0);
+  signal phase_s         : std_logic_vector(3 downto 0) := (others => '0');
   signal clk_onfi_ref_s  : std_logic;
   signal nand_clk_s      : std_logic;
 
-  signal hdr_out_wr_data_s : std_logic_vector(63 downto 0);
+  signal hdr_out_wr_data_s : std_logic_vector(63 downto 0) := (others => '0');
   signal hdr_out_wr_en_s   : std_logic;
-  signal rdata_wr_data_s   : std_logic_vector(63 downto 0);
+  signal rdata_wr_data_s   : std_logic_vector(63 downto 0) := (others => '0');
   signal rdata_wr_en_s     : std_logic;
 
   signal payload_start_s : std_logic;
-  signal payload_count_s : std_logic_vector(16 downto 0);
+  signal payload_count_s : std_logic_vector(16 downto 0) := (others => '0');
   signal reader_byte_data_s  : byte_t;
   signal reader_byte_valid_s : std_logic;
   signal reader_byte_ready_s : std_logic;
@@ -72,7 +72,7 @@ architecture rtl of OnfiPhy is
   signal wr_flush_s      : std_logic;
   signal wr_flush_ack_s  : std_logic;
   signal wr_clear_s      : std_logic;
-  signal wr_bytes_written_s : std_logic_vector(15 downto 0);
+  signal wr_bytes_written_s : std_logic_vector(15 downto 0) := (others => '0');
 
   signal cycle_req_s       : onfi_cycle_req_t;
   signal cycle_req_async_s : onfi_cycle_req_t;

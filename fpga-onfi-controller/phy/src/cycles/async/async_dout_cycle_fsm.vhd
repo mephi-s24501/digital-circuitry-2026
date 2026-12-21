@@ -65,9 +65,9 @@ architecture rtl of AsyncDoutCycleFsm is
   );
   signal state_s : fsm_t;
 
-  signal bytes_left_s : std_logic_vector(15 downto 0);
-  signal bytes_done_s : std_logic_vector(15 downto 0);
-  signal timer_s      : std_logic_vector(7 downto 0);
+  signal bytes_left_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_done_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal timer_s      : std_logic_vector(7 downto 0) := (others => '0');
   signal done_s       : std_logic;
   signal bus_s        : onfi_bus_async_t;
 
@@ -188,7 +188,6 @@ begin
           timer_s <= conv_std_logic_vector(T_RP_CYCLES_C, timer_s'length);
         end if;
       else
-        -- Обычный счёт без дублирования по состояниям.
         if (timer_s > 1) then
           timer_s <= timer_s - 1;
         end if;
