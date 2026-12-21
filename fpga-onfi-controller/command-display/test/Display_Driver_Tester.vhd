@@ -29,8 +29,8 @@ entity Display_Driver_Tester is
     pgup_no        : out std_logic;
     pgdown_no      : out std_logic;
     shot_o         : out natural range 0 to 3;
-    sda_io         : inout std_logic;
-    scl_io         : inout std_logic
+    sda_io         : in std_logic;
+    scl_io         : in std_logic
   );
 end entity Display_Driver_Tester;
 
