@@ -58,11 +58,8 @@ architecture rtl of OnfiIo is
   signal dq_dataout_l_s : byte_t;
 
   -- DQS: отдельный BIDIR шириной 1.
-  signal dqs_datain_h_s  : std_logic_vector(0 downto 0);
-  signal dqs_datain_l_s  : std_logic_vector(0 downto 0);
   signal dqs_oe_s        : std_logic;
-  signal dqs_dataout_h_s : std_logic_vector(0 downto 0);
-  signal dqs_dataout_l_s : std_logic_vector(0 downto 0);
+  signal dqs_dataout_h_s : std_logic;
 
   -- Sync CLE/ALE/W/R# регистрируются на границе phase 4 -> 5
   -- (эквивалент falling edge NAND CLK), чтобы быть стабильными к rising.
@@ -213,23 +210,21 @@ begin
   dq_in_l_o <= dq_dataout_l_s;
 
   -- DQS: в sync уровень задаётся сериализатором, в async — '1'.
-  dqs_datain_h_s(0) <= dqs_serial_s;
-  dqs_datain_l_s(0) <= dqs_serial_s;
-  dqs_oe_s          <= '1' when mode_ss_i = '0' else bus_sync_i.dqs_oe;
+  dqs_oe_s <= '1' when mode_ss_i = '0' else bus_sync_i.dqs_oe;
 
   dqs_bidir_inst : entity work.ALTDDIO_BIDIR_IP_1
     port map (
       aclr      => not rst_ni,
-      datain_h  => dqs_datain_h_s,
-      datain_l  => dqs_datain_l_s,
+      datain_h(0) => dqs_serial_s,
+      datain_l(0) => dqs_serial_s,
       inclock   => clk_logic_i,
       oe        => dqs_oe_s,
       outclock  => clk_logic_i,
-      dataout_h => dqs_dataout_h_s,
-      dataout_l => dqs_dataout_l_s,
+      dataout_h(0) => dqs_dataout_h_s,
+      dataout_l => open,
       padio     => dqs_io
     );
 
-  dqs_in_o <= dqs_dataout_h_s(0);
+  dqs_in_o <= dqs_dataout_h_s;
 
 end architecture;
