@@ -104,8 +104,7 @@ begin
       display_sda_io => open
     );
 
-  -- TODO: WIP
-  u_tester : entity work.tester
+  u_tester : entity work.onfi_controller_tester
     port map (
       -- Clock and reset.
       clk_i  => clk_avalon_s,
