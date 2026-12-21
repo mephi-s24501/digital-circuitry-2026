@@ -12,7 +12,7 @@ entity PayloadReader is
     clk_i        : in  std_logic;
     rst_ni       : in  std_logic;
     start_i      : in  std_logic;
-    byte_count_i : in  natural range 0 to 65565;
+    byte_count_i : in  std_logic_vector(16 downto 0);
     fifo_data_i  : in  std_logic_vector(WIDTH_G - 1 downto 0);
     fifo_empty_i : in  std_logic;
     fifo_rd_en_o : out std_logic;
@@ -27,7 +27,8 @@ architecture rtl of PayloadReader is
   constant BYTE_BITS_C      : positive := byte_t'length;
   constant BYTES_PER_WORD_C : natural  := WIDTH_G / BYTE_BITS_C;
 
-  subtype word_byte_count_t is natural range 0 to BYTES_PER_WORD_C;
+  -- Ширина счётчика байт в 64-битном слове: 0..8 -> 4 бита.
+  subtype word_byte_count_t is std_logic_vector(3 downto 0);
 
   type reader_state_t is (ST_REQUEST_WORD, ST_CAPTURE_WORD, ST_PREFETCHED);
   signal state_s : reader_state_t;
@@ -36,9 +37,9 @@ architecture rtl of PayloadReader is
   signal word_bytes_remaining_s        : word_byte_count_t;
   signal prefetched_word_s             : std_logic_vector(WIDTH_G - 1 downto 0);
   signal prefetched_word_byte_count_s  : word_byte_count_t;
-  signal transaction_bytes_remaining_s : natural range 0 to 65565;
+  signal transaction_bytes_remaining_s : std_logic_vector(16 downto 0);
 
-  signal unbuffered_bytes_s : natural range 0 to 65565;
+  signal unbuffered_bytes_s : std_logic_vector(16 downto 0);
   signal fifo_word_bytes_s  : word_byte_count_t;
   signal word_slot_free_s   : std_logic;
   signal fifo_read_s        : std_logic;
@@ -52,8 +53,11 @@ begin
     severity failure;
 
   -- Разность не меняется при выдаче байта: оба счётчика уменьшаются вместе.
-  unbuffered_bytes_s <= transaction_bytes_remaining_s - word_bytes_remaining_s;
-  fifo_word_bytes_s  <= unbuffered_bytes_s when (unbuffered_bytes_s < BYTES_PER_WORD_C) else BYTES_PER_WORD_C;
+  unbuffered_bytes_s <= transaction_bytes_remaining_s -
+                        ("0000000000000" & word_bytes_remaining_s);
+  fifo_word_bytes_s  <= unbuffered_bytes_s(3 downto 0)
+                        when (unbuffered_bytes_s < BYTES_PER_WORD_C)
+                        else conv_std_logic_vector(BYTES_PER_WORD_C, word_byte_count_t'length);
 
   -- Следующее слово можно запросить, пока из текущего ещё выдаются байты.
   fifo_read_s <= '1' when (rst_ni = '1' and state_s = ST_REQUEST_WORD and start_i = '0' and
@@ -97,14 +101,14 @@ begin
   begin
     if (rst_ni = '0') then
       word_shift_s                  <= (others => '0');
-      word_bytes_remaining_s        <= 0;
+      word_bytes_remaining_s        <= (others => '0');
       prefetched_word_s             <= (others => '0');
-      prefetched_word_byte_count_s  <= 0;
-      transaction_bytes_remaining_s <= 0;
+      prefetched_word_byte_count_s  <= (others => '0');
+      transaction_bytes_remaining_s <= (others => '0');
     elsif (rising_edge(clk_i)) then
       if (start_i = '1') then
         word_shift_s           <= (others => '0');
-        word_bytes_remaining_s <= 0;
+        word_bytes_remaining_s <= (others => '0');
       elsif (state_s = ST_CAPTURE_WORD and word_slot_free_s = '1') then
         -- В normal read захватываем данные на следующем фронте после запроса FIFO.
         word_shift_s           <= fifo_data_i;
@@ -125,7 +129,7 @@ begin
       end if;
 
       if (start_i = '1' or (state_s = ST_PREFETCHED and word_slot_free_s = '1')) then
-        prefetched_word_byte_count_s <= 0;
+        prefetched_word_byte_count_s <= (others => '0');
       elsif (state_s = ST_CAPTURE_WORD and word_slot_free_s = '0') then
         prefetched_word_byte_count_s <= fifo_word_bytes_s;
       end if;

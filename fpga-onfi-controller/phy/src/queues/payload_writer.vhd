@@ -36,7 +36,7 @@ architecture rtl of PayloadWriter is
 
   signal word_buffer_s                : std_logic_vector(WIDTH_G - 1 downto 0);
   signal last_written_word_s          : std_logic_vector(WIDTH_G - 1 downto 0);
-  signal word_byte_count_s            : natural range 0 to BYTES_PER_WORD_C;
+  signal word_byte_count_s            : std_logic_vector(3 downto 0);
   signal transaction_bytes_accepted_s : std_logic_vector(bytes_written_o'range);
 
   signal previous_flush_s  : std_logic;
@@ -98,17 +98,17 @@ begin
     if (rst_ni = '0') then
       word_buffer_s                <= (others => '0');
       last_written_word_s          <= (others => '0');
-      word_byte_count_s            <= 0;
+      word_byte_count_s            <= (others => '0');
       transaction_bytes_accepted_s <= (others => '0');
       previous_flush_s             <= '0';
       flush_ack_s                  <= '0';
     elsif (rising_edge(clk_i)) then
       if (clear_i = '1' or fifo_write_s = '1') then
         word_buffer_s     <= (others => '0');
-        word_byte_count_s <= 0;
+        word_byte_count_s <= (others => '0');
       elsif (byte_accept_s = '1') then
         -- В незаполненных старших позициях остаются нули.
-        byte_low_bit_v := word_byte_count_s * BYTE_BITS_C;
+        byte_low_bit_v := conv_integer(word_byte_count_s) * BYTE_BITS_C;
         word_buffer_s(byte_low_bit_v + BYTE_BITS_C - 1 downto byte_low_bit_v) <= byte_data_i;
         word_byte_count_s <= word_byte_count_s + 1;
       end if;
@@ -123,7 +123,7 @@ begin
       if (clear_i = '1') then
         transaction_bytes_accepted_s <= (others => '0');
       elsif (byte_accept_s = '1') then
-        transaction_bytes_accepted_s <= transaction_bytes_accepted_s + 1;
+        transaction_bytes_accepted_s <= transaction_bytes_accepted_s + x"0001";
       end if;
 
       previous_flush_s <= flush_i;

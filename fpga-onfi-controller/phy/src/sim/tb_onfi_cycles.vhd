@@ -13,10 +13,12 @@ architecture sim of TbOnfiCycles is
 
   signal clk_50m_s     : std_logic := '0';
   signal clk_logic_s   : std_logic;
-  signal clk_onfi_s    : std_logic;
-  signal clk_onfi_90_s : std_logic;
   signal pll_locked_s  : std_logic;
   signal rst_n_s       : std_logic := '0';
+
+  signal phase_s        : std_logic_vector(3 downto 0);
+  signal clk_onfi_ref_s : std_logic;
+  signal nand_clk_s     : std_logic;
 
   signal mode_ss_s : std_logic;
   signal clk_en_s  : std_logic := '1';
@@ -71,9 +73,17 @@ begin
       clk_50m_i     => clk_50m_s,
       areset_i      => not rst_n_s,
       clk_logic_o   => clk_logic_s,
-      clk_onfi_o    => clk_onfi_s,
-      clk_onfi_90_o => clk_onfi_90_s,
       locked_o      => pll_locked_s
+    );
+
+  phase_gen_inst : entity work.OnfiPhaseGen
+    port map (
+      clk_i          => clk_logic_s,
+      rst_ni         => rst_n_s,
+      clk_en_i       => clk_en_s,
+      phase_o        => phase_s,
+      clk_onfi_ref_o => clk_onfi_ref_s,
+      nand_clk_o     => nand_clk_s
     );
 
   -- Reset.
@@ -114,10 +124,9 @@ begin
   io_inst : entity work.OnfiIo
     port map (
       clk_logic_i   => clk_logic_s,
-      clk_onfi_i    => clk_onfi_s,
-      clk_onfi_90_i => clk_onfi_90_s,
-      clk_en_i      => clk_en_s,
       rst_ni        => rst_n_s,
+      phase_i       => phase_s,
+      nand_clk_i    => nand_clk_s,
       mode_ss_i     => mode_ss_s,
       ce_n_i        => ce_n_s,
       wp_n_i        => wp_n_s,
@@ -157,7 +166,7 @@ begin
   sync_inst : entity work.CycleSync
     port map (
       clk_i      => clk_logic_s,
-      clk_onfi_i => clk_onfi_s,
+      clk_onfi_i => clk_onfi_ref_s,
       rst_ni     => rst_n_s,
       req_i      => req_sync_s,
       rsp_o      => rsp_sync_s,

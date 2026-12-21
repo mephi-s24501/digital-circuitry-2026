@@ -9,8 +9,8 @@ use work.onfi_phy_pkg.all;
 
 entity CycleSync is
   port (
-    clk_i      : in  std_logic;  -- clk_logic
-    clk_onfi_i : in  std_logic;  -- clk_onfi
+    clk_i      : in  std_logic;  -- clk_logic (100 МГц)
+    clk_onfi_i : in  std_logic;  -- опорный меандр NAND CLK 10 МГц (не такт) для sync-автоматов
     rst_ni     : in  std_logic;
 
     req_i : in  onfi_cycle_req_t;
@@ -57,16 +57,16 @@ architecture rtl of CycleSync is
   signal state_s : fsm_t;
 
   signal kind_s      : onfi_cycle_t;
-  signal len_s       : natural range 0 to 65535;
-  signal delay_ns_s  : natural range 0 to 65535;
+  signal len_s       : std_logic_vector(15 downto 0);
+  signal delay_ns_s  : std_logic_vector(15 downto 0);
   signal repeat_s    : std_logic;
   signal error_s     : std_logic;
-  signal bytes_done_s : natural range 0 to 65535;
+  signal bytes_done_s : std_logic_vector(15 downto 0);
   signal done_s      : std_logic;
 
   signal cle_cmb_s        : std_logic;
   signal ale_cmb_s        : std_logic;
-  signal cmd_adr_len_cmb_s : natural range 0 to 65535;
+  signal cmd_adr_len_cmb_s : std_logic_vector(15 downto 0);
 
   -- Start-импульсы подавтоматов.
   signal start_cmd_adr_s : std_logic;
@@ -92,7 +92,7 @@ architecture rtl of CycleSync is
   signal rx_data_dout_s  : byte_t;
   signal rx_valid_dout_s : std_logic;
   signal error_dout_s    : std_logic;
-  signal bytes_dout_s    : natural range 0 to 65535;
+  signal bytes_dout_s    : std_logic_vector(15 downto 0);
 
   signal active_cmd_adr_cmb_s : std_logic;
   signal active_din_cmb_s     : std_logic;
@@ -106,7 +106,7 @@ begin
   -- ADDR: cle=0, ale=1, len=req.len.
   cle_cmb_s <= '1' when kind_s = CYCLE_CMD else '0';
   ale_cmb_s <= '1' when kind_s = CYCLE_ADDR else '0';
-  cmd_adr_len_cmb_s <= 1 when kind_s = CYCLE_CMD else len_s;
+  cmd_adr_len_cmb_s <= conv_std_logic_vector(1, cmd_adr_len_cmb_s'length) when kind_s = CYCLE_CMD else len_s;
 
   active_cmd_adr_cmb_s <= '1' when
       (state_s = DISPATCH_STATE or state_s = WAIT_SUB_STATE) and
@@ -186,8 +186,8 @@ begin
   begin
     if (rst_ni = '0') then
       kind_s     <= CYCLE_IDLE;
-      len_s      <= 0;
-      delay_ns_s <= 0;
+      len_s      <= (others => '0');
+      delay_ns_s <= (others => '0');
       repeat_s   <= '0';
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and req_i.start = '1') then
@@ -223,15 +223,15 @@ begin
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_done_s <= 0;
+      bytes_done_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and req_i.start = '1') then
-        bytes_done_s <= 0;
+        bytes_done_s <= (others => '0');
       elsif (state_s = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
         if (kind_s = CYCLE_DOUT) then
           bytes_done_s <= bytes_dout_s;
         else
-          bytes_done_s <= 0;
+          bytes_done_s <= (others => '0');
         end if;
       end if;
     end if;

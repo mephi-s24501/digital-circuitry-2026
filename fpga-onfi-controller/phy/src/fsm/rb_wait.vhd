@@ -1,5 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 
 library work;
 use work.onfi_timings.all;
@@ -30,7 +32,7 @@ architecture rtl of RbWait is
   signal rb_sync_s : std_logic;
   signal armed_s : std_logic;
   signal saw_busy_s : std_logic;
-  signal count_s : natural range 0 to TIMEOUT_CYCLES_G;
+  signal count_s : std_logic_vector(21 downto 0);
 
 begin
 
@@ -44,7 +46,7 @@ begin
       armed_s <= '0';
       saw_busy_s <= '0';
       state_s <= IDLE;
-      count_s <= 0;
+      count_s <= (others => '0');
       ready_o <= '0';
       timeout_o <= '0';
     elsif rising_edge(clk_i) then
@@ -65,7 +67,7 @@ begin
       case state_s is
         when IDLE =>
           if start_i = '1' then
-            count_s <= 0;
+            count_s <= (others => '0');
             if saw_busy_s = '1' or rb_sync_s = '0' then
               state_s <= WAIT_READY;
             else
@@ -75,7 +77,7 @@ begin
 
         when WAIT_BUSY =>
           if rb_sync_s = '0' then
-            count_s <= 0;
+            count_s <= (others => '0');
             state_s <= WAIT_READY;
           elsif count_s = RB_BUSY_START_CYCLES_C - 1 or
                 count_s = TIMEOUT_CYCLES_G - 1 then

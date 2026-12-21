@@ -15,7 +15,7 @@ entity SyncDinCycleFsm is
     rst_ni     : in  std_logic;
 
     start_i  : in  std_logic;
-    len_i    : in  natural range 0 to 65535;
+    len_i    : in  std_logic_vector(15 downto 0);
     repeat_i : in  std_logic;
     done_o   : out std_logic;
     error_o  : out std_logic;
@@ -52,9 +52,9 @@ architecture rtl of SyncDinCycleFsm is
   );
   signal state_s : fsm_t;
 
-  signal bytes_left_s : natural range 0 to 131070;
-  signal tail_cnt_s   : natural range 0 to 3;
-  signal post_cnt_s   : natural range 0 to 15;
+  signal bytes_left_s : std_logic_vector(16 downto 0);
+  signal tail_cnt_s   : std_logic_vector(1 downto 0);
+  signal post_cnt_s   : std_logic_vector(3 downto 0);
   signal done_s       : std_logic;
   signal error_s      : std_logic;
 
@@ -72,7 +72,7 @@ architecture rtl of SyncDinCycleFsm is
   signal onfi_rise_tick_cmb_s : std_logic;
   signal onfi_fall_tick_cmb_s : std_logic;
 
-  signal wire_len_cmb_s : natural range 0 to 131070;
+  signal wire_len_cmb_s : std_logic_vector(16 downto 0);
 
   signal need_l_cmb_s    : std_logic;
   signal need_h_cmb_s    : std_logic;
@@ -86,15 +86,15 @@ architecture rtl of SyncDinCycleFsm is
 
 begin
 
-  -- Доп. такт синхронизации нужен для 100/10 МГц: при выравнивании фронтов
-  -- clk_logic/clk_onfi и сдвиге clk_onfi_90 +90° тик не должен приходиться
-  -- между rising clk_onfi и rising clk_onfi_90, иначе DQS стартует на цикл раньше DQ.
+  -- Доп. такт синхронизации нужен для 100/10 МГц: тик детектируется
+  -- с задержкой и не должен приходиться между фронтами NAND CLK и
+  -- опорной фазы DQS, иначе DQS стартует на цикл раньше DQ.
   onfi_rise_tick_cmb_s <= onfi_sync_d_s and not onfi_prev_s;
   onfi_fall_tick_cmb_s <= (not onfi_sync_d_s) and onfi_prev_s;
 
   post_last_cmb_s <= '1' when (post_cnt_s = 1) else '0';
   zero_len_cmb_s  <= '1' when (len_i = 0) else '0';
-  wire_len_cmb_s  <= len_i * 2 when repeat_i = '1' else len_i;
+  wire_len_cmb_s  <= (len_i & '0') when repeat_i = '1' else ('0' & len_i);
 
   -- DDR-поток по полутактам CLK:
   --   чётные слоты (D0/D2/...) -> dq_out_l (падение CLK),
@@ -198,7 +198,7 @@ begin
   bytes_left_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_left_s <= 0;
+      bytes_left_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and start_i = '1') then
         bytes_left_s <= wire_len_cmb_s;
@@ -212,12 +212,12 @@ begin
   tail_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      tail_cnt_s <= 0;
+      tail_cnt_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and start_i = '1') then
-        tail_cnt_s <= 0;
+        tail_cnt_s <= (others => '0');
       elsif (last_fetch_cmb_s = '1') then
-        tail_cnt_s <= 1;
+        tail_cnt_s <= conv_std_logic_vector(1, tail_cnt_s'length);
       end if;
     end if;
   end process tail_clock;
@@ -226,14 +226,14 @@ begin
   post_count_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      post_cnt_s <= 0;
+      post_cnt_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = DATA_STATE and onfi_fall_tick_cmb_s = '1' and
           tail_cnt_s = 1) then
-        post_cnt_s <= T_WPST_PERIODS_C;
+        post_cnt_s <= conv_std_logic_vector(T_WPST_PERIODS_C, post_cnt_s'length);
       elsif (state_s = DATA_STATE and
              (data_missing_cmb_s = '1' or error_s = '1')) then
-        post_cnt_s <= T_WPST_PERIODS_C;
+        post_cnt_s <= conv_std_logic_vector(T_WPST_PERIODS_C, post_cnt_s'length);
       elsif (state_s = POSTAMBLE_STATE and onfi_fall_tick_cmb_s = '1' and
              post_cnt_s > 1) then
         post_cnt_s <= post_cnt_s - 1;

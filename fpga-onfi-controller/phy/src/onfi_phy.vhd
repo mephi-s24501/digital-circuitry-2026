@@ -17,8 +17,6 @@ entity OnfiPhy is
   );
   port (
     clk_logic_i   : in  std_logic;
-    clk_onfi_i    : in  std_logic;
-    clk_onfi_90_i : in  std_logic;
     rst_ni        : in  std_logic;
 
     -- PHY-side of the external FIFOs (FIFOs are instantiated at top level).
@@ -52,8 +50,10 @@ architecture rtl of OnfiPhy is
   signal reset_sync_s   : std_logic_vector(1 downto 0);
   signal core_reset_n_s : std_logic;
 
-  signal clk_en_s      : std_logic;
-  signal clk_en_onfi_s : std_logic;
+  signal clk_en_s        : std_logic;
+  signal phase_s         : std_logic_vector(3 downto 0);
+  signal clk_onfi_ref_s  : std_logic;
+  signal nand_clk_s      : std_logic;
 
   signal hdr_out_wr_data_s : std_logic_vector(63 downto 0);
   signal hdr_out_wr_en_s   : std_logic;
@@ -61,7 +61,7 @@ architecture rtl of OnfiPhy is
   signal rdata_wr_en_s     : std_logic;
 
   signal payload_start_s : std_logic;
-  signal payload_count_s : natural range 0 to 65565;
+  signal payload_count_s : std_logic_vector(16 downto 0);
   signal reader_byte_data_s  : byte_t;
   signal reader_byte_valid_s : std_logic;
   signal reader_byte_ready_s : std_logic;
@@ -137,15 +137,16 @@ begin
   end process reset_sync;
   core_reset_n_s <= reset_sync_s(1);
 
-  -- Change CLK enable while clk_onfi is high; a parked NAND CLK stays high.
-  clk_en_sync : process (clk_onfi_i, core_reset_n_s)
-  begin
-    if core_reset_n_s = '0' then
-      clk_en_onfi_s <= '0';
-    elsif rising_edge(clk_onfi_i) then
-      clk_en_onfi_s <= clk_en_s;
-    end if;
-  end process clk_en_sync;
+  -- Внутренний 10 МГц опорный такт и фаза NAND CLK формируются из 100 МГц.
+  phase_gen_inst : entity work.OnfiPhaseGen
+    port map (
+      clk_i          => clk_logic_i,
+      rst_ni         => core_reset_n_s,
+      clk_en_i       => clk_en_s,
+      phase_o        => phase_s,
+      clk_onfi_ref_o => clk_onfi_ref_s,
+      nand_clk_o     => nand_clk_s
+    );
 
   hdr_out_wr_data_o <= hdr_out_wr_data_s;
   hdr_out_wr_en_o   <= hdr_out_wr_en_s;
@@ -168,30 +169,26 @@ begin
   cycle_req_sync_s.delay_ns <= cycle_req_s.delay_ns;
   cycle_req_sync_s.repeat   <= cycle_req_s.repeat;
 
-  cycle_rsp_s <= cycle_rsp_async_s when mode_ss_s = '0' else
-                 cycle_rsp_sync_s;
+  cycle_rsp_s <= cycle_rsp_async_s when mode_ss_s = '0' else cycle_rsp_sync_s;
 
   -- TX stream: bytes of CMD and synthetic address come from PhyFsm,
   -- ADDR/DIN bytes come from PayloadReader.
-  cycle_tx_ready_s <= cycle_tx_ready_async_s when mode_ss_s = '0' else
-                      cycle_tx_ready_sync_s;
-  cycle_tx_data_s <= cmd_data_s when cmd_data_valid_s = '1' else
-                     reader_byte_data_s;
-  cycle_tx_valid_s <= '1' when cmd_data_valid_s = '1' else
-                      reader_byte_valid_s when cmd_data_valid_s = '0' and
-                                             (cycle_req_s.kind = CYCLE_ADDR or
-                                              cycle_req_s.kind = CYCLE_DIN) else
-                      '0';
-  reader_byte_ready_s <= cycle_tx_ready_s when
-                         cmd_data_valid_s = '0' and
-                         (cycle_req_s.kind = CYCLE_ADDR or
-                          cycle_req_s.kind = CYCLE_DIN) else '0';
+  cycle_tx_ready_s <= cycle_tx_ready_async_s when mode_ss_s = '0'
+    else cycle_tx_ready_sync_s;
+  cycle_tx_data_s <= cmd_data_s when cmd_data_valid_s = '1'
+    else reader_byte_data_s;
+  cycle_tx_valid_s <= '1' when cmd_data_valid_s = '1'
+    else reader_byte_valid_s when cmd_data_valid_s = '0' and
+      (cycle_req_s.kind = CYCLE_ADDR or cycle_req_s.kind = CYCLE_DIN)
+    else '0';
+  reader_byte_ready_s <= cycle_tx_ready_s when cmd_data_valid_s = '0' and
+    (cycle_req_s.kind = CYCLE_ADDR or cycle_req_s.kind = CYCLE_DIN) else '0';
 
   -- RX stream: active cycle engine -> PayloadWriter.
-  wr_byte_data_s <= cycle_rx_data_async_s when mode_ss_s = '0' else
-                    cycle_rx_data_sync_s;
-  wr_byte_valid_s <= cycle_rx_valid_async_s when mode_ss_s = '0' else
-                     cycle_rx_valid_sync_s;
+  wr_byte_data_s <= cycle_rx_data_async_s when mode_ss_s = '0'
+    else cycle_rx_data_sync_s;
+  wr_byte_valid_s <= cycle_rx_valid_async_s when mode_ss_s = '0'
+    else cycle_rx_valid_sync_s;
   cycle_rx_ready_async_s <= wr_byte_ready_s when mode_ss_s = '0' else '0';
   cycle_rx_ready_sync_s  <= wr_byte_ready_s when mode_ss_s = '1' else '0';
 
@@ -246,7 +243,7 @@ begin
   cycle_sync_inst : entity work.CycleSync
     port map (
       clk_i      => clk_logic_i,
-      clk_onfi_i => clk_onfi_i,
+      clk_onfi_i => clk_onfi_ref_s,
       rst_ni     => core_reset_n_s,
       req_i      => cycle_req_sync_s,
       rsp_o      => cycle_rsp_sync_s,
@@ -333,10 +330,9 @@ begin
   onfi_io_inst : entity work.OnfiIo
     port map (
       clk_logic_i   => clk_logic_i,
-      clk_onfi_i    => clk_onfi_i,
-      clk_onfi_90_i => clk_onfi_90_i,
-      clk_en_i      => clk_en_onfi_s,
       rst_ni        => core_reset_n_s,
+      phase_i       => phase_s,
+      nand_clk_i    => nand_clk_s,
       mode_ss_i     => mode_ss_s,
       ce_n_i        => ce_n_s,
       wp_n_i        => '1',

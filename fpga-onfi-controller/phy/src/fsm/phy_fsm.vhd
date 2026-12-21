@@ -19,7 +19,7 @@ entity PhyFsm is
     hdr_in_rd_en_o : out std_logic;
 
     payload_start_o : out std_logic;
-    payload_count_o : out natural range 0 to 65565;
+    payload_count_o : out std_logic_vector(16 downto 0);
     cmd_data_o : out byte_t;
     cmd_data_valid_o : out std_logic;
 
@@ -61,9 +61,9 @@ architecture rtl of PhyFsm is
     data_len => (others => '0')
   );
 
-  subtype address_byte_count_t is natural range 0 to MAX_ADDRESS_BYTES_C;
-  subtype data_byte_count_t is natural range 0 to MAX_DATA_BYTES_C;
-  subtype payload_byte_count_t is natural range 0 to MAX_PAYLOAD_BYTES_C;
+  subtype address_byte_count_t is std_logic_vector(4 downto 0);
+  subtype data_byte_count_t is std_logic_vector(15 downto 0);
+  subtype payload_byte_count_t is std_logic_vector(16 downto 0);
 
   type fsm_t is (
     ST_IDLE,
@@ -110,7 +110,7 @@ architecture rtl of PhyFsm is
   signal command_valid_s    : std_logic;
   signal cycle_start_sent_s : std_logic;
 
-  signal delay_timer_s : natural range 0 to T_ITC_CYCLES_C;
+  signal delay_timer_s : std_logic_vector(6 downto 0);
   signal mode_request_s : onfi_mode_t;
 
   signal decoded_header_s                   : fsm_header_in_t;
@@ -142,10 +142,10 @@ begin
   decode_header : process (raw_header_s, rst_ni, mode_ss_i) is
     variable header_v                   : fsm_header_in_t;
     variable command_v                  : onfi_command_t;
-    variable header_address_bytes_v     : address_byte_count_t;
-    variable cycle_address_bytes_v      : address_byte_count_t;
-    variable data_bytes_v               : data_byte_count_t;
-    variable payload_bytes_v            : payload_byte_count_t;
+    variable header_address_bytes_v     : natural range 0 to MAX_ADDRESS_BYTES_C;
+    variable cycle_address_bytes_v      : natural range 0 to MAX_ADDRESS_BYTES_C;
+    variable data_bytes_v               : natural range 0 to MAX_DATA_BYTES_C;
+    variable payload_bytes_v            : natural range 0 to MAX_PAYLOAD_BYTES_C;
     variable read_operation_v           : std_logic;
     variable insert_parameter_address_v : std_logic;
   begin
@@ -180,9 +180,9 @@ begin
     decoded_command_s                  <= command_v;
     decoded_read_operation_s           <= read_operation_v;
     decoded_insert_parameter_address_s <= insert_parameter_address_v;
-    decoded_address_byte_count_s       <= cycle_address_bytes_v;
-    decoded_data_byte_count_s          <= data_bytes_v;
-    decoded_payload_byte_count_s       <= payload_bytes_v;
+    decoded_address_byte_count_s       <= conv_std_logic_vector(cycle_address_bytes_v, address_byte_count_t'length);
+    decoded_data_byte_count_s          <= conv_std_logic_vector(data_bytes_v, data_byte_count_t'length);
+    decoded_payload_byte_count_s       <= conv_std_logic_vector(payload_bytes_v, payload_byte_count_t'length);
 
     decoded_header_invalid_s <= '0';
     if (read_operation_v = '1' and data_bytes_v > MAX_READ_BYTES_G) then
@@ -244,7 +244,7 @@ begin
   cycle_req_o.kind     <= cycle_kind_s;
   cycle_req_o.start    <= cycle_start_s;
   cycle_req_o.len      <= cycle_byte_count_s;
-  cycle_req_o.delay_ns <= 0;
+  cycle_req_o.delay_ns <= (others => '0');
   cycle_req_o.repeat   <= cycle_repeat_s;
 
   encode_response : process (header_s, transaction_status_s, response_byte_count_s) is
@@ -252,7 +252,7 @@ begin
   begin
     response_v.id       := header_s.id;
     response_v.status   := transaction_status_s;
-    response_v.byte_cnt := conv_std_logic_vector(response_byte_count_s, response_v.byte_cnt'length);
+    response_v.byte_cnt := response_byte_count_s;
     hdr_out_data_o      <= fsm_header_to_vector(response_v);
   end process encode_response;
 
@@ -372,9 +372,9 @@ begin
       read_operation_s           <= '0';
       repeat_bytes_s             <= '0';
       insert_parameter_address_s <= '0';
-      address_byte_count_s       <= 0;
-      data_byte_count_s          <= 0;
-      payload_byte_count_s       <= 0;
+      address_byte_count_s       <= (others => '0');
+      data_byte_count_s          <= (others => '0');
+      payload_byte_count_s       <= (others => '0');
     elsif (rising_edge(clk_i)) then
       -- Normal read FIFO обновляет выход после фронта запроса в ST_IDLE.
       if (state_s = ST_CAPTURE_HEADER) then
@@ -398,7 +398,7 @@ begin
   begin
     if (rst_ni = '0') then
       transaction_status_s  <= '0';
-      response_byte_count_s <= 0;
+      response_byte_count_s <= (others => '0');
     elsif (rising_edge(clk_i)) then
       if (state_s = ST_DECODE_HEADER) then
         transaction_status_s <= decoded_header_invalid_s;
@@ -408,9 +408,9 @@ begin
       end if;
 
       if (state_s = ST_DECODE_HEADER) then
-        response_byte_count_s <= 0;
+        response_byte_count_s <= (others => '0');
       elsif (state_s = ST_FLUSH_PAYLOAD and wr_flush_ack_i = '1') then
-        response_byte_count_s <= conv_integer(wr_bytes_written_i);
+        response_byte_count_s <= wr_bytes_written_i;
       end if;
     end if;
   end process response_clock;
@@ -419,7 +419,7 @@ begin
   begin
     if (rst_ni = '0') then
       cycle_kind_s         <= CYCLE_IDLE;
-      cycle_byte_count_s   <= 0;
+      cycle_byte_count_s   <= (others => '0');
       cycle_repeat_s       <= '0';
       command_byte_s       <= (others => '0');
       command_valid_s      <= '0';
@@ -427,11 +427,11 @@ begin
     elsif (rising_edge(clk_i)) then
       if (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1') then
         cycle_kind_s       <= CYCLE_CMD;
-        cycle_byte_count_s <= 1;
+        cycle_byte_count_s <= conv_std_logic_vector(1, cycle_byte_count_s'length);
         cycle_repeat_s     <= '0';
       elsif (state_s = ST_ADDRESS) then
         cycle_kind_s       <= CYCLE_ADDR;
-        cycle_byte_count_s <= address_byte_count_s;
+        cycle_byte_count_s <= conv_std_logic_vector(conv_integer(address_byte_count_s), cycle_byte_count_s'length);
         cycle_repeat_s     <= '0';
       elsif (state_s = ST_WRITE_DATA) then
         cycle_kind_s       <= CYCLE_DIN;
@@ -491,29 +491,29 @@ begin
     constant READ_DELAY_CYCLES_C : positive := max_cycles(T_RR_CYCLES_C, T_WHR_CYCLES_C);
   begin
     if (rst_ni = '0') then
-      delay_timer_s <= 0;
+      delay_timer_s <= (others => '0');
     elsif (rising_edge(clk_i)) then
       if (state_s = ST_AFTER_ADDRESS and address_delay_needed_s = '1') then
         if (command_s = ONFI_CHANGE_WRITE_COLUMN) then
-          delay_timer_s <= T_CCS_CYCLES_C;
+          delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C, delay_timer_s'length);
         else
-          delay_timer_s <= T_ADL_CYCLES_C;
+          delay_timer_s <= conv_std_logic_vector(T_ADL_CYCLES_C, delay_timer_s'length);
         end if;
       elsif (command_read_delay_s = '1') then
         if (command_s = ONFI_CHANGE_READ_COLUMN) then
-          delay_timer_s <= T_CCS_CYCLES_C;
+          delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C, delay_timer_s'length);
         else
-          delay_timer_s <= READ_DELAY_CYCLES_C;
+          delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C, delay_timer_s'length);
         end if;
       elsif (rb_ready_seen_s = '1' and command_s = ONFI_RESET) then
-        delay_timer_s <= T_ITC_CYCLES_C;
+        delay_timer_s <= conv_std_logic_vector(T_ITC_CYCLES_C, delay_timer_s'length);
       elsif (rb_ready_seen_s = '1' and read_data_requested_s = '1') then
-        delay_timer_s <= READ_DELAY_CYCLES_C;
+        delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C, delay_timer_s'length);
       elsif (read_cycle_selected_s = '1') then
         -- Загружаем tRHW до DOUT. Отсчёт начинается после завершения DOUT.
-        delay_timer_s <= T_RHW_CYCLES_C;
+        delay_timer_s <= conv_std_logic_vector(T_RHW_CYCLES_C, delay_timer_s'length);
       elsif (state_s = ST_TIMING_DELAY and delay_timer_s > 1) then
-        delay_timer_s <= delay_timer_s - 1;
+        delay_timer_s <= delay_timer_s - "0000001";
       end if;
     end if;
   end process delay_timer_clock;

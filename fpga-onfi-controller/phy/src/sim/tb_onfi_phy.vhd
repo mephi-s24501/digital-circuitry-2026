@@ -14,8 +14,6 @@ architecture sim of TbOnfiPhy is
 
   signal clk_50m_s     : std_logic := '0';
   signal clk_logic_s   : std_logic;
-  signal clk_onfi_s    : std_logic;
-  signal clk_onfi_90_s : std_logic;
   signal pll_locked_s  : std_logic;
   signal rst_n_s       : std_logic := '0';
 
@@ -71,8 +69,6 @@ begin
       clk_50m_i     => clk_50m_s,
       areset_i      => not rst_n_s,
       clk_logic_o   => clk_logic_s,
-      clk_onfi_o    => clk_onfi_s,
-      clk_onfi_90_o => clk_onfi_90_s,
       locked_o      => pll_locked_s
     );
 
@@ -129,8 +125,6 @@ begin
     )
     port map (
       clk_logic_i   => clk_logic_s,
-      clk_onfi_i    => clk_onfi_s,
-      clk_onfi_90_i => clk_onfi_90_s,
       rst_ni        => rst_n_s,
 
       hdr_in_rd_data_i     => ph_hdr_in_rd_data_s,
