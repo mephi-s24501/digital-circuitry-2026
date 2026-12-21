@@ -111,10 +111,10 @@ begin
   dq_datain_h_s <= bus_sync_i.dq_out_h when mode_ss_i = '1' else bus_async_i.dq_out;
   dq_datain_l_s <= bus_sync_i.dq_out_l when mode_ss_i = '1' else bus_async_i.dq_out;
   dq_oe_s       <= bus_sync_i.dq_oe   when mode_ss_i = '1' else bus_async_i.dq_oe;
-  dq_outclock_s <= not clk_onfi_i when mode_ss_i = '1' and
-                                      (bus_sync_i.cle xor bus_sync_i.ale) = '1' else
-                   clk_onfi_i     when mode_ss_i = '1' else
-                   clk_logic_i;
+  dq_outclock_s <=
+    not clk_onfi_i when mode_ss_i = '1' and (bus_sync_i.cle xor bus_sync_i.ale) = '1'
+    else clk_onfi_i when mode_ss_i = '1'
+    else clk_logic_i;
 
   dq_bidir_inst : entity work.ALTDDIO_BIDIR_IP_8
     port map (
