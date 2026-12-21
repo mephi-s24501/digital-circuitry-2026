@@ -40,22 +40,6 @@ package Onfi_Pkg is
   subtype byte_t is std_logic_vector(7 downto 0);
   type byte_array_t is array(natural range <>) of byte_t;
 
-  -- Project Avalon-ST interface configuration.
-  constant AVLST_SYMBOLS_PER_BEAT_C : positive := 8;
-  constant AVLST_LENGTH_WIDTH_C     : positive := 10;
-
-  -- byte_t'length here corresponds to dataBitsPerSymbol in the Avalon-ST specification.
-  subtype avlst_word_t is std_logic_vector(
-    AVLST_SYMBOLS_PER_BEAT_C * byte_t'length - 1 downto 0
-  );
-
-  -- Applies a bit mask to the selected byte lane of the word.
-  function avlst_apply_mask_to_lane(
-    word : avlst_word_t;
-    lane : natural range 0 to AVLST_SYMBOLS_PER_BEAT_C - 1;
-    mask : byte_t
-  ) return avlst_word_t;
-
   type onfi_command_t is (
     ONFI_EMPTY,
     ONFI_ERROR,
@@ -135,6 +119,22 @@ package Onfi_Pkg is
   function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t;
   function internal_id_to_command(id : command_internal_id_t) return onfi_command_t;
 
+  -- Project Avalon-ST interface configuration.
+  constant AVLST_SYMBOLS_PER_BEAT_C : positive := 8;
+  constant AVLST_LENGTH_WIDTH_C     : positive := 10;
+
+  -- byte_t'length here corresponds to dataBitsPerSymbol in the Avalon-ST specification.
+  subtype avlst_word_t is std_logic_vector(
+    AVLST_SYMBOLS_PER_BEAT_C * byte_t'length - 1 downto 0
+  );
+
+  -- Applies a bit mask to the selected byte lane of the word.
+  function avlst_apply_mask_to_lane(
+    word : avlst_word_t;
+    lane : natural range 0 to AVLST_SYMBOLS_PER_BEAT_C - 1;
+    mask : byte_t
+  ) return avlst_word_t;
+
   -- Avalon-ST host headers.
   subtype avlst_length_t is std_logic_vector(AVLST_LENGTH_WIDTH_C - 1 downto 0);
   type avlst_header_words_t is array (0 to 1) of avlst_word_t;
@@ -170,11 +170,11 @@ package Onfi_Pkg is
   end record;
 
   function avlst_encode_request_header(
-    header : avlst_request_header_t
+    h : avlst_request_header_t
   ) return avlst_header_words_t;
 
   function avlst_decode_response_header(
-    words : avlst_header_words_t
+    w : avlst_header_words_t
   ) return avlst_response_header_t;
 
   -- ceil(log2(n))
@@ -183,52 +183,6 @@ package Onfi_Pkg is
 end package Onfi_Pkg;
 
 package body Onfi_Pkg is
-
-  function avlst_apply_mask_to_lane(
-    word : avlst_word_t;
-    lane : natural range 0 to AVLST_SYMBOLS_PER_BEAT_C - 1;
-    mask : byte_t
-  ) return avlst_word_t is
-    variable result_v : avlst_word_t := word;
-    constant OFFSET_C : natural := lane * byte_t'length;
-  begin
-    result_v(OFFSET_C + byte_t'length - 1 downto OFFSET_C) :=
-      word(OFFSET_C + byte_t'length - 1 downto OFFSET_C) and mask;
-
-    return result_v;
-  end function avlst_apply_mask_to_lane;
-
-  function avlst_encode_request_header(
-    header : avlst_request_header_t
-  ) return avlst_header_words_t is
-    variable words_v : avlst_header_words_t := (others => (others => '0'));
-  begin
-    words_v(0)(7 downto 0)   := header.opcode;
-    words_v(0)(23 downto 8)  := header.request_id;
-    words_v(0)(33 downto 24) := header.length;
-
-    words_v(1)(47 downto 0)  := header.address;
-    words_v(1)(55 downto 48) := header.first_mask;
-    words_v(1)(63 downto 56) := header.last_mask;
-
-    return words_v;
-  end function avlst_encode_request_header;
-
-  function avlst_decode_response_header(
-    words : avlst_header_words_t
-  ) return avlst_response_header_t is
-  begin
-    return (
-      opcode     => words(0)(7 downto 0),
-      request_id => words(0)(23 downto 8),
-      length     => words(0)(33 downto 24),
-      error_code => words(0)(41 downto 34),
-      result     => words(1)(7 downto 0),
-      nand_sr    => words(1)(15 downto 8),
-      first_mask => words(1)(23 downto 16),
-      last_mask  => words(1)(31 downto 24)
-    );
-  end function avlst_decode_response_header;
 
   function get_param_page_byte(
     i : natural;
@@ -478,5 +432,52 @@ package body Onfi_Pkg is
         return ONFI_ERROR;
     end case;
   end function;
+
+  function avlst_apply_mask_to_lane(
+    word : avlst_word_t;
+    lane : natural range 0 to AVLST_SYMBOLS_PER_BEAT_C - 1;
+    mask : byte_t
+  ) return avlst_word_t is
+    variable result_v : avlst_word_t := word;
+    constant OFFSET_C : natural := lane * byte_t'length;
+  begin
+    result_v(OFFSET_C + byte_t'length - 1 downto OFFSET_C) :=
+      word(OFFSET_C + byte_t'length - 1 downto OFFSET_C) and mask;
+
+    return result_v;
+  end function avlst_apply_mask_to_lane;
+
+  function avlst_encode_request_header(
+    h : avlst_request_header_t
+  ) return avlst_header_words_t is
+    variable words_v : avlst_header_words_t := (others => (others => '0'));
+  begin
+    words_v(0)(7 downto 0)   := h.opcode;
+    words_v(0)(23 downto 8)  := h.request_id;
+    words_v(0)(33 downto 24) := h.length;
+
+    words_v(1)(47 downto 0)  := h.address;
+    words_v(1)(55 downto 48) := h.first_mask;
+    words_v(1)(63 downto 56) := h.last_mask;
+
+    return words_v;
+  end function avlst_encode_request_header;
+
+  function avlst_decode_response_header(
+    w : avlst_header_words_t
+  ) return avlst_response_header_t is
+  begin
+    return (
+      opcode     => w(0)(7 downto 0),
+      request_id => w(0)(23 downto 8),
+      length     => w(0)(33 downto 24),
+      error_code => w(0)(41 downto 34),
+      result     => w(1)(7 downto 0),
+      nand_sr    => w(1)(15 downto 8),
+      first_mask => w(1)(23 downto 16),
+      last_mask  => w(1)(31 downto 24)
+    );
+  end function avlst_decode_response_header;
+
 
 end package body Onfi_Pkg;
