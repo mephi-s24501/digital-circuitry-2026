@@ -14,10 +14,10 @@ entity AsyncDoutCycleFsm is
     rst_ni : in  std_logic;
 
     start_i : in  std_logic;
-    len_i   : in  natural range 0 to 65535;
+    len_i   : in  std_logic_vector(15 downto 0);
     done_o  : out std_logic;
     error_o : out std_logic;
-    bytes_done_o : out natural range 0 to 65535;
+    bytes_done_o : out std_logic_vector(15 downto 0);
 
     dq_in_i : in  byte_t;
 
@@ -65,9 +65,9 @@ architecture rtl of AsyncDoutCycleFsm is
   );
   signal state_s : fsm_t;
 
-  signal bytes_left_s : natural range 0 to 65535;
-  signal bytes_done_s : natural range 0 to 65535;
-  signal timer_s      : natural range 0 to 255;
+  signal bytes_left_s : std_logic_vector(15 downto 0);
+  signal bytes_done_s : std_logic_vector(15 downto 0);
+  signal timer_s      : std_logic_vector(7 downto 0);
   signal done_s       : std_logic;
   signal bus_s        : onfi_bus_async_t;
 
@@ -138,12 +138,12 @@ begin
   bytes_left_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_left_s <= 0;
+      bytes_left_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and start_i = '1') then
         bytes_left_s <= len_i;
       elsif (byte_complete_cmb_s = '1' and bytes_left_s > 0) then
-        bytes_left_s <= bytes_left_s - 1;
+        bytes_left_s <= bytes_left_s - x"0001";
       end if;
     end if;
   end process bytes_left_clock;
@@ -152,12 +152,12 @@ begin
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_done_s <= 0;
+      bytes_done_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and start_i = '1') then
-        bytes_done_s <= 0;
+        bytes_done_s <= (others => '0');
       elsif (byte_complete_cmb_s = '1') then
-        bytes_done_s <= bytes_done_s + 1;
+        bytes_done_s <= bytes_done_s + x"0001";
       end if;
     end if;
   end process bytes_done_clock;
@@ -166,7 +166,7 @@ begin
   timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      timer_s <= 0;
+      timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
       -- Сначала проверяем, нужно ли загрузить новое значение таймера.
       if (state_s = IDLE_STATE or state_s = DONE_STATE or
@@ -174,18 +174,18 @@ begin
           (state_s = RE_HIGH_STATE and byte_complete_cmb_s = '1' and
            last_byte_cmb_s = '0')) then
         if (state_s = DONE_STATE) then
-          timer_s <= 0;
+          timer_s <= (others => '0');
         elsif (state_s = IDLE_STATE) then
           if (start_i = '1' and zero_len_cmb_s = '0') then
-            timer_s <= T_RP_CYCLES_C;
+            timer_s <= conv_std_logic_vector(T_RP_CYCLES_C, timer_s'length);
           else
-            timer_s <= 0;
+            timer_s <= (others => '0');
           end if;
         elsif (state_s = RE_LOW_STATE) then
-          timer_s <= C_RE_HIGH_CYCLES_C;
+          timer_s <= conv_std_logic_vector(C_RE_HIGH_CYCLES_C, timer_s'length);
         else
           -- Следующий байт: снова выдерживаем tRP.
-          timer_s <= T_RP_CYCLES_C;
+          timer_s <= conv_std_logic_vector(T_RP_CYCLES_C, timer_s'length);
         end if;
       else
         -- Обычный счёт без дублирования по состояниям.

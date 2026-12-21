@@ -250,8 +250,8 @@ begin
         wait until rising_edge(clk_i);
       end loop;
       req_async_o.kind     <= kind;
-      req_async_o.len      <= len;
-      req_async_o.delay_ns <= delay_ns;
+      req_async_o.len      <= conv_std_logic_vector(len, req_async_o.len'length);
+      req_async_o.delay_ns <= conv_std_logic_vector(delay_ns, req_async_o.delay_ns'length);
       req_async_o.repeat   <= rep;
       req_async_o.start    <= '1';
       wait until rising_edge(clk_i);
@@ -281,8 +281,8 @@ begin
         wait until rising_edge(clk_i);
       end loop;
       req_sync_o.kind     <= kind;
-      req_sync_o.len      <= len;
-      req_sync_o.delay_ns <= delay_ns;
+      req_sync_o.len      <= conv_std_logic_vector(len, req_sync_o.len'length);
+      req_sync_o.delay_ns <= conv_std_logic_vector(delay_ns, req_sync_o.delay_ns'length);
       req_sync_o.repeat   <= rep;
       req_sync_o.start    <= '1';
       wait until rising_edge(clk_i);
@@ -377,7 +377,7 @@ begin
       async_cycle(CYCLE_DOUT, len, 0, '0');
       assert rsp_async_i.bytes_done = len
         report "Async DOUT bytes_done: expected " & integer'image(len) &
-               ", got " & integer'image(rsp_async_i.bytes_done)
+               ", got " & integer'image(conv_integer(rsp_async_i.bytes_done))
         severity failure;
       wait for 20 ns;
       -- tRHW: RE# high -> WE# low перед следующей командой.
@@ -437,7 +437,7 @@ begin
       sync_cycle(CYCLE_DOUT, len, 0, rep);
       assert rsp_sync_i.bytes_done = len
         report "Sync DOUT bytes_done: expected " & integer'image(len) &
-               ", got " & integer'image(rsp_sync_i.bytes_done)
+               ", got " & integer'image(conv_integer(rsp_sync_i.bytes_done))
         severity failure;
       wait for 100 ns;
     end procedure;
@@ -739,10 +739,10 @@ begin
     end procedure;
 
   begin
-    req_async_o <= (kind => CYCLE_IDLE, start => '0', len => 0,
-                    delay_ns => 0, repeat => '0');
-    req_sync_o  <= (kind => CYCLE_IDLE, start => '0', len => 0,
-                    delay_ns => 0, repeat => '0');
+    req_async_o <= (kind => CYCLE_IDLE, start => '0', len => (others => '0'),
+                    delay_ns => (others => '0'), repeat => '0');
+    req_sync_o  <= (kind => CYCLE_IDLE, start => '0', len => (others => '0'),
+                    delay_ns => (others => '0'), repeat => '0');
 
     wait until rst_ni = '1';
     -- Дать NAND прийти в себя после включения питания.

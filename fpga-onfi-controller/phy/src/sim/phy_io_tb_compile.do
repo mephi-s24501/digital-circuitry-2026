@@ -70,6 +70,7 @@ vcom -2008 -work work \
 
 # Source synchronous cycles.
 vcom -2008 -work work \
+    $phy/src/cycles/onfi_phase_gen.vhd \
     $phy/src/cycles/sync/sync_cmd_adr_cycle_fsm.vhd \
     $phy/src/cycles/sync/sync_din_cycle_fsm.vhd \
     $phy/src/cycles/sync/sync_dout_cycle_fsm.vhd \

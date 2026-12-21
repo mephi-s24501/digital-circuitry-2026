@@ -13,7 +13,7 @@ entity SyncIdleCycleFsm is
     rst_ni : in  std_logic;
 
     start_i    : in  std_logic;
-    delay_ns_i : in  natural range 0 to 65535;
+    delay_ns_i : in  std_logic_vector(15 downto 0);
     done_o     : out std_logic;
 
     bus_o : out onfi_bus_sync_t
@@ -41,7 +41,7 @@ architecture rtl of SyncIdleCycleFsm is
   );
   signal state_s : fsm_t;
 
-  signal timer_s : natural range 0 to 8192;
+  signal timer_s : std_logic_vector(13 downto 0);
   signal done_s  : std_logic;
 
   signal timer_done_cmb_s : std_logic;
@@ -91,15 +91,15 @@ begin
     end function ns_to_cycles;
   begin
     if (rst_ni = '0') then
-      timer_s <= 0;
+      timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
       -- Сначала проверяем, нужно ли загрузить новое значение таймера.
       if (state_s = DONE_STATE or
           (state_s = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '0')) then
         if (state_s = DONE_STATE) then
-          timer_s <= 0;
+          timer_s <= (others => '0');
         else
-          timer_s <= ns_to_cycles(delay_ns_i);
+          timer_s <= conv_std_logic_vector(ns_to_cycles(conv_integer(delay_ns_i)), timer_s'length);
         end if;
       else
         -- Обычный счёт без дублирования по состояниям.

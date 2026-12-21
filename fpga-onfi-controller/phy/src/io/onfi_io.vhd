@@ -1,5 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 
 library work;
 use work.Onfi_Pkg.all;
@@ -7,14 +9,15 @@ use work.onfi_phy_pkg.all;
 
 -- Физический слой PHY: NAND-пины, BIDIR для DQ/DQS, tri-state,
 -- MUX async/sync и захват входных DQ/DQS.
+-- Вся логика работает от clk_logic_i (100 МГц); фаза NAND CLK (10 МГц)
+-- задаётся счётчиком phase_i, а ALTDDIO всегда тактируются clk_logic_i.
 entity OnfiIo is
   port (
-    -- Клоки и ресет.
+    -- Клок и фаза NAND-такта.
     clk_logic_i   : in  std_logic;
-    clk_onfi_i    : in  std_logic;
-    clk_onfi_90_i : in  std_logic;
-    clk_en_i      : in  std_logic;
     rst_ni        : in  std_logic;
+    phase_i       : in  std_logic_vector(3 downto 0);
+    nand_clk_i    : in  std_logic;
 
     -- Текущий режим и управление NAND.
     -- mode_ss_i: 0 = async, 1 = source synchronous (только выбор MUX).
@@ -51,7 +54,6 @@ architecture rtl of OnfiIo is
   signal dq_datain_h_s  : byte_t;
   signal dq_datain_l_s  : byte_t;
   signal dq_oe_s        : std_logic;
-  signal dq_outclock_s  : std_logic;
   signal dq_dataout_h_s : byte_t;
   signal dq_dataout_l_s : byte_t;
 
@@ -59,16 +61,26 @@ architecture rtl of OnfiIo is
   signal dqs_datain_h_s  : std_logic_vector(0 downto 0);
   signal dqs_datain_l_s  : std_logic_vector(0 downto 0);
   signal dqs_oe_s        : std_logic;
-  signal dqs_outclock_s  : std_logic;
   signal dqs_dataout_h_s : std_logic_vector(0 downto 0);
   signal dqs_dataout_l_s : std_logic_vector(0 downto 0);
 
-  -- Sync CLE/ALE/W/R# are registered on the same clock edge as the SDR data
-  -- launch so that they change synchronously to clk_onfi and satisfy tCALS
-  -- before the rising edge on which NAND samples command/address.
+  -- Sync CLE/ALE/W/R# регистрируются на границе phase 4 -> 5
+  -- (эквивалент falling edge NAND CLK), чтобы быть стабильными к rising.
   signal cle_sync_s : std_logic;
   signal ale_sync_s : std_logic;
   signal wr_sync_s  : std_logic;
+
+  -- Защёлки для преобразования 10 МГц DDR/SDR-потока в форму,
+  -- которую выдаёт ALTDDIO с outclock = clk_logic_i.
+  signal dq_h_latched_s  : byte_t;
+  signal dq_l_latched_s  : byte_t;
+  signal sdr_byte_s      : byte_t;
+  signal dqs_h_latched_s : std_logic;
+  signal dqs_l_latched_s : std_logic;
+
+  signal sync_sdr_s    : std_logic;
+  signal dq_serial_s   : byte_t;
+  signal dqs_serial_s  : std_logic;
 
 begin
 
@@ -80,41 +92,107 @@ begin
   -- Управляющие сигналы NAND:
   -- async — WE#/RE# и CLE/ALE из bus_async;
   -- sync  — CLK/W/R# и CLE/ALE из bus_sync.
-  -- В sync CLE/ALE/W/R# регистрируются на падающем фронте clk_onfi, чтобы
-  -- меняться одновременно и быть стабильными до rising-фронта выборки NAND.
   cle_o  <= bus_async_i.cle  when mode_ss_i = '0' else cle_sync_s;
   ale_o  <= bus_async_i.ale  when mode_ss_i = '0' else ale_sync_s;
 
-  sync_ctrl_process : process (clk_onfi_i, rst_ni)
+  sync_ctrl_process : process (clk_logic_i, rst_ni)
   begin
     if rst_ni = '0' then
       cle_sync_s <= '0';
       ale_sync_s <= '0';
       wr_sync_s  <= '1';
-    elsif falling_edge(clk_onfi_i) then
-      cle_sync_s <= bus_sync_i.cle;
-      ale_sync_s <= bus_sync_i.ale;
-      wr_sync_s  <= bus_sync_i.wr;
+    elsif rising_edge(clk_logic_i) then
+      if phase_i = 4 then
+        cle_sync_s <= bus_sync_i.cle;
+        ale_sync_s <= bus_sync_i.ale;
+        wr_sync_s  <= bus_sync_i.wr;
+      end if;
     end if;
   end process;
 
-  -- clk_en_i parks CLK high while CE# is high (ONFI 2.0, 2.6.1).
-  we_n_o <= bus_async_i.we_n when mode_ss_i = '0' else (clk_onfi_i or not clk_en_i);
+  we_n_o <= bus_async_i.we_n when mode_ss_i = '0' else nand_clk_i;
   re_n_o <= bus_async_i.re_n when mode_ss_i = '0' else wr_sync_s;
 
-  -- DQ:
-  -- async — SDR, один и тот же байт на оба фронта clk_logic;
-  -- sync  — DDR, два разных байта на фронтах clk_onfi.
-  -- Вход всегда защёлкивается на clk_logic, чтобы работать oversampling.
-  -- CMD/ADDR в sync идут по падающему фронту clk_onfi (NAND сэмплирует
-  -- на следующем rising). DIN — DDR, поэтому там нужен обычный clk_onfi.
-  dq_datain_h_s <= bus_sync_i.dq_out_h when mode_ss_i = '1' else bus_async_i.dq_out;
-  dq_datain_l_s <= bus_sync_i.dq_out_l when mode_ss_i = '1' else bus_async_i.dq_out;
+  -- Захват sync-байт в моменты, эквивалентные фронтам старого outclock:
+  -- phase 9 -> 0 — rising NAND CLK (DQ h/l);
+  -- phase 4 -> 5 — falling NAND CLK (SDR-байт);
+  -- phase 2 -> 3 — опорный DQS со сдвигом 30 нс.
+  sync_output_latch_clock : process (clk_logic_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      dq_h_latched_s  <= x"FF";
+      dq_l_latched_s  <= x"FF";
+      sdr_byte_s      <= x"FF";
+      dqs_h_latched_s <= '0';
+      dqs_l_latched_s <= '0';
+    elsif rising_edge(clk_logic_i) then
+      if mode_ss_i = '1' then
+        if phase_i = 9 then
+          dq_h_latched_s <= bus_sync_i.dq_out_h;
+          dq_l_latched_s <= bus_sync_i.dq_out_l;
+        end if;
+        if phase_i = 4 then
+          sdr_byte_s <= bus_sync_i.dq_out_h;
+        end if;
+        if phase_i = 2 then
+          dqs_h_latched_s <= bus_sync_i.dqs_out_h;
+          dqs_l_latched_s <= bus_sync_i.dqs_out_l;
+        end if;
+      end if;
+    end if;
+  end process;
+
+  -- SDR CMD/ADDR: байт меняется на фазе 5 (падение NAND CLK)
+  -- и удерживается до следующего падения.
+  sync_sdr_s <= '1' when mode_ss_i = '1' and
+                         (bus_sync_i.cle xor bus_sync_i.ale) = '1'
+                else '0';
+
+  sync_dq_comb : process (mode_ss_i, phase_i, sync_sdr_s, bus_sync_i,
+                          dq_h_latched_s, dq_l_latched_s, sdr_byte_s)
+  begin
+    if mode_ss_i = '0' then
+      dq_serial_s <= (others => '0');
+    elsif sync_sdr_s = '1' then
+      if phase_i = 4 then
+        dq_serial_s <= bus_sync_i.dq_out_h;
+      else
+        dq_serial_s <= sdr_byte_s;
+      end if;
+    else
+      -- DDR: h — первая половина периода NAND CLK (phase 0..4),
+      -- l — вторая (phase 5..9).
+      if phase_i = 9 then
+        dq_serial_s <= bus_sync_i.dq_out_h;
+      elsif phase_i <= 3 then
+        dq_serial_s <= dq_h_latched_s;
+      else
+        dq_serial_s <= dq_l_latched_s;
+      end if;
+    end if;
+  end process;
+
+  -- DQS: опорный фронт сдвинут на 30 нс (phase 3), high-полупериод
+  -- phase 3..7, low — phase 8..2. В async DQS удерживается в '1'.
+  sync_dqs_comb : process (mode_ss_i, phase_i, bus_sync_i,
+                           dqs_h_latched_s, dqs_l_latched_s)
+  begin
+    if mode_ss_i = '0' then
+      dqs_serial_s <= '1';
+    elsif phase_i = 2 then
+      dqs_serial_s <= bus_sync_i.dqs_out_h;
+    elsif phase_i >= 3 and phase_i <= 6 then
+      dqs_serial_s <= dqs_h_latched_s;
+    else
+      dqs_serial_s <= dqs_l_latched_s;
+    end if;
+  end process;
+
+  -- DQ: async — SDR, один и тот же байт на оба фронта clk_logic;
+  -- sync  — сериализованный поток (SDR CMD/ADDR или DDR DIN).
+  dq_datain_h_s <= bus_async_i.dq_out when mode_ss_i = '0' else dq_serial_s;
+  dq_datain_l_s <= bus_async_i.dq_out when mode_ss_i = '0' else dq_serial_s;
   dq_oe_s       <= bus_sync_i.dq_oe   when mode_ss_i = '1' else bus_async_i.dq_oe;
-  dq_outclock_s <=
-    not clk_onfi_i when mode_ss_i = '1' and (bus_sync_i.cle xor bus_sync_i.ale) = '1'
-    else clk_onfi_i when mode_ss_i = '1'
-    else clk_logic_i;
 
   dq_bidir_inst : entity work.ALTDDIO_BIDIR_IP_8
     port map (
@@ -124,7 +202,7 @@ begin
       inclock    => clk_logic_i,
       inclocken  => '1',
       oe         => dq_oe_s,
-      outclock   => dq_outclock_s,
+      outclock   => clk_logic_i,
       outclocken => '1',
       dataout_h  => dq_dataout_h_s,
       dataout_l  => dq_dataout_l_s,
@@ -134,14 +212,10 @@ begin
   dq_in_h_o <= dq_dataout_h_s;
   dq_in_l_o <= dq_dataout_l_s;
 
-  -- DQS:
-  -- async — держим в 1 (ONFI §4.1.1);
-  -- sync  — dqs_out_h/l задаёт паттерн, dqs_oe разрешает выход.
-  -- outclock = clk_onfi_90 даёт сдвиг фронтов DQS относительно DQ.
-  dqs_datain_h_s(0) <= '1'                 when mode_ss_i = '0' else bus_sync_i.dqs_out_h;
-  dqs_datain_l_s(0) <= '1'                 when mode_ss_i = '0' else bus_sync_i.dqs_out_l;
-  dqs_oe_s          <= '1'                 when mode_ss_i = '0' else bus_sync_i.dqs_oe;
-  dqs_outclock_s    <= clk_logic_i         when mode_ss_i = '0' else clk_onfi_90_i;
+  -- DQS: в sync уровень задаётся сериализатором, в async — '1'.
+  dqs_datain_h_s(0) <= dqs_serial_s;
+  dqs_datain_l_s(0) <= dqs_serial_s;
+  dqs_oe_s          <= '1' when mode_ss_i = '0' else bus_sync_i.dqs_oe;
 
   dqs_bidir_inst : entity work.ALTDDIO_BIDIR_IP_1
     port map (
@@ -150,7 +224,7 @@ begin
       datain_l  => dqs_datain_l_s,
       inclock   => clk_logic_i,
       oe        => dqs_oe_s,
-      outclock  => dqs_outclock_s,
+      outclock  => clk_logic_i,
       dataout_h => dqs_dataout_h_s,
       dataout_l => dqs_dataout_l_s,
       padio     => dqs_io

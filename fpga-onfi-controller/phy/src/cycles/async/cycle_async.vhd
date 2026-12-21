@@ -48,10 +48,10 @@ architecture rtl of CycleAsync is
   signal state_s : fsm_t;
 
   signal kind_s       : onfi_cycle_t;
-  signal len_s        : natural range 0 to 65535;
-  signal delay_ns_s   : natural range 0 to 65535;
+  signal len_s        : std_logic_vector(15 downto 0);
+  signal delay_ns_s   : std_logic_vector(15 downto 0);
   signal error_s      : std_logic;
-  signal bytes_done_s : natural range 0 to 65535;
+  signal bytes_done_s : std_logic_vector(15 downto 0);
   signal done_s       : std_logic;
 
   -- Start-импульсы подавтоматов.
@@ -81,7 +81,7 @@ architecture rtl of CycleAsync is
   signal rx_data_dout_s  : byte_t;
   signal rx_valid_dout_s : std_logic;
   signal error_dout_s    : std_logic;
-  signal bytes_dout_s    : natural range 0 to 65535;
+  signal bytes_dout_s    : std_logic_vector(15 downto 0);
 
   signal sub_done_cmb_s    : std_logic;
   signal active_cmd_cmb_s  : std_logic;
@@ -178,8 +178,8 @@ begin
   begin
     if (rst_ni = '0') then
       kind_s     <= CYCLE_IDLE;
-      len_s      <= 0;
-      delay_ns_s <= 0;
+      len_s      <= (others => '0');
+      delay_ns_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and req_i.start = '1') then
         kind_s     <= req_i.kind;
@@ -211,15 +211,15 @@ begin
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_done_s <= 0;
+      bytes_done_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE and req_i.start = '1') then
-        bytes_done_s <= 0;
+        bytes_done_s <= (others => '0');
       elsif (state_s = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
         if (kind_s = CYCLE_DOUT) then
           bytes_done_s <= bytes_dout_s;
         else
-          bytes_done_s <= 0;
+          bytes_done_s <= (others => '0');
         end if;
       end if;
     end if;

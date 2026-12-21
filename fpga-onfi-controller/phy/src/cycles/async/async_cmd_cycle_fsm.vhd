@@ -62,7 +62,7 @@ architecture rtl of AsyncCmdCycleFsm is
   signal state_s : fsm_t;
 
   signal cmd_byte_s : byte_t;
-  signal timer_s    : natural range 0 to 255;
+  signal timer_s    : std_logic_vector(7 downto 0);
   signal tx_ready_s : std_logic;
   signal done_s     : std_logic;
   signal bus_s      : onfi_bus_async_t;
@@ -134,19 +134,19 @@ begin
   timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      timer_s <= 0;
+      timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_s = IDLE_STATE or state_s = DONE_STATE or
           (state_s = LOAD_STATE and tx_fire_cmb_s = '1') or
           timer_done_cmb_s = '1') then
         if (state_s = IDLE_STATE or state_s = DONE_STATE) then
-          timer_s <= 0;
+          timer_s <= (others => '0');
         elsif (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
-          timer_s <= C_SETUP_CYCLES_C;
+          timer_s <= conv_std_logic_vector(C_SETUP_CYCLES_C, timer_s'length);
         elsif (state_s = SETUP_STATE) then
-          timer_s <= T_WP_CYCLES_C;
+          timer_s <= conv_std_logic_vector(T_WP_CYCLES_C, timer_s'length);
         elsif (state_s = ACTIVE_STATE) then
-          timer_s <= C_HOLD_CYCLES_C;
+          timer_s <= conv_std_logic_vector(C_HOLD_CYCLES_C, timer_s'length);
         end if;
       else
         if (timer_s > 1) then

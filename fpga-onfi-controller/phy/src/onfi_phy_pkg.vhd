@@ -32,8 +32,8 @@ package onfi_phy_pkg is
   type onfi_cycle_req_t is record
     kind     : onfi_cycle_t;  -- какой цикл выполнять
     start    : std_logic;     -- импульс запуска на один такт
-    len      : natural range 0 to 65535;  -- байт для CMD/ADDR/DIN/DOUT
-    delay_ns : natural range 0 to 65535;  -- пауза в нс для CYCLE_IDLE
+    len      : std_logic_vector(15 downto 0);  -- байт для CMD/ADDR/DIN/DOUT
+    delay_ns : std_logic_vector(15 downto 0);  -- пауза в нс для CYCLE_IDLE
     repeat   : std_logic;     -- sync Repeat Bytes: D0 D0 D1 D1...
   end record;
 
@@ -42,7 +42,7 @@ package onfi_phy_pkg is
     ready      : std_logic;  -- движок в IDLE и готов принять start
     done       : std_logic;  -- импульс завершения на один такт
     error      : std_logic;  -- ошибка цикла (timeout/DQS/недобор данных)
-    bytes_done : natural range 0 to 65535;  -- сколько байт реально обработано
+    bytes_done : std_logic_vector(15 downto 0);  -- сколько байт реально обработано
   end record;
 
   -- Пиновое состояние async-цикла для OnfiIo.
@@ -60,11 +60,11 @@ package onfi_phy_pkg is
     cle       : std_logic;  -- CLE
     ale       : std_logic;  -- ALE
     wr        : std_logic;  -- W/R#: 1 — PHY, 0 — NAND
-    dq_out_h  : byte_t;     -- байт на передний фронт clk_onfi
-    dq_out_l  : byte_t;     -- байт на задний фронт clk_onfi
+    dq_out_h  : byte_t;     -- байт на первой половине периода NAND CLK
+    dq_out_l  : byte_t;     -- байт на второй половине периода NAND CLK
     dq_oe     : std_logic;  -- 1 — DQ выход, 0 — DQ вход/Hi-Z
-    dqs_out_h : std_logic;  -- уровень DQS на передний фронт clk_onfi_90
-    dqs_out_l : std_logic;  -- уровень DQS на задний фронт clk_onfi_90
+    dqs_out_h : std_logic;  -- уровень DQS на первой половине периода NAND CLK
+    dqs_out_l : std_logic;  -- уровень DQS на второй половине периода NAND CLK
     dqs_oe    : std_logic;  -- 1 — DQS выход, 0 — DQS вход/Hi-Z
   end record;
 
