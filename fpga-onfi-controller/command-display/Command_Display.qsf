@@ -82,6 +82,7 @@ set_global_assignment -name NUM_PARALLEL_PROCESSORS 12
 
 
 
+set_global_assignment -name VHDL_FILE ip/debounce.vhd
 set_global_assignment -name VHDL_FILE ip/i2c_master_flow_mmode_behavior.vhd
 set_global_assignment -name VHDL_FILE Onfi_Pkg.vhd
 set_global_assignment -name VHDL_FILE Command_Display_Pkg.vhd
