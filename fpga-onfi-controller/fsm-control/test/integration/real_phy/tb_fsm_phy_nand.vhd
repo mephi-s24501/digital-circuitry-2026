@@ -2,7 +2,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 library nand_sim;
 
--- Model adapter mirrors the PHY team's TbOnfiPhy. NAND files stay external.
+-- Адаптер модели повторяет TbOnfiPhy команды PHY. Файлы NAND остаются внешними.
 entity tb_fsm_phy_nand is
 end entity;
 
@@ -17,7 +17,7 @@ architecture sim of tb_fsm_phy_nand is
   signal dq_s : std_logic_vector(7 downto 0);
   signal dqs_s : std_logic_vector(0 downto 0);
 begin
-  rb_n_s <= 'H'; -- NAND R/B# is open drain.
+  rb_n_s <= 'H'; -- Выход NAND R/B# имеет открытый сток.
   harness : entity work.tb_fsm_real_phy
     port map (
       nand_ce_n_o => ce_n_s,

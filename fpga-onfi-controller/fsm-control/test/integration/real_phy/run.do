@@ -1,4 +1,4 @@
-# Inputs are absolute paths supplied by run_questa.sh.
+# Абсолютные пути передаются скриптом run_questa.sh.
 onerror {quit -code 1 -f}
 vmap -c
 vlib work
