@@ -23,7 +23,7 @@ architecture Test of AvalonStreamInput_regression_tb is
   signal Input_s : Word_t := (others => '0');
   signal Ready_s : std_logic;
   signal DataFull_s : std_logic := '0';
-  signal HdrTwoSlots_s, ErrTwoSlots_s : std_logic := '1';
+  signal HdrUsedWords_s, ErrUsedWords_s : std_logic_vector(4 downto 0) := (others => '0');
   signal DataOut_s, HdrOut_s, ErrOut_s : Word_t;
   signal DataWe_s, HdrWe_s, ErrWe_s : std_logic;
 
@@ -71,17 +71,17 @@ begin
       data_fifo_full_i => DataFull_s,
       data_fifo_write_data_o => DataOut_s,
       data_fifo_write_en_o => DataWe_s,
-      hdr_fifo_two_slots_i => HdrTwoSlots_s,
+      hdr_fifo_wr_usedw_i => HdrUsedWords_s,
       hdr_fifo_write_data_o => HdrOut_s,
       hdr_fifo_write_en_o => HdrWe_s,
-      err_fifo_two_slots_i => ErrTwoSlots_s,
+      err_fifo_wr_usedw_i => ErrUsedWords_s,
       err_fifo_write_data_o => ErrOut_s,
       err_fifo_write_en_o => ErrWe_s
     );
 
   -- External stimulus must come from the same clock as the DUT.
   P_INPUT_TIMING : process (ResetN_s, Valid_s, Sop_s, Eop_s, Input_s,
-                            DataFull_s, HdrTwoSlots_s, ErrTwoSlots_s)
+                            DataFull_s, HdrUsedWords_s, ErrUsedWords_s)
   begin
     if now > 0 ns then
       assert Clk_s = '1' and Clk_s'last_event = 0 ns
@@ -211,7 +211,7 @@ begin
         severity failure;
     end loop;
 
-    HdrTwoSlots_s <= '0';
+    HdrUsedWords_s <= std_logic_vector(to_unsigned(15, HdrUsedWords_s'length));
     SendWord(Header1(16#A5#), '0', '1');
     for Cycle in 1 to 12 loop
       Tick;
@@ -219,13 +219,13 @@ begin
         report "One free HeaderFIFO slot must block the pair without blocking the host"
         severity failure;
     end loop;
-    HdrTwoSlots_s <= '1';
+    HdrUsedWords_s <= std_logic_vector(to_unsigned(14, HdrUsedWords_s'length));
     while Checked_v = CheckedBefore_v loop Tick; end loop;
-    HdrTwoSlots_s <= '0';
+    HdrUsedWords_s <= std_logic_vector(to_unsigned(15, HdrUsedWords_s'length));
     Tick;
     assert Checked_v = CheckedBefore_v + 2
       report "Word1 must use the reserved slot on the next edge" severity failure;
-    HdrTwoSlots_s <= '1';
+    HdrUsedWords_s <= std_logic_vector(to_unsigned(0, HdrUsedWords_s'length));
     Drain;
     report "PASS: header register selection across an empty FIFO and HeaderFIFO stalls";
 
@@ -305,19 +305,19 @@ begin
     SendWord(Payload(600), '0', '0');
     SendWord(Payload(601), '0', '1');
     CheckedBefore_v := Checked_v;
-    ErrTwoSlots_s <= '0';
+    ErrUsedWords_s <= std_logic_vector(to_unsigned(15, ErrUsedWords_s'length));
     for Cycle in 1 to 12 loop
       Tick;
       assert Checked_v = CheckedBefore_v
         report "One free ErrorFIFO slot must block the pair" severity failure;
     end loop;
-    ErrTwoSlots_s <= '1';
+    ErrUsedWords_s <= std_logic_vector(to_unsigned(14, ErrUsedWords_s'length));
     while Checked_v = CheckedBefore_v loop Tick; end loop;
-    ErrTwoSlots_s <= '0';
+    ErrUsedWords_s <= std_logic_vector(to_unsigned(15, ErrUsedWords_s'length));
     Tick;
     assert Checked_v = CheckedBefore_v + 2
       report "Error Word1 must use the reserved slot on the next edge" severity failure;
-    ErrTwoSlots_s <= '1';
+    ErrUsedWords_s <= std_logic_vector(to_unsigned(0, ErrUsedWords_s'length));
     SendHeaders(Header0(16#80#, 8), Header1(16#03#, 16#0F#), true);
     SendWord(Payload(602), '0', '1');
     SendHeaders(Header0(16#80#, 0), Header1(16#55#), false);
@@ -349,7 +349,7 @@ begin
 
     -- Block the parser and fill all 512 input cells with three maximum packets and one shorter packet.
     ResetDut;
-    ErrTwoSlots_s <= '0';
+    ErrUsedWords_s <= std_logic_vector(to_unsigned(16, ErrUsedWords_s'length));
     CheckedBefore_v := Checked_v;
     AcceptedBefore_v := InputTransfers_v;
     for Packet in 0 to 3 loop
@@ -380,7 +380,7 @@ begin
       Tick;
       assert InputTransfers_v = AcceptedBefore_v report "Accepted input while FIFO was full" severity failure;
     end loop;
-    ErrTwoSlots_s <= '1';
+    ErrUsedWords_s <= std_logic_vector(to_unsigned(0, ErrUsedWords_s'length));
     while InputTransfers_v = AcceptedBefore_v loop Tick; end loop;
     Valid_s <= '0';
     SendWord(Header1(0), '0', '1');
