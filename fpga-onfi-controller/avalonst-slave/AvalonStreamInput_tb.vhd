@@ -8,65 +8,76 @@ end entity;
 
 architecture Test of AvalonStreamInput_tb is
   subtype Word_t is std_logic_vector(63 downto 0);
-  type Scenario_t is (READ_REQUEST, WRITE_REQUEST, INVALID_MASK_REQUEST);
+  type scenario_t is (READ_REQUEST, WRITE_REQUEST, INVALID_MASK_REQUEST);
 
   -- Word0[7:0] = opcode, Word0[33:24] = LENGTH in bytes.
   -- Word1: LAST_MASK[63:56], FIRST_MASK[55:48], ADDRESS[47:0].
-  constant ReadWord0_c  : Word_t := x"0000000008000000";
-  constant ReadWord1_c  : Word_t := x"0000123456789ABC";
-  constant WriteWord0_c : Word_t := x"0000000010000080";
-  constant WriteWord1_c : Word_t := x"FFFF123456789ABC";
-  constant InvalidMaskWord0_c : Word_t := x"0000000010BEEF80";
-  constant InvalidMaskWord1_c : Word_t := x"FF55FEDCBA987654";
-  constant ExpectedMaskErrorWord0_c : Word_t := x"0000001410BEEF80";
-  constant Data0_c      : Word_t := x"1111111111111111";
-  constant Data1_c      : Word_t := x"2222222222222222";
+  constant READWORD0_C  : Word_t := x"0000000008000000";
+  constant READWORD1_C  : Word_t := x"0000123456789ABC";
+  constant WRITEWORD0_C : Word_t := x"0000000010000080";
+  constant WRITEWORD1_C : Word_t := x"FFFF123456789ABC";
+  constant INVALIDMASKWORD0_C : Word_t := x"0000000010BEEF80";
+  constant INVALIDMASKWORD1_C : Word_t := x"FF55FEDCBA987654";
+  constant EXPECTEDMASKERRORWORD0_C : Word_t := x"0000001410BEEF80";
+  constant DATA0_C      : Word_t := x"1111111111111111";
+  constant DATA1_C      : Word_t := x"2222222222222222";
 
-  signal Clk_s : std_logic := '0';
-  signal ResetN_s, Valid_s, Sop_s, Eop_s : std_logic := '0';
-  signal Input_s : Word_t := (others => '0');
-  signal Ready_s : std_logic;
-  signal DataOut_s, HdrOut_s, ErrOut_s : Word_t;
-  signal DataWe_s, HdrWe_s, ErrWe_s : std_logic;
+  signal clk_s : std_logic := '0';
+  signal resetn_s : std_logic := '0';
+  signal valid_s : std_logic := '0';
+  signal sop_s : std_logic := '0';
+  signal eop_s : std_logic := '0';
+  signal input_s : Word_t := (others => '0');
+  signal ready_s : std_logic;
+  signal dataout_s : Word_t;
+  signal hdrout_s : Word_t;
+  signal errout_s : Word_t;
+  signal datawe_s : std_logic;
+  signal hdrwe_s : std_logic;
+  signal errwe_s : std_logic;
 begin
-  Clk_s <= not Clk_s after 5 ns;
+  clk_s <= not clk_s after 5 ns;
 
-  DUT : entity work.avalon_stream_input
+  dut : entity work.avalon_stream_input
     port map (
-      sys_clock_i => Clk_s,
-      sys_reset_ni => ResetN_s,
-      avl_st_data_i => Input_s,
-      avl_st_valid_i => Valid_s,
-      avl_st_start_of_packet_i => Sop_s,
-      avl_st_end_of_packet_i => Eop_s,
+      sys_clock_i => clk_s,
+      sys_reset_ni => resetn_s,
+      avl_st_data_i => input_s,
+      avl_st_valid_i => valid_s,
+      avl_st_start_of_packet_i => sop_s,
+      avl_st_end_of_packet_i => eop_s,
       avl_st_ready_o => ready_s,
       data_fifo_full_i => '0',
-      data_fifo_write_data_o => DataOut_s,
-      data_fifo_write_en_o => DataWe_s,
+      data_fifo_write_data_o => dataout_s,
+      data_fifo_write_en_o => datawe_s,
       hdr_fifo_wr_usedw_i => (others => '0'),
-      hdr_fifo_write_data_o => HdrOut_s,
-      hdr_fifo_write_en_o => HdrWe_s,
+      hdr_fifo_write_data_o => hdrout_s,
+      hdr_fifo_write_en_o => hdrwe_s,
       err_fifo_wr_usedw_i => (others => '0'),
-      err_fifo_write_data_o => ErrOut_s,
-      err_fifo_write_en_o => ErrWe_s
+      err_fifo_write_data_o => errout_s,
+      err_fifo_write_en_o => errwe_s
     );
 
   -- External stimulus must come from the same clock as the DUT.
-  P_INPUT_TIMING : process (ResetN_s, Valid_s, Sop_s, Eop_s, Input_s)
+  p_input_timing : process (resetn_s, valid_s, sop_s, eop_s, input_s)
   begin
     if now > 0 ns then
-      if not (Clk_s = '1' and Clk_s'last_event = 0 ns) then
+      if not (clk_s = '1' and clk_s'last_event = 0 ns) then
         report "External stimulus changed outside the rising edge of Clk_s" severity failure;
       end if;
     end if;
-  end process P_INPUT_TIMING;
+  end process p_input_timing;
 
-  P_TEST : process
-    variable ExpectedWord0_v, ExpectedWord1_v : Word_t;
-    variable Scenario_v : Scenario_t := READ_REQUEST;
-    variable ExpectedPayloadWords_v : natural := 0;
-    variable AcceptedInputWords_v, AcceptedPayloadWords_v : natural := 0;
-    variable WrittenDataWords_v, WrittenHeaderWords_v, WrittenErrorWords_v : natural := 0;
+  p_test : process
+    variable expectedword0_v : Word_t;
+    variable expectedword1_v : Word_t;
+    variable scenario_v : Scenario_t := READ_REQUEST;
+    variable expectedpayloadwords_v : natural := 0;
+    variable acceptedinputwords_v : natural := 0;
+    variable acceptedpayloadwords_v : natural := 0;
+    variable writtendatawords_v : natural := 0;
+    variable writtenheaderwords_v : natural := 0;
+    variable writtenerrorwords_v : natural := 0;
 
     procedure StartScenario(Scenario : Scenario_t; Word0, Word1 : Word_t;
                             PayloadWords : natural) is
@@ -84,7 +95,7 @@ begin
     end procedure;
 
     procedure Tick is
-      variable Length_v : natural;
+      variable length_v : natural;
     begin
       wait until rising_edge(Clk_s);
       if ErrWe_s = '1' then
@@ -107,10 +118,10 @@ begin
 
       if Valid_s = '1' and Ready_s = '1' then
         if AcceptedInputWords_v = 0 then
-          Length_v := to_integer(unsigned(Input_s(33 downto 24)));
+          length_v := to_integer(unsigned(Input_s(33 downto 24)));
           report "IN  Word0=0x" & to_hstring(Input_s) &
                  "  OPCODE=0x" & to_hstring(Input_s(7 downto 0)) &
-                 "  LENGTH=" & integer'image(Length_v) & " bytes";
+                 "  LENGTH=" & integer'image(length_v) & " bytes";
         elsif AcceptedInputWords_v = 1 then
           if Scenario_v = READ_REQUEST then
             report "IN  Word1=0x" & to_hstring(Input_s) & "  Masks not used for READ";
@@ -190,27 +201,27 @@ begin
     end procedure;
 
     procedure CheckScenario is
-      variable ExpectedDataWrites_v : natural := ExpectedPayloadWords_v;
-      variable ExpectedHeaderWrites_v : natural := 2;
-      variable ExpectedErrorWrites_v : natural := 0;
+      variable expecteddatawrites_v : natural := ExpectedPayloadWords_v;
+      variable expectedheaderwrites_v : natural := 2;
+      variable expectederrorwrites_v : natural := 0;
     begin
       if Scenario_v = INVALID_MASK_REQUEST then
-        ExpectedDataWrites_v := 0;
-        ExpectedHeaderWrites_v := 0;
-        ExpectedErrorWrites_v := 2;
+        expecteddatawrites_v := 0;
+        expectedheaderwrites_v := 0;
+        expectederrorwrites_v := 2;
       end if;
 
       for Cycle in 1 to 16 loop
         Tick;
-        exit when WrittenDataWords_v = ExpectedDataWrites_v and
-                  WrittenHeaderWords_v = ExpectedHeaderWrites_v and
-                  WrittenErrorWords_v = ExpectedErrorWrites_v;
+        exit when WrittenDataWords_v = expecteddatawrites_v and
+                  WrittenHeaderWords_v = expectedheaderwrites_v and
+                  WrittenErrorWords_v = expectederrorwrites_v;
       end loop;
       if not (AcceptedInputWords_v = 2 + ExpectedPayloadWords_v and
               AcceptedPayloadWords_v = ExpectedPayloadWords_v and
-              WrittenDataWords_v = ExpectedDataWrites_v and
-              WrittenHeaderWords_v = ExpectedHeaderWrites_v and
-              WrittenErrorWords_v = ExpectedErrorWrites_v) then
+              WrittenDataWords_v = expecteddatawrites_v and
+              WrittenHeaderWords_v = expectedheaderwrites_v and
+              WrittenErrorWords_v = expectederrorwrites_v) then
         report "Wrong number of accepted or written words" severity failure;
       end if;
       report "PASS " & Scenario_t'image(Scenario_v) &
@@ -225,7 +236,7 @@ begin
     end procedure;
   begin
     for Cycle in 1 to 2 loop Tick; end loop;
-    ResetN_s <= '1';
+    resetn_s <= '1';
 
     StartScenario(READ_REQUEST, ReadWord0_c, ReadWord1_c, 0);
     report "=== 1. READ: request 8 bytes, send only Word0 and Word1 ===";
@@ -253,12 +264,12 @@ begin
     report "ALL TESTS PASSED";
     stop;
     wait;
-  end process P_TEST;
+  end process p_test;
 
-  P_TIMEOUT : process
+  p_timeout : process
   begin
     wait for 2 us;
     report "Testbench watchdog timeout" severity failure;
     wait;
-  end process P_TIMEOUT;
+  end process p_timeout;
 end architecture Test;
