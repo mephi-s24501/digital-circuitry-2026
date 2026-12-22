@@ -245,7 +245,7 @@ begin
               expected_words_v := 1;
             elsif hdr_in_s(15 downto 0) = x"0020" then
               expected_header_v := x"00000A6510800020";
-              expected_payload_v := (x"0302000000000012", x"0000000000000504");
+              expected_payload_v := (x"0302010000000012", x"0000000000000004");
               expected_words_v := 2;
             else
               expected_header_v := x"0000026510800041";
@@ -287,11 +287,11 @@ begin
               response_bytes_v := 1;
             elsif hdr_in_s(15 downto 0) = x"0021" then
               expected_header_v := x"0000026510800021";
-              expected_payload_v(0) := x"0000240000000000";
+              expected_payload_v(0) := x"0000300000000000";
               expected_words_v := 1;
             else
               expected_header_v := x"0000126510800022";
-              expected_payload_v := (x"03025A0000000000", x"0000010807060504");
+              expected_payload_v := (x"03027F0000000000", x"0000000807060504");
               expected_words_v := 2;
             end if;
           when others =>
@@ -427,20 +427,28 @@ begin
       receive(x"0000000000000041", '0', '1');
     elsif SCENARIO_G = "masks" then
       send(word_0(x"80", x"0020", 5), '1', '0');
-      send(x"0FF0000000000012", '0', '0');
+      send(x"F00F000000000012", '0', '0');
       send(x"BBBBBB0504030201", '0', '1');
       response(x"80", x"0020", 0, x"00000000FFFF4000");
-      -- Обе маски действуют на единственный байт: FF AND 3C AND A5 = 24.
+      -- Обе маски действуют на единственный байт: FF AND 3F AND F0 = 30.
       send(word_0(x"80", x"0021", 1), '1', '0');
-      send(x"A53C000000000000", '0', '0');
+      send(x"F03F000000000000", '0', '0');
       send(x"BBBBBBBBBBBBBBFF", '0', '1');
       response(x"80", x"0021", 0, x"00000000FFFF4000");
       -- Девять байтов переходят границу входного и PHY-слова.
       send(word_0(x"80", x"0022", 9), '1', '0');
-      send(x"A55A000000000000", '0', '0');
+      send(x"C07F000000000000", '0', '0');
       send(x"08070605040302FF", '0', '0');
       send(x"BBBBBBBBBBBBBB09", '0', '1');
       response(x"80", x"0022", 0, x"00000000FFFF4000");
+      -- Slave отклоняет недопустимые маски и вычитывает нагрузку пакета.
+      send(word_0(x"80", x"0023", 1), '1', '0');
+      send(x"A53C000000000000", '0', '0');
+      send(x"BBBBBBBBBBBBBBFF", '0', '1');
+      receive(word_0(x"80", x"0023", 1, 5), '1', '0');
+      receive(x"A53C000000000000", '0', '1');
+      request(x"FF", x"0002", 0, x"00000000", NO_PAYLOAD_C);
+      response(x"FF", x"0002");
     elsif SCENARIO_G = "fsm-drain" then
       -- Недопустимый адрес записи: отбросить два слова перед следующим запросом.
       send(word_0(x"80", x"0043", 9), '1', '0');
