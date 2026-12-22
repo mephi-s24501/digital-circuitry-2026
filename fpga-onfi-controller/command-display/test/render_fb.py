@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a hex dump from the testbenches as a JPG.
+"""Render a hex dump from the testbenches as a PNG.
 
 Two layouts are detected from the line count:
 
@@ -109,7 +109,7 @@ def render_gddram(data, scale):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", nargs="?", type=Path)
-    parser.add_argument("-o", "--output", type=Path, help="defaults to the input stem + .jpg")
+    parser.add_argument("-o", "--output", type=Path, help="defaults to the input stem + .png")
     parser.add_argument("--scale", type=int, default=4)
     parser.add_argument("--open", action="store_true", help="open the result with xdg-open")
     args = parser.parse_args()
@@ -127,8 +127,8 @@ def main():
 
     output = (
         args.output
-        or (args.open and tempfile.NamedTemporaryFile(prefix="render_fb.", suffix=".jpg").name)
-        or args.input.with_suffix(".jpg")
+        or (args.open and tempfile.NamedTemporaryFile(prefix="render_fb.", suffix=".png").name)
+        or args.input.with_suffix(".png")
     )
     image.save(output, quality=95)
 
