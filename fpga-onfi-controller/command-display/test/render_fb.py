@@ -51,7 +51,7 @@ def glyph_pixels(word):
 def render_glyphs(words, scale):
     page_w = PAGE_COLS * GLYPH_W * scale
     page_h = PAGE_ROWS * GLYPH_H * scale
-    label_h = 14
+    label_h = 14 + scale
     gap = 10
     margin = 10
     cols = 1
@@ -73,6 +73,13 @@ def render_glyphs(words, scale):
             text_row, text_col = divmod(index, PAGE_COLS)
             base_x = x0 + text_col * GLYPH_W * scale
             base_y = y0 + label_h + text_row * GLYPH_H * scale
+
+            draw.rectangle([
+                base_x - scale,
+                base_y - scale,
+                base_x + GLYPH_W * scale - scale,
+                base_y + GLYPH_H * scale - scale
+            ], outline="gray")
 
             for row, col in glyph_pixels(glyph):
                 x = base_x + col * scale
