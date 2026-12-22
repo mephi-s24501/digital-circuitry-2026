@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
@@ -132,9 +131,9 @@ begin
                                    bytes_captured_s = len_i and
                                    rx_valid_s = '0' and
                                    skid_count_s = 0) else '0';
-  turn_done_cmb_s     <= '1' when (turn_timer_s = 1) else '0';
-  rel_done_cmb_s      <= '1' when (rel_timer_s = 1) else '0';
-  end_done_cmb_s      <= '1' when (end_cnt_s = 1) else '0';
+  turn_done_cmb_s     <= '1' when (turn_timer_s = 0) else '0';
+  rel_done_cmb_s      <= '1' when (rel_timer_s = 0) else '0';
+  end_done_cmb_s      <= '1' when (end_cnt_s = 0) else '0';
 
   done_o       <= done_s;
   error_o      <= error_s;
@@ -176,40 +175,41 @@ begin
     if (rst_ni = '0') then
       state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE) then
-        if (start_i = '1') then
-          if (zero_len_cmb_s = '1') then
-            state_s <= DONE_STATE;
-          else
-            state_s <= TURN_STATE;
+      case state_s is
+        when IDLE_STATE =>
+          if (start_i = '1') then
+            if (zero_len_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= TURN_STATE;
+            end if;
           end if;
-        end if;
 
-      elsif (state_s = TURN_STATE) then
-        if (turn_done_cmb_s = '1') then
-          state_s <= DATA_STATE;
-        end if;
+        when TURN_STATE =>
+          if (turn_done_cmb_s = '1') then
+            state_s <= DATA_STATE;
+          end if;
 
-      elsif (state_s = DATA_STATE) then
-        if (receiver_done_cmb_s = '1') then
-          state_s <= END_STATE;
-        elsif (error_s = '1' or overflow_cmb_s = '1') then
-          state_s <= END_STATE;
-        end if;
+        when DATA_STATE =>
+          if (receiver_done_cmb_s = '1') then
+            state_s <= END_STATE;
+          elsif (error_s = '1' or overflow_cmb_s = '1') then
+            state_s <= END_STATE;
+          end if;
 
-      elsif (state_s = END_STATE) then
-        if (onfi_rise_tick_cmb_s = '1' and end_done_cmb_s = '1') then
-          state_s <= RELEASE_STATE;
-        end if;
+        when END_STATE =>
+          if (onfi_rise_tick_cmb_s = '1' and end_done_cmb_s = '1') then
+            state_s <= RELEASE_STATE;
+          end if;
 
-      elsif (state_s = RELEASE_STATE) then
-        if (rel_done_cmb_s = '1') then
-          state_s <= DONE_STATE;
-        end if;
+        when RELEASE_STATE =>
+          if (rel_done_cmb_s = '1') then
+            state_s <= DONE_STATE;
+          end if;
 
-      elsif (state_s = DONE_STATE) then
-        state_s <= IDLE_STATE;
-      end if;
+        when DONE_STATE =>
+          state_s <= IDLE_STATE;
+      end case;
     end if;
   end process fsm;
 
@@ -219,14 +219,12 @@ begin
     if (rst_ni = '0') then
       turn_timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      -- Сначала проверяем, нужно ли загрузить новое значение таймера.
-      if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') then
-        turn_timer_s <= conv_std_logic_vector(T_DQSD_CYCLES_C, turn_timer_s'length);
-      else
-        -- Обычный счёт без дублирования по состояниям.
-        if (state_s = TURN_STATE and turn_timer_s > 1) then
-          turn_timer_s <= turn_timer_s - 1;
+      if turn_timer_s = 0 then
+        if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') then
+          turn_timer_s <= conv_std_logic_vector(T_DQSD_CYCLES_C - 1, turn_timer_s'length);
         end if;
+      elsif (state_s = TURN_STATE) then
+        turn_timer_s <= turn_timer_s - 1;
       end if;
     end if;
   end process turn_timer_clock;
@@ -237,17 +235,14 @@ begin
     if (rst_ni = '0') then
       end_cnt_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      -- Сначала проверяем, нужно ли загрузить новое значение таймера.
-      if (state_s = DATA_STATE and
-          (receiver_done_cmb_s = '1' or error_s = '1' or
-           overflow_cmb_s = '1')) then
-        end_cnt_s <= conv_std_logic_vector(T_CKWR_PERIODS_C, end_cnt_s'length);
-      else
-        -- Обычный счёт без дублирования по состояниям.
-        if (state_s = END_STATE and onfi_rise_tick_cmb_s = '1' and
-            end_cnt_s > 1) then
-          end_cnt_s <= end_cnt_s - 1;
+      if end_cnt_s = 0 then
+        if (state_s = DATA_STATE and
+            (receiver_done_cmb_s = '1' or error_s = '1' or
+             overflow_cmb_s = '1')) then
+          end_cnt_s <= conv_std_logic_vector(T_CKWR_PERIODS_C - 1, end_cnt_s'length);
         end if;
+      elsif (state_s = END_STATE and onfi_rise_tick_cmb_s = '1') then
+        end_cnt_s <= end_cnt_s - 1;
       end if;
     end if;
   end process end_cnt_clock;
@@ -258,15 +253,13 @@ begin
     if (rst_ni = '0') then
       rel_timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      -- Сначала проверяем, нужно ли загрузить новое значение таймера.
-      if (state_s = END_STATE and onfi_rise_tick_cmb_s = '1' and
-          end_cnt_s = 1) then
-        rel_timer_s <= conv_std_logic_vector(T_DQSHZ_CYCLES_C, rel_timer_s'length);
-      else
-        -- Обычный счёт без дублирования по состояниям.
-        if (state_s = RELEASE_STATE and rel_timer_s > 1) then
-          rel_timer_s <= rel_timer_s - 1;
+      if rel_timer_s = 0 then
+        if (state_s = END_STATE and onfi_rise_tick_cmb_s = '1' and
+            end_done_cmb_s = '1') then
+          rel_timer_s <= conv_std_logic_vector(T_DQSHZ_CYCLES_C - 1, rel_timer_s'length);
         end if;
+      elsif (state_s = RELEASE_STATE) then
+        rel_timer_s <= rel_timer_s - 1;
       end if;
     end if;
   end process rel_timer_clock;
@@ -427,48 +420,30 @@ begin
     if (rst_ni = '0') then
       done_s <= '0';
     elsif rising_edge(clk_i) then
-      done_s <= '0';
-      if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') then
+      if ((state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
+          (state_s = RELEASE_STATE and rel_done_cmb_s = '1')) then
         done_s <= '1';
-      elsif (state_s = RELEASE_STATE and rel_done_cmb_s = '1') then
-        done_s <= '1';
+      else
+        done_s <= '0';
       end if;
     end if;
   end process done_clock;
 
   -- Процесс 14. Формирование шины, комбинационно.
   bus_comb : process (state_s)
+    variable bus_v : onfi_bus_sync_t;
   begin
-    bus_o <= C_BUS_IDLE_C;
+    bus_v := C_BUS_IDLE_C;
 
-    if (state_s = TURN_STATE) then
-      bus_o.cle    <= '0';
-      bus_o.ale    <= '0';
-      bus_o.wr     <= '0';
-      bus_o.dq_oe  <= '0';
-      bus_o.dqs_oe <= '0';
-
+    if (state_s = TURN_STATE or state_s = END_STATE) then
+      bus_v.wr := '0';
     elsif (state_s = DATA_STATE) then
-      bus_o.cle    <= '1';
-      bus_o.ale    <= '1';
-      bus_o.wr     <= '0';
-      bus_o.dq_oe  <= '0';
-      bus_o.dqs_oe <= '0';
-
-    elsif (state_s = END_STATE) then
-      bus_o.cle    <= '0';
-      bus_o.ale    <= '0';
-      bus_o.wr     <= '0';
-      bus_o.dq_oe  <= '0';
-      bus_o.dqs_oe <= '0';
-
-    elsif (state_s = RELEASE_STATE) then
-      bus_o.cle    <= '0';
-      bus_o.ale    <= '0';
-      bus_o.wr     <= '1';
-      bus_o.dq_oe  <= '0';
-      bus_o.dqs_oe <= '0';
+      bus_v.cle := '1';
+      bus_v.ale := '1';
+      bus_v.wr  := '0';
     end if;
+
+    bus_o <= bus_v;
   end process bus_comb;
 
 end architecture;

@@ -4,7 +4,6 @@ use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 use std.env.all;
 
-library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 

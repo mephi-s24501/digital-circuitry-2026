@@ -1,7 +1,6 @@
 library ieee;
   use ieee.std_logic_1164.all;
 
-library work;
   use work.Onfi_Pkg.all;
 library nand_sim;
 
@@ -55,10 +54,6 @@ architecture sim of TbOnfiPhy is
   signal nand_clk_we_n_s : std_logic;
   signal nand_wr_re_n_s  : std_logic;
   signal nand_rb_n_s     : std_logic;
-  signal phy_rb_n_s      : std_logic;
-
-  signal rb_force_low_s   : std_logic;
-  signal rb_force_ready_s : std_logic;
 
 begin
 
@@ -147,18 +142,12 @@ begin
       re_n_o => nand_wr_re_n_s,
       dq_io  => nand_dq_s,
       dqs_io => nand_dqs_s,
-      rb_n_i => phy_rb_n_s,
+      rb_n_i => nand_rb_n_s,
       wp_n_o => nand_wp_n_s
     );
 
   -- R/B# от NAND-модели — open-drain с подтяжкой к питанию.
   nand_rb_n_s <= 'H';
-
-  -- Для теста таймаута и ускоренного Block Erase R/B# для PHY можно
-  -- принудительно удерживать низким или высоким.
-  phy_rb_n_s <= '0' when rb_force_low_s = '1' else
-                '1' when rb_force_ready_s = '1' else
-                nand_rb_n_s;
 
   nand_model_inst : entity nand_sim.nand_model
     port map (
@@ -183,12 +172,6 @@ begin
     port map (
       clk_i  => clk_logic_s,
       rst_ni => rst_n_s,
-      rb_n_i => phy_rb_n_s,
-      ce_n_i => nand_ce_n_s,
-      we_n_i => nand_clk_we_n_s,
-
-      rb_force_low_o   => rb_force_low_s,
-      rb_force_ready_o => rb_force_ready_s,
 
       hdr_in_wr_data_o     => fs_hdr_in_wr_data_s,
       hdr_in_wr_en_o       => fs_hdr_in_wr_en_s,

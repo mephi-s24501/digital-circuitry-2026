@@ -112,8 +112,9 @@ vcom -2008 -work work \
 
 # Testbench and tester.
 vcom -2008 -work work \
-    $phy/src/sim/phy_tester.vhd \
-    $phy/src/sim/tb_onfi_phy.vhd
+    $phy/src/sim/phy_top_tests/onfi_test_pkg.vhd \
+    $phy/src/sim/phy_top_tests/phy_tester.vhd \
+    $phy/src/sim/phy_top_tests/tb_onfi_phy.vhd
 
 # Elaborate design.
 vsim -t 1ps -voptargs=+acc \

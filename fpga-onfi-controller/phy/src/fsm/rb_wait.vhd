@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.onfi_timings.all;
 
 -- Таймаут и tWB берутся из work.onfi_timings.
@@ -33,10 +32,22 @@ architecture rtl of RbWait is
   signal armed_s : std_logic;
   signal saw_busy_s : std_logic;
   signal count_s : std_logic_vector(21 downto 0) := (others => '0');
+  signal ready_pulse_cmb_s   : std_logic;
+  signal timeout_pulse_cmb_s : std_logic;
 
 begin
 
   busy_o <= '0' when state_s = IDLE else '1';
+
+  ready_pulse_cmb_s <= '1' when (state_s = WAIT_READY and rb_sync_s = '1')
+                       else '0';
+  timeout_pulse_cmb_s <= '1' when
+      (state_s = WAIT_BUSY and rb_sync_s /= '0' and
+       (count_s = RB_BUSY_START_CYCLES_C - 1 or
+        count_s = TIMEOUT_CYCLES_G - 1)) or
+      (state_s = WAIT_READY and rb_sync_s /= '1' and
+       count_s = TIMEOUT_CYCLES_G - 1)
+    else '0';
 
   process (clk_i, rst_ni)
   begin
@@ -53,8 +64,8 @@ begin
       rb_meta_s <= to_X01(rb_n_i);
       rb_sync_s <= rb_meta_s;
 
-      ready_o <= '0';
-      timeout_o <= '0';
+      ready_o   <= ready_pulse_cmb_s;
+      timeout_o <= timeout_pulse_cmb_s;
 
       -- Arm до начала команды: запоминаем, что R/B# уходил в busy.
       if arm_i = '1' then
@@ -81,7 +92,6 @@ begin
             state_s <= WAIT_READY;
           elsif count_s = RB_BUSY_START_CYCLES_C - 1 or
                 count_s = TIMEOUT_CYCLES_G - 1 then
-            timeout_o <= '1';
             armed_s <= '0';
             state_s <= IDLE;
           else
@@ -90,11 +100,9 @@ begin
 
         when WAIT_READY =>
           if rb_sync_s = '1' then
-            ready_o <= '1';
             armed_s <= '0';
             state_s <= IDLE;
           elsif count_s = TIMEOUT_CYCLES_G - 1 then
-            timeout_o <= '1';
             armed_s <= '0';
             state_s <= IDLE;
           else

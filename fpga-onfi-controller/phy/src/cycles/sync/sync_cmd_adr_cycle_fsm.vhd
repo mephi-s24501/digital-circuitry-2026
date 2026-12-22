@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
@@ -72,7 +71,7 @@ architecture rtl of SyncCmdAdrCycleFsm is
 begin
 
   tx_fire_cmb_s    <= tx_valid_i and tx_ready_s;
-  timer_done_cmb_s <= '1' when (timer_s = 1) else '0';
+  timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
   last_byte_cmb_s  <= '1' when (bytes_left_s = 1) else '0';
   zero_len_cmb_s   <= '1' when (len_i = 0) else '0';
   onfi_tick_cmb_s  <= onfi_sync_s and not onfi_prev_s;
@@ -100,47 +99,48 @@ begin
     if (rst_ni = '0') then
       state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE) then
-        if (start_i = '1') then
-          if (zero_len_cmb_s = '1') then
-            state_s <= DONE_STATE;
-          else
+      case state_s is
+        when IDLE_STATE =>
+          if (start_i = '1') then
+            if (zero_len_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= LOAD_STATE;
+            end if;
+          end if;
+
+        when LOAD_STATE =>
+          if (tx_fire_cmb_s = '1') then
+            state_s <= ALIGN_STATE;
+          end if;
+
+        when ALIGN_STATE =>
+          if (onfi_tick_cmb_s = '1') then
+            state_s <= DRIVE_STATE;
+          end if;
+
+        when DRIVE_STATE =>
+          if (onfi_tick_cmb_s = '1') then
+            state_s <= HOLD_STATE;
+          end if;
+
+        when HOLD_STATE =>
+          if (timer_done_cmb_s = '1') then
+            if (last_byte_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= GAP_STATE;
+            end if;
+          end if;
+
+        when GAP_STATE =>
+          if (timer_done_cmb_s = '1') then
             state_s <= LOAD_STATE;
           end if;
-        end if;
 
-      elsif (state_s = LOAD_STATE) then
-        if (tx_fire_cmb_s = '1') then
-          state_s <= ALIGN_STATE;
-        end if;
-
-      elsif (state_s = ALIGN_STATE) then
-        if (onfi_tick_cmb_s = '1') then
-          state_s <= DRIVE_STATE;
-        end if;
-
-      elsif (state_s = DRIVE_STATE) then
-        if (onfi_tick_cmb_s = '1') then
-          state_s <= HOLD_STATE;
-        end if;
-
-      elsif (state_s = HOLD_STATE) then
-        if (timer_done_cmb_s = '1') then
-          if (last_byte_cmb_s = '1') then
-            state_s <= DONE_STATE;
-          else
-            state_s <= GAP_STATE;
-          end if;
-        end if;
-
-      elsif (state_s = GAP_STATE) then
-        if (timer_done_cmb_s = '1') then
-          state_s <= LOAD_STATE;
-        end if;
-
-      elsif (state_s = DONE_STATE) then
-        state_s <= IDLE_STATE;
-      end if;
+        when DONE_STATE =>
+          state_s <= IDLE_STATE;
+      end case;
     end if;
   end process fsm;
 
@@ -177,23 +177,14 @@ begin
     if (rst_ni = '0') then
       timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      -- Сначала проверяем, нужно ли загрузить новое значение таймера.
-      if (state_s = IDLE_STATE or state_s = LOAD_STATE or
-          state_s = ALIGN_STATE or state_s = DONE_STATE or
-          (state_s = DRIVE_STATE and onfi_tick_cmb_s = '1') or
-          (state_s = HOLD_STATE and timer_done_cmb_s = '1')) then
-        if (state_s = IDLE_STATE or state_s = LOAD_STATE or
-            state_s = ALIGN_STATE or state_s = DONE_STATE) then
-          timer_s <= (others => '0');
-        elsif (state_s = DRIVE_STATE) then
-          timer_s <= conv_std_logic_vector(T_SYNC_HOLD_CYCLES_C, timer_s'length);
-        else
-          timer_s <= conv_std_logic_vector(T_CAD_CYCLES_C, timer_s'length);
+      if timer_s = 0 then
+        if (state_s = DRIVE_STATE and onfi_tick_cmb_s = '1') then
+          timer_s <= conv_std_logic_vector(T_SYNC_HOLD_CYCLES_C - 1, timer_s'length);
+        elsif (state_s = HOLD_STATE and last_byte_cmb_s = '0') then
+          timer_s <= conv_std_logic_vector(T_CAD_CYCLES_C - 1, timer_s'length);
         end if;
       else
-        if (timer_s > 1) then
-          timer_s <= timer_s - x"01";
-        end if;
+        timer_s <= timer_s - 1;
       end if;
     end if;
   end process timer_clock;
@@ -220,12 +211,11 @@ begin
     if (rst_ni = '0') then
       done_s <= '0';
     elsif rising_edge(clk_i) then
-      done_s <= '0';
-      if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') then
+      if ((state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
+          (state_s = HOLD_STATE and timer_done_cmb_s = '1' and last_byte_cmb_s = '1')) then
         done_s <= '1';
-      elsif (state_s = HOLD_STATE and timer_done_cmb_s = '1' and
-             last_byte_cmb_s = '1') then
-        done_s <= '1';
+      else
+        done_s <= '0';
       end if;
     end if;
   end process done_clock;
@@ -236,22 +226,19 @@ begin
   -- попадая на следующий rising. Раньше регистрация добавляла лишний такт и
   -- требовала держать шину через период, что давало двойной захват.
   bus_comb : process (state_s, cle_i, ale_i, byte_s)
+    variable bus_v : onfi_bus_sync_t;
   begin
-    bus_o <= C_BUS_IDLE_C;
+    bus_v := C_BUS_IDLE_C;
 
     if (state_s = DRIVE_STATE or state_s = HOLD_STATE) then
-      bus_o.cle       <= cle_i;
-      bus_o.ale       <= ale_i;
-      bus_o.wr        <= '1';
-      bus_o.dq_out_h  <= byte_s;
-      bus_o.dq_out_l  <= byte_s;
-      bus_o.dq_oe     <= '1';
-      -- DQS не используется в командных/адресных циклах (ONFI §4.1.1):
-      -- не управляем им, чтобы не создавать фронтов/уровня DQS до начала данных.
-      bus_o.dqs_out_h <= '0';
-      bus_o.dqs_out_l <= '0';
-      bus_o.dqs_oe    <= '0';
+      bus_v.cle      := cle_i;
+      bus_v.ale      := ale_i;
+      bus_v.dq_out_h := byte_s;
+      bus_v.dq_out_l := byte_s;
+      bus_v.dq_oe    := '1';
     end if;
+
+    bus_o <= bus_v;
   end process bus_comb;
 
 end architecture;

@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
@@ -83,9 +82,9 @@ architecture rtl of AsyncDoutCycleFsm is
 
 begin
 
-  timer_done_cmb_s <= '1' when (timer_s = 1) else '0';
+  timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
   sample_cmb_s     <= '1' when (state_s = RE_HIGH_STATE and
-                                timer_s = C_RE_HIGH_CYCLES_C) else '0';
+                                timer_s = C_RE_HIGH_CYCLES_C - 1) else '0';
   last_byte_cmb_s  <= '1' when (bytes_left_s = 1) else '0';
   zero_len_cmb_s   <= '1' when (len_i = 0) else '0';
   byte_complete_cmb_s <= '1' when (state_s = RE_HIGH_STATE and
@@ -105,32 +104,33 @@ begin
     if (rst_ni = '0') then
       state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE) then
-        if (start_i = '1') then
-          if (zero_len_cmb_s = '1') then
-            state_s <= DONE_STATE;
-          else
-            state_s <= RE_LOW_STATE;
+      case state_s is
+        when IDLE_STATE =>
+          if (start_i = '1') then
+            if (zero_len_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= RE_LOW_STATE;
+            end if;
           end if;
-        end if;
 
-      elsif (state_s = RE_LOW_STATE) then
-        if (timer_done_cmb_s = '1') then
-          state_s <= RE_HIGH_STATE;
-        end if;
-
-      elsif (state_s = RE_HIGH_STATE) then
-        if (byte_complete_cmb_s = '1') then
-          if (last_byte_cmb_s = '1') then
-            state_s <= DONE_STATE;
-          else
-            state_s <= RE_LOW_STATE;
+        when RE_LOW_STATE =>
+          if (timer_done_cmb_s = '1') then
+            state_s <= RE_HIGH_STATE;
           end if;
-        end if;
 
-      elsif (state_s = DONE_STATE) then
-        state_s <= IDLE_STATE;
-      end if;
+        when RE_HIGH_STATE =>
+          if (byte_complete_cmb_s = '1') then
+            if (last_byte_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= RE_LOW_STATE;
+            end if;
+          end if;
+
+        when DONE_STATE =>
+          state_s <= IDLE_STATE;
+      end case;
     end if;
   end process fsm;
 
@@ -168,29 +168,19 @@ begin
     if (rst_ni = '0') then
       timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      -- Сначала проверяем, нужно ли загрузить новое значение таймера.
-      if (state_s = IDLE_STATE or state_s = DONE_STATE or
-          (state_s = RE_LOW_STATE and timer_done_cmb_s = '1') or
-          (state_s = RE_HIGH_STATE and byte_complete_cmb_s = '1' and
-           last_byte_cmb_s = '0')) then
-        if (state_s = DONE_STATE) then
-          timer_s <= (others => '0');
-        elsif (state_s = IDLE_STATE) then
+      if timer_s = 0 then
+        if (state_s = IDLE_STATE) then
           if (start_i = '1' and zero_len_cmb_s = '0') then
-            timer_s <= conv_std_logic_vector(T_RP_CYCLES_C, timer_s'length);
-          else
-            timer_s <= (others => '0');
+            timer_s <= conv_std_logic_vector(T_RP_CYCLES_C - 1, timer_s'length);
           end if;
         elsif (state_s = RE_LOW_STATE) then
-          timer_s <= conv_std_logic_vector(C_RE_HIGH_CYCLES_C, timer_s'length);
-        else
-          -- Следующий байт: снова выдерживаем tRP.
-          timer_s <= conv_std_logic_vector(T_RP_CYCLES_C, timer_s'length);
+          timer_s <= conv_std_logic_vector(C_RE_HIGH_CYCLES_C - 1, timer_s'length);
+        elsif (state_s = RE_HIGH_STATE and byte_complete_cmb_s = '1' and
+               last_byte_cmb_s = '0') then
+          timer_s <= conv_std_logic_vector(T_RP_CYCLES_C - 1, timer_s'length);
         end if;
       else
-        if (timer_s > 1) then
-          timer_s <= timer_s - 1;
-        end if;
+        timer_s <= timer_s - 1;
       end if;
     end if;
   end process timer_clock;
@@ -239,40 +229,29 @@ begin
     if (rst_ni = '0') then
       done_s <= '0';
     elsif rising_edge(clk_i) then
-      done_s <= '0';
-      if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') then
+      if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
+         (byte_complete_cmb_s = '1' and last_byte_cmb_s = '1') then
         done_s <= '1';
-      elsif (byte_complete_cmb_s = '1' and last_byte_cmb_s = '1') then
-        done_s <= '1';
+      else
+        done_s <= '0';
       end if;
     end if;
   end process done_clock;
 
   -- Процесс 7. Формирование шины.
   bus_clock : process (clk_i, rst_ni) is
+    variable bus_v : onfi_bus_async_t;
   begin
     if (rst_ni = '0') then
       bus_s <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE or state_s = DONE_STATE) then
-        bus_s <= C_BUS_IDLE_C;
+      bus_v := C_BUS_IDLE_C;
 
-      elsif (state_s = RE_LOW_STATE) then
-        bus_s.cle    <= '0';
-        bus_s.ale    <= '0';
-        bus_s.we_n   <= '1';
-        bus_s.re_n   <= '0';
-        bus_s.dq_out <= (others => '0');
-        bus_s.dq_oe  <= '0';
-
-      elsif (state_s = RE_HIGH_STATE) then
-        bus_s.cle    <= '0';
-        bus_s.ale    <= '0';
-        bus_s.we_n   <= '1';
-        bus_s.re_n   <= '1';
-        bus_s.dq_out <= (others => '0');
-        bus_s.dq_oe  <= '0';
+      if (state_s = RE_LOW_STATE) then
+        bus_v.re_n := '0';
       end if;
+
+      bus_s <= bus_v;
     end if;
   end process bus_clock;
 
