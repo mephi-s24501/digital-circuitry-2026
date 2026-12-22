@@ -739,9 +739,9 @@ begin
 
   begin
     req_async_o <= (kind => CYCLE_IDLE, start => '0', len => (others => '0'),
-                    delay_ns => (others => '0'), repeat => '0');
+      delay_ns => (others => '0'), repeat => '0');
     req_sync_o  <= (kind => CYCLE_IDLE, start => '0', len => (others => '0'),
-                    delay_ns => (others => '0'), repeat => '0');
+      delay_ns => (others => '0'), repeat => '0');
 
     wait until rst_ni = '1';
     -- Дать NAND прийти в себя после включения питания.

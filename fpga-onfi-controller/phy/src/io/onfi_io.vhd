@@ -53,6 +53,7 @@ architecture rtl of OnfiIo is
   signal dq_datain_h_s  : byte_t;
   signal dq_datain_l_s  : byte_t;
   signal dq_oe_s        : std_logic;
+  signal async_oe_s     : std_logic;
   signal dq_dataout_h_s : byte_t;
   signal dq_dataout_l_s : byte_t;
 
@@ -60,11 +61,12 @@ architecture rtl of OnfiIo is
   signal dqs_oe_s        : std_logic;
   signal dqs_dataout_h_s : std_logic;
 
-  -- Sync CLE/ALE/W/R# регистрируются на границе phase 4 -> 5
+  -- Sync CLE/ALE/W/R# и OE для SDR регистрируются на границе phase 4 -> 5
   -- (эквивалент falling edge NAND CLK), чтобы быть стабильными к rising.
   signal cle_sync_s : std_logic;
   signal ale_sync_s : std_logic;
   signal wr_sync_s  : std_logic;
+  signal sdr_oe_s   : std_logic;
 
   -- Защёлки для преобразования 10 МГц DDR/SDR-потока в форму,
   -- которую выдаёт ALTDDIO с outclock = clk_logic_i.
@@ -97,12 +99,25 @@ begin
       cle_sync_s <= '0';
       ale_sync_s <= '0';
       wr_sync_s  <= '1';
+      sdr_oe_s   <= '0';
     elsif rising_edge(clk_logic_i) then
       if phase_i = "0100" then
         cle_sync_s <= bus_sync_i.cle;
         ale_sync_s <= bus_sync_i.ale;
         wr_sync_s  <= bus_sync_i.wr;
+        sdr_oe_s   <= bus_sync_i.dq_oe and (bus_sync_i.cle xor bus_sync_i.ale);
       end if;
+    end if;
+  end process;
+
+  -- Async OE задерживается на такт, как и выход DQ в ALTDDIO, чтобы OE
+  -- не открывался раньше нового байта.
+  async_oe_clock : process (clk_logic_i, rst_ni)
+  begin
+    if rst_ni = '0' then
+      async_oe_s <= '0';
+    elsif rising_edge(clk_logic_i) then
+      async_oe_s <= bus_async_i.dq_oe;
     end if;
   end process;
 
@@ -188,7 +203,11 @@ begin
   -- sync  — сериализованный поток (SDR CMD/ADDR или DDR DIN).
   dq_datain_h_s <= bus_async_i.dq_out when mode_ss_i = '0' else dq_serial_s;
   dq_datain_l_s <= bus_async_i.dq_out when mode_ss_i = '0' else dq_serial_s;
-  dq_oe_s       <= bus_sync_i.dq_oe   when mode_ss_i = '1' else bus_async_i.dq_oe;
+  -- В sync SDR OE включается вместе с байтом/CLE/ALE на phase 4 -> 5,
+  -- чтобы до нового байта на DQ не попадал старый sdr_byte_s.
+  dq_oe_s       <= sdr_oe_s         when sync_sdr_s = '1'  else
+                   bus_sync_i.dq_oe when mode_ss_i = '1'   else
+                   async_oe_s;
 
   dq_bidir_inst : entity work.ALTDDIO_BIDIR_IP_8
     port map (
