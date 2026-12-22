@@ -30,7 +30,7 @@ architecture Test of AvalonStreamInput_regression_tb is
   function Header0(Opcode_v, Length : natural) return Word_t is
     variable Word_v : Word_t := x"0000000000456700";
   begin
-    Word_v(7 downto 0) := std_logic_vector(to_unsigned(Opcode, 8));
+    Word_v(7 downto 0) := std_logic_vector(to_unsigned(Opcode_v, 8));
     Word_v(33 downto 24) := std_logic_vector(to_unsigned(Length, 10));
     return Word_v;
   end function;
