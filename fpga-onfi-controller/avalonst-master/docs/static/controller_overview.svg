@@ -1,8 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="470" viewBox="0 0 900 470">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620">
   <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
-  <rect x="45" y="25" width="810" height="410" fill="white" stroke="black" stroke-width="2" stroke-dasharray="15 10"/>
-  <g fill="white" stroke="black" stroke-width="2"><rect x="85" y="65" width="125" height="135"/><rect x="290" y="65" width="125" height="135"/><rect x="85" y="260" width="125" height="135"/><rect x="290" y="260" width="125" height="135"/><rect x="500" y="65" width="125" height="330"/><rect x="690" y="65" width="125" height="330"/></g>
-  <g font-family="Arial, sans-serif" font-size="18" text-anchor="middle" fill="black"><text x="147" y="116"><tspan x="147">Avalon</tspan><tspan x="147" dy="23">Stream</tspan><tspan x="147" dy="23">Slave</tspan></text><text x="352" y="128"><tspan x="352">Async FIFO</tspan><tspan x="352" dy="23">Request</tspan></text><text x="147" y="310"><tspan x="147">Avalon</tspan><tspan x="147" dy="23">Stream</tspan><tspan x="147" dy="23">Master</tspan></text><text x="352" y="323"><tspan x="352">Async FIFO</tspan><tspan x="352" dy="23">Answer</tspan></text><text x="562" y="221"><tspan x="562">ONFI FSM</tspan><tspan x="562" dy="23">and control</tspan></text><text x="752" y="230">ONFI PHY</text></g>
-  <g fill="none" stroke="black" stroke-width="2" marker-end="url(#arrow)"><path d="M10 132 H85"/><path d="M210 132 H290"/><path d="M415 132 H500"/><path d="M500 327 H415"/><path d="M290 327 H210"/><path d="M85 327 H10"/></g>
-  <g fill="none" stroke="black" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"><path d="M625 230 H690"/><path d="M815 230 H890"/></g>
+  <rect x="45" y="25" width="1110" height="565" fill="white" stroke="black" stroke-width="2" stroke-dasharray="15 10"/>
+  <g fill="white" stroke="black" stroke-width="2">
+    <rect x="85" y="65" width="150" height="120"/>
+    <rect x="310" y="65" width="160" height="120"/>
+    <rect x="680" y="65" width="170" height="150"/>
+    <rect x="930" y="65" width="150" height="150"/>
+    <rect x="85" y="400" width="170" height="130"/>
+    <rect x="400" y="235" width="190" height="72"/>
+    <rect x="400" y="321" width="190" height="72"/>
+    <rect x="400" y="407" width="190" height="72"/>
+    <rect x="400" y="493" width="190" height="72"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="18" text-anchor="middle" fill="black">
+    <text x="160" y="108"><tspan x="160">Avalon</tspan><tspan x="160" dy="23">Stream</tspan><tspan x="160" dy="23">Slave</tspan></text>
+    <text x="390" y="121"><tspan x="390">Async FIFO</tspan><tspan x="390" dy="23">Request</tspan></text>
+    <text x="765" y="132"><tspan x="765">ONFI FSM</tspan><tspan x="765" dy="23">and control</tspan></text>
+    <text x="1005" y="146">ONFI PHY</text>
+    <text x="170" y="442"><tspan x="170">Avalon</tspan><tspan x="170" dy="23">Stream</tspan><tspan x="170" dy="23">Master</tspan></text>
+    <g font-size="16">
+      <text x="495" y="265"><tspan x="495">Async FIFO</tspan><tspan x="495" dy="21">err_fifo</tspan></text>
+      <text x="495" y="351"><tspan x="495">Async FIFO</tspan><tspan x="495" dy="21">hdr_fifo</tspan></text>
+      <text x="495" y="437"><tspan x="495">Async FIFO</tspan><tspan x="495" dy="21">fsm_err_fifo</tspan></text>
+      <text x="495" y="523"><tspan x="495">Async FIFO</tspan><tspan x="495" dy="21">data_fifo</tspan></text>
+    </g>
+  </g>
+  <g fill="none" stroke="black" stroke-width="2">
+    <path d="M680 140 H630"/>
+    <path d="M630 140 V529"/>
+    <path d="M400 271 H330"/>
+    <path d="M400 357 H330"/>
+    <path d="M400 443 H330"/>
+    <path d="M400 529 H330"/>
+    <path d="M330 271 V529"/>
+  </g>
+  <g fill="none" stroke="black" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M10 125 H85"/>
+    <path d="M235 125 H310"/>
+    <path d="M470 125 H680"/>
+    <path d="M160 185 V205 H495 V235"/>
+    <path d="M630 357 H590"/>
+    <path d="M630 443 H590"/>
+    <path d="M630 529 H590"/>
+    <path d="M330 465 H255"/>
+    <path d="M85 465 H10"/>
+  </g>
+  <g fill="none" stroke="black" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)">
+    <path d="M850 140 H930"/>
+    <path d="M1080 140 H1170"/>
+  </g>
 </svg>
