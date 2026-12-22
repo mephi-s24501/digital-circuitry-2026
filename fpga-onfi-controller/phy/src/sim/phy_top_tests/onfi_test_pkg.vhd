@@ -58,7 +58,7 @@ package onfi_test_pkg is
     constant header_i    : in  fsm_header_in_t
   );
 
-  -- Отправить запрос: заголовок в HDR_IN и payload в PAYLOAD_IN.
+  -- Отправить запрос: сначала payload в PAYLOAD_IN, затем заголовок в HDR_IN.
   procedure send_request(
     signal clk_i              : in  std_logic;
     signal hdr_wr_data_o      : out std_logic_vector(63 downto 0);
@@ -285,25 +285,23 @@ package body onfi_test_pkg is
     variable idx_v   : natural := 0;
     variable words_v : natural;
   begin
-    push_hdr_word(clk_i, hdr_wr_data_o, hdr_wr_en_o, hdr_full_i,
-                  fsm_header_to_vector(header_i));
-
-    if payload_i'length = 0 then
-      return;
+    if payload_i'length /= 0 then
+      words_v := (payload_i'length + 7) / 8;
+      for w in 0 to words_v - 1 loop
+        word_v := (others => '0');
+        for lane in 0 to 7 loop
+          if idx_v < payload_i'length then
+            word_v(lane * 8 + 7 downto lane * 8) := payload_i(payload_i'low + idx_v);
+            idx_v := idx_v + 1;
+          end if;
+        end loop;
+        push_payload_word(clk_i, payload_wr_data_o, payload_wr_en_o,
+                          payload_full_i, word_v);
+      end loop;
     end if;
 
-    words_v := (payload_i'length + 7) / 8;
-    for w in 0 to words_v - 1 loop
-      word_v := (others => '0');
-      for lane in 0 to 7 loop
-        if idx_v < payload_i'length then
-          word_v(lane * 8 + 7 downto lane * 8) := payload_i(payload_i'low + idx_v);
-          idx_v := idx_v + 1;
-        end if;
-      end loop;
-      push_payload_word(clk_i, payload_wr_data_o, payload_wr_en_o,
-                        payload_full_i, word_v);
-    end loop;
+    push_hdr_word(clk_i, hdr_wr_data_o, hdr_wr_en_o, hdr_full_i,
+                  fsm_header_to_vector(header_i));
   end procedure send_request;
 
   procedure read_hdr_word(

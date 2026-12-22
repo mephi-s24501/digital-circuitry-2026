@@ -12,7 +12,9 @@ entity OnfiPhy is
   generic (
     -- Переопределяется только в тестах, чтобы сократить ожидание таймаута
     -- R/B#; в интеграции используется RB_TIMEOUT_CYCLES_C.
-    RB_TIMEOUT_CYCLES_G : positive := RB_TIMEOUT_CYCLES_C
+    RB_TIMEOUT_CYCLES_G : positive := RB_TIMEOUT_CYCLES_C;
+    -- Предел длины чтения задаётся интеграцией по ёмкости RDATA.
+    MAX_READ_BYTES_G    : positive := 4096
   );
   port (
     clk_logic_i   : in  std_logic;
@@ -115,11 +117,6 @@ architecture rtl of OnfiPhy is
   signal dq_in_h_s  : byte_t;
   signal dq_in_l_s  : byte_t;
   signal dqs_in_s   : std_logic;
-
-  -- Требование к интеграции: RDATA FIFO должна вмещать максимум 8192 байта
-  -- (1024 слова по 64 бита). PHY не знает глубину FIFO и задаёт лишь предел
-  -- длины чтения.
-  constant C_MAX_READ_BYTES_C : positive := 8192;
 
 begin
 
@@ -288,7 +285,7 @@ begin
 
   fsm_inst : entity work.PhyFsm
     generic map (
-      MAX_READ_BYTES_G => C_MAX_READ_BYTES_C
+      MAX_READ_BYTES_G => MAX_READ_BYTES_G
     )
     port map (
       clk_i  => clk_logic_i,

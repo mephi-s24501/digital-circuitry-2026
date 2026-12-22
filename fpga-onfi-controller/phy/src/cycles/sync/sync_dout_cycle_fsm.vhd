@@ -93,7 +93,6 @@ architecture rtl of SyncDoutCycleFsm is
   signal onfi_sync_s : std_logic;
   signal onfi_prev_s : std_logic;
   signal onfi_rise_tick_cmb_s : std_logic;
-  signal onfi_fall_tick_cmb_s : std_logic;
 
   signal zero_len_cmb_s       : std_logic;
   signal receiver_done_cmb_s  : std_logic;
@@ -118,7 +117,6 @@ begin
 
   -- clk_onfi edge detector for tCKWR.
   onfi_rise_tick_cmb_s <= onfi_sync_s and not onfi_prev_s;
-  onfi_fall_tick_cmb_s <= (not onfi_sync_s) and onfi_prev_s;
 
   capture_cmb_s <= '1' when schedule_cmb_s = '1' and
                             bytes_captured_s < len_i else '0';
