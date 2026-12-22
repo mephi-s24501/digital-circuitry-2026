@@ -3,6 +3,11 @@ standard = "2008"
 [libraries.command_display]
 files = [
     'test/*.vhd',
+    '*.vhd',
+
+    'demo/test/*.vhd',
+    'demo/*.vhd',
+
     'ip/*.vhd',
-    '*.vhd'
+    'ip/demo/*.vhd',
 ]

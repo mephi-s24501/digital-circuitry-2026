@@ -81,5 +81,5 @@ repos:
       - id: vsg
         name: VHDL style (check only)
         entry: bash scripts/lint-vhdl.sh
-        exclude: '^fpga-onfi-controller/[^/]+/(ip|vendor)/'
+        exclude: '^fpga-onfi-controller/(?:[^/]+/)*(?:ip|vendor)/'
         stages: [pre-commit, manual]

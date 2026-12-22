@@ -4,6 +4,8 @@ library ieee;
   use std.textio.all;
   use work.Tb_Utils_Pkg.all;
 
+-- Note: I2C monitor doesn't report ACKs.
+-- Use SSD1306_Model for that.
 entity I2C_Monitor is
   generic (
     TESTER_NAME_G : string;

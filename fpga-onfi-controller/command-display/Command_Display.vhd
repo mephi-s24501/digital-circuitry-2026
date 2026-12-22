@@ -27,6 +27,8 @@ entity Command_Display is
 end entity Command_Display;
 
 architecture behavioral of Command_Display is
+  constant DEBOUNCE_WAIT_CYCLES_C : natural := 8;
+
   signal load_s : std_logic;
   signal row_s  : std_logic_vector(15 downto 0);
   signal col_s  : std_logic_vector(15 downto 0);
@@ -36,6 +38,10 @@ architecture behavioral of Command_Display is
   signal framebuf_busy_s : std_logic;
   signal framebuf_addr_s : std_logic_vector(7 downto 0);
   signal framebuf_data_s : std_logic_vector(FONT_DATA_WIDTH_C - 1 downto 0);
+
+  signal pgup_debounced_s   : std_logic;
+  signal pgdown_debounced_s : std_logic;
+  signal draw_debounced_s   : std_logic;
 
 begin
 
@@ -96,6 +102,34 @@ begin
 
       display_scl_io => display_scl_io,
       display_sda_io => display_sda_io
+    );
+
+  pgup_debounce: entity work.debounce
+    generic map (
+      WAIT_CYCLES => DEBOUNCE_WAIT_CYCLES_C
+    )
+    port map (
+      signal_in  => ctrl_pgup_ni,
+      signal_out => pgup_debounced_s,
+      clk        => clk_i
+    );
+  pgdown_debounce: entity work.debounce
+    generic map (
+      WAIT_CYCLES => DEBOUNCE_WAIT_CYCLES_C
+    )
+    port map (
+      signal_in  => ctrl_pgdown_ni,
+      signal_out => pgdown_debounced_s,
+      clk        => clk_i
+    );
+  draw_debounce: entity work.debounce
+    generic map (
+      WAIT_CYCLES => DEBOUNCE_WAIT_CYCLES_C
+    )
+    port map (
+      signal_in  => ctrl_draw_ni,
+      signal_out => draw_debounced_s,
+      clk        => clk_i
     );
 
 end architecture behavioral;

@@ -10,6 +10,7 @@ library ieee;
 -- then checks cmd_o, col_o and row_o on load_o.
 --
 -- The stimulus follows the contract between the PHY and Command_Receiver:
+--   * queue data is driven on the cycle after the corresponding req_i pulse;
 --   * header_req_i is never asserted while a payload is being received;
 --   * at least one idle cycle separates the last payload_req_i from the
 --     next header_req_i.
@@ -312,6 +313,20 @@ architecture sim of Command_Receiver_Tester is
                      4 => x"99", others => x"00"),
       data_bytes => (others => x"00"),
       expected   => ONFI_READ
+    ),
+    (
+      title      => pad_name("bad command"),
+      cmd1       => x"62",
+      cmd2       => x"00",
+      cmd2_en    => '0',
+      col_cnt    => 1,
+      row_cnt    => 1,
+      data_len   => 0,
+      has_data   => false,
+      col_bytes  => (0 => x"11", others => x"00"),
+      row_bytes  => (0 => x"55", others => x"00"),
+      data_bytes => (others => x"00"),
+      expected   => ONFI_ERROR
     )
   );
 
@@ -441,8 +456,35 @@ architecture sim of Command_Receiver_Tester is
       severity failure;
   end procedure check_outputs;
 
-  -- Drive header_req_i from a falling edge and keep it high for one full
-  -- cycle, so it is stable around the rising edge that samples it.
+  -- Sample load_o and, when it is asserted, check that the outputs belong to
+  -- the transaction and that at least the whole address has been read.
+  procedure check_load (
+    constant tc             : in    test_case_t;
+    signal load             : in    std_logic;
+    signal cmd              : in    onfi_command_t;
+    signal row              : in    std_logic_vector(15 downto 0);
+    signal col              : in    std_logic_vector(15 downto 0);
+    constant captured_words : in    natural;
+    constant address_words  : in    natural;
+    variable load_seen      : inout boolean
+  ) is
+  begin
+    if (load = '1') then
+      assert (not load_seen)
+        report tc.title & ": load_o asserted more than once"
+        severity failure;
+      assert (captured_words >= address_words)
+        report tc.title & ": load_o asserted before the whole address was read"
+        severity failure;
+      check_outputs(tc, cmd, row, col);
+      load_seen := true;
+    end if;
+  end procedure check_load;
+
+  -- The queues feeding Command_Receiver are not show-ahead: a read request
+  -- only makes the data available on the following cycle.  Assert
+  -- header_req for one cycle, then drive the header word on the next cycle
+  -- so that the receiver latches it on the next rising edge.
   procedure send_header (
     signal clk        : in  std_logic;
     signal header     : out std_logic_vector(63 downto 0);
@@ -451,19 +493,22 @@ architecture sim of Command_Receiver_Tester is
   ) is
   begin
     wait until falling_edge(clk);
-    header     <= fsm_header_to_vector(make_header(tc));
     header_req <= '1';
     wait until rising_edge(clk);
     wait until falling_edge(clk);
     header_req <= '0';
+    header     <= fsm_header_to_vector(make_header(tc));
+    wait until rising_edge(clk);
+    wait until falling_edge(clk);
     header     <= (others => '0');
   end procedure send_header;
 
-  -- Stream COL + ROW (+ DATA for writes) words into PAYLOAD_IN.  The first
-  -- word is driven on the falling edge right after the header, so it is
-  -- stable at the next rising edge.  load_o may assert before the tail of a
-  -- write payload, so it is checked on every word.  It must never assert
-  -- before all address bytes have been read.
+  -- Stream COL + ROW (+ DATA for writes) words into PAYLOAD_IN.  Each word
+  -- takes two cycles: the request is asserted first, and the word itself is
+  -- driven on the following cycle, as required by a non-show-ahead queue.
+  -- load_o may assert before the tail of a write payload, so it is checked
+  -- on every word.  It must never assert before all address bytes have been
+  -- read.
   procedure send_payload (
     signal clk         : in    std_logic;
     signal payload     : out   std_logic_vector(63 downto 0);
@@ -479,31 +524,29 @@ architecture sim of Command_Receiver_Tester is
     constant ADDR_WORDS_C : natural := address_words(tc);
   begin
     for w in 0 to WORDS_C - 1 loop
-      payload     <= payload_word(tc, w);
+      -- The load for a wide address may already be visible at the start of
+      -- the request cycle for the following word.
+      wait until falling_edge(clk);
+      check_load(tc, load, cmd, row, col, w, ADDR_WORDS_C, load_seen);
+
+      -- Request cycle: the queue output is not valid yet.
       payload_req <= '1';
       wait until rising_edge(clk);
-      wait until falling_edge(clk);
 
-      if (load = '1') then
-        assert (not load_seen)
-          report tc.title & ": load_o asserted more than once"
-          severity failure;
-        assert (w >= ADDR_WORDS_C)
-          report tc.title & ": load_o asserted before the whole address was read"
-          severity failure;
-        check_outputs(tc, cmd, row, col);
-        load_seen := true;
-      end if;
+      -- Data cycle: the word is valid now and is latched on this edge.
+      wait until falling_edge(clk);
+      payload_req <= '0';
+      payload     <= payload_word(tc, w);
+      wait until rising_edge(clk);
+      wait until falling_edge(clk);
+      check_load(tc, load, cmd, row, col, w + 1, ADDR_WORDS_C, load_seen);
     end loop;
 
     -- A transaction without address bytes has no payload words, but its
-    -- load_o still appears one cycle after the header.
+    -- load_o still appears one cycle after the header data was latched.
     if (WORDS_C = 0) then
       wait until falling_edge(clk);
-      if (load = '1') then
-        check_outputs(tc, cmd, row, col);
-        load_seen := true;
-      end if;
+      check_load(tc, load, cmd, row, col, 0, 0, load_seen);
     end if;
 
     payload_req <= '0';
@@ -593,10 +636,11 @@ architecture sim of Command_Receiver_Tester is
     send_header(clk, header, header_req, tc_a);
     send_payload(clk, payload, payload_req, load, cmd, row, col, tc_a, load_a_v);
 
-    -- One idle cycle, then the next header.  The header is sampled on the
-    -- second rising edge after the last payload word; the first load_o is
-    -- checked on the falling edge in between, while cmd_o/row_o/col_o still
-    -- belong to the first command.
+    -- send_payload returned on the falling edge after the last payload word
+    -- was latched.  The last payload_req_i was one cycle earlier, so this
+    -- cycle is exactly the single idle cycle the contract requires.  Assert
+    -- the next header request now; its header word follows one cycle later.
+    header_req <= '1';
     wait until rising_edge(clk);
     wait until falling_edge(clk);
 
@@ -609,11 +653,10 @@ architecture sim of Command_Receiver_Tester is
     check_outputs(tc_a, cmd, row, col);
     load_a_v := true;
 
+    header_req <= '0';
     header     <= fsm_header_to_vector(make_header(tc_b));
-    header_req <= '1';
     wait until rising_edge(clk);
     wait until falling_edge(clk);
-    header_req <= '0';
     header     <= (others => '0');
 
     send_payload(clk, payload, payload_req, load, cmd, row, col, tc_b, load_b_v);
@@ -634,14 +677,17 @@ architecture sim of Command_Receiver_Tester is
   begin
     send_header(clk, header, header_req, tc);
 
-    -- Start the address payload, then reset in the middle of it.  send_header
-    -- returns on a falling edge, so the first word is stable at the next
-    -- rising edge.
-    payload     <= payload_word(tc, 0);
+    -- Start the address payload.  Assert the request first, then present the
+    -- first word on the following cycle (non-show-ahead queue), and reset
+    -- right after that word has been latched.
+    wait until falling_edge(clk);
     payload_req <= '1';
     wait until rising_edge(clk);
     wait until falling_edge(clk);
     payload_req <= '0';
+    payload     <= payload_word(tc, 0);
+    wait until rising_edge(clk);
+    wait until falling_edge(clk);
     payload     <= (others => '0');
 
     rst_n <= '0';

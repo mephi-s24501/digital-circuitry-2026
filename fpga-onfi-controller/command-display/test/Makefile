@@ -14,6 +14,7 @@ SOURCES := $(abspath                       \
   ../ip/Font_Memory.vhd                    \
   ../ip/Framebuffer_Memory.vhd             \
   ../ip/i2c_master_flow_mmode_behavior.vhd \
+  ../ip/debounce.vhd                     \
   ../Onfi_Pkg.vhd                          \
   ../Command_Display_Pkg.vhd               \
   ../Framebuffer.vhd                       \
