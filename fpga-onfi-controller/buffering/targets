@@ -1,0 +1,13 @@
+allow_no_qsf
+
+rtl=(
+  async_fifo.vhd
+)
+
+tester=(
+  async_fifo_tester.vhd
+)
+
+bench=(
+  tb_async_fifo.vhd
+)

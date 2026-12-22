@@ -28,3 +28,6 @@ indent_size = 2
 
 [*.{qsf,sdc}]
 indent_size = 2
+
+[targets]
+indent_size = 2
