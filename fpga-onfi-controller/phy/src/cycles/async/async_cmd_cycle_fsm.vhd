@@ -187,8 +187,9 @@ begin
     elsif rising_edge(clk_i) then
       bus_v := C_BUS_IDLE_C;
 
-      if (state_s = LOAD_STATE or state_s = SETUP_STATE or
-          state_s = ACTIVE_STATE or state_s = HOLD_STATE) then
+      if ((state_s = LOAD_STATE and tx_fire_cmb_s = '1') or
+          state_s = SETUP_STATE or state_s = ACTIVE_STATE or
+          state_s = HOLD_STATE) then
         bus_v.cle   := '1';
         bus_v.dq_oe := '1';
 
@@ -197,10 +198,7 @@ begin
         end if;
 
         if (state_s = LOAD_STATE) then
-          bus_v.dq_out := cmd_byte_s;
-          if (tx_fire_cmb_s = '1') then
-            bus_v.dq_out := tx_data_i;
-          end if;
+          bus_v.dq_out := tx_data_i;
         else
           bus_v.dq_out := cmd_byte_s;
         end if;
