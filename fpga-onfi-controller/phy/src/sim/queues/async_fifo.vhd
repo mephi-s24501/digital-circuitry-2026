@@ -31,7 +31,7 @@ architecture rtl of AsyncFifo is
   signal memory_s : memory_t;
 
   -- Сторона записи: wr_clk.
-  signal wr_bin_s : pointer_t;
+  signal wr_bin_s : pointer_t := (others => '0');
   signal wr_bin_next_s : pointer_t;
   signal wr_gray_s : pointer_t;
   signal wr_gray_next_s : pointer_t;
@@ -41,7 +41,7 @@ architecture rtl of AsyncFifo is
   signal wr_accept_s : std_logic;
 
   -- Сторона чтения: rd_clk.
-  signal rd_bin_s : pointer_t;
+  signal rd_bin_s : pointer_t := (others => '0');
   signal rd_bin_next_s : pointer_t;
   signal rd_gray_s : pointer_t;
   signal rd_gray_next_s : pointer_t;

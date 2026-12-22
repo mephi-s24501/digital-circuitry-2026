@@ -102,7 +102,7 @@ begin
         end if;
       end if;
     end if;
-  end process;
+  end process tx_process;
 
   -- Управляемые паузы rx_ready для проверки backpressure Sync DOUT.
   rx_backpressure_clock : process (clk_i, rst_ni)
@@ -130,7 +130,7 @@ begin
         rx_ready_s <= '1';
       end if;
     end if;
-  end process;
+  end process rx_backpressure_clock;
 
   -- Приём байт от DOUT.
   rx_process : process (clk_i, rst_ni)
@@ -147,7 +147,7 @@ begin
         end if;
       end if;
     end if;
-  end process;
+  end process rx_process;
 
   -- Сценарий.
   test_process : process
@@ -795,6 +795,6 @@ begin
 
     report "TEST PASSED" severity note;
     wait;
-  end process;
+  end process test_process;
 
 end architecture;

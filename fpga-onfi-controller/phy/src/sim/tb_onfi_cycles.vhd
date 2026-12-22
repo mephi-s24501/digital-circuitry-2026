@@ -92,7 +92,7 @@ begin
     wait for 100 ns;
     rst_n_s <= '1';
     wait;
-  end process;
+  end process reset_process;
 
   -- Общие потоки.
   tx_ready_s <= tx_ready_async_s or tx_ready_sync_s;

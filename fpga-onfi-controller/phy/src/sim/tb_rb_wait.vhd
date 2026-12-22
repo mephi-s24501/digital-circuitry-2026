@@ -28,7 +28,7 @@ begin
     wait for 100 ns;
     rst_n_s <= '1';
     wait;
-  end process;
+  end process reset_process;
 
   rb_wait_inst : entity work.RbWait
     generic map (

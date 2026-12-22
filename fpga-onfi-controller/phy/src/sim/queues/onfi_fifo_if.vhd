@@ -11,7 +11,7 @@ entity OnfiFifoIf is
     DATA_DEPTH_G : positive := 1024
   );
   port (
-    nRst_i      : in  std_logic;
+    nrst_i      : in  std_logic;
     clk_fsm_i   : in  std_logic;
     clk_logic_i : in  std_logic;
 
@@ -47,15 +47,15 @@ end entity;
 
 architecture rtl of OnfiFifoIf is
 
-  constant C_HDR_ADDR_WIDTH  : positive := clog2(HDR_DEPTH_G);
-  constant C_DATA_ADDR_WIDTH : positive := clog2(DATA_DEPTH_G);
+  constant C_HDR_ADDR_WIDTH_C  : positive := clog2(HDR_DEPTH_G);
+  constant C_DATA_ADDR_WIDTH_C : positive := clog2(DATA_DEPTH_G);
 
 begin
 
-  assert HDR_DEPTH_G = 2 ** C_HDR_ADDR_WIDTH
+  assert HDR_DEPTH_G = 2 ** C_HDR_ADDR_WIDTH_C
     report "Header FIFO depth must be a power of two" severity failure;
 
-  assert DATA_DEPTH_G = 2 ** C_DATA_ADDR_WIDTH
+  assert DATA_DEPTH_G = 2 ** C_DATA_ADDR_WIDTH_C
     report "Data FIFO depth must be a power of two" severity failure;
 
   -- Simulation-only wrapper: production FIFOs are instantiated by the
@@ -63,10 +63,10 @@ begin
   hdr_in_fifo : entity work.AsyncFifo
     generic map (
       DATA_WIDTH_G    => HDR_WIDTH_G,
-      ADDRESS_WIDTH_G => C_HDR_ADDR_WIDTH
+      ADDRESS_WIDTH_G => C_HDR_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => nRst_i,
+      nrst_i       => nrst_i,
       wr_clk_i     => clk_fsm_i,
       rd_clk_i     => clk_logic_i,
       wr_req_i     => hdr_in_wr_en_i,
@@ -82,10 +82,10 @@ begin
   payload_in_fifo : entity work.AsyncFifo
     generic map (
       DATA_WIDTH_G    => DATA_WIDTH_G,
-      ADDRESS_WIDTH_G => C_DATA_ADDR_WIDTH
+      ADDRESS_WIDTH_G => C_DATA_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => nRst_i,
+      nrst_i       => nrst_i,
       wr_clk_i     => clk_fsm_i,
       rd_clk_i     => clk_logic_i,
       wr_req_i     => payload_in_wr_en_i,
@@ -101,10 +101,10 @@ begin
   hdr_out_fifo : entity work.AsyncFifo
     generic map (
       DATA_WIDTH_G    => HDR_WIDTH_G,
-      ADDRESS_WIDTH_G => C_HDR_ADDR_WIDTH
+      ADDRESS_WIDTH_G => C_HDR_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => nRst_i,
+      nrst_i       => nrst_i,
       wr_clk_i     => clk_logic_i,
       rd_clk_i     => clk_fsm_i,
       wr_req_i     => hdr_out_wr_en_i,
@@ -120,10 +120,10 @@ begin
   rdata_fifo : entity work.AsyncFifo
     generic map (
       DATA_WIDTH_G    => DATA_WIDTH_G,
-      ADDRESS_WIDTH_G => C_DATA_ADDR_WIDTH
+      ADDRESS_WIDTH_G => C_DATA_ADDR_WIDTH_C
     )
     port map (
-      nrst_i       => nRst_i,
+      nrst_i       => nrst_i,
       wr_clk_i     => clk_logic_i,
       rd_clk_i     => clk_fsm_i,
       wr_req_i     => rdata_wr_en_i,
