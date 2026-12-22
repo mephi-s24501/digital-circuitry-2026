@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 
@@ -162,22 +161,23 @@ begin
     if (rst_ni = '0') then
       state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE) then
-        if (req_i.start = '1') then
-          state_s <= DISPATCH_STATE;
-        end if;
+      case state_s is
+        when IDLE_STATE =>
+          if (req_i.start = '1') then
+            state_s <= DISPATCH_STATE;
+          end if;
 
-      elsif (state_s = DISPATCH_STATE) then
-        state_s <= WAIT_SUB_STATE;
+        when DISPATCH_STATE =>
+          state_s <= WAIT_SUB_STATE;
 
-      elsif (state_s = WAIT_SUB_STATE) then
-        if (sub_done_cmb_s = '1') then
-          state_s <= DONE_STATE;
-        end if;
+        when WAIT_SUB_STATE =>
+          if (sub_done_cmb_s = '1') then
+            state_s <= DONE_STATE;
+          end if;
 
-      elsif (state_s = DONE_STATE) then
-        state_s <= IDLE_STATE;
-      end if;
+        when DONE_STATE =>
+          state_s <= IDLE_STATE;
+      end case;
     end if;
   end process fsm;
 
@@ -243,9 +243,10 @@ begin
     if (rst_ni = '0') then
       done_s <= '0';
     elsif rising_edge(clk_i) then
-      done_s <= '0';
       if (state_s = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
         done_s <= '1';
+      else
+        done_s <= '0';
       end if;
     end if;
   end process done_clock;

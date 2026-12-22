@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
@@ -92,7 +91,7 @@ begin
   onfi_rise_tick_cmb_s <= onfi_sync_d_s and not onfi_prev_s;
   onfi_fall_tick_cmb_s <= (not onfi_sync_d_s) and onfi_prev_s;
 
-  post_last_cmb_s <= '1' when (post_cnt_s = 1) else '0';
+  post_last_cmb_s <= '1' when (post_cnt_s = 0) else '0';
   zero_len_cmb_s  <= '1' when (len_i = 0) else '0';
   wire_len_cmb_s  <= (len_i & '0') when repeat_i = '1' else ('0' & len_i);
 
@@ -157,40 +156,41 @@ begin
     if (rst_ni = '0') then
       state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE) then
-        if (start_i = '1') then
-          if (zero_len_cmb_s = '1') then
-            state_s <= DONE_STATE;
-          else
-            state_s <= ALIGN1_STATE;
+      case state_s is
+        when IDLE_STATE =>
+          if (start_i = '1') then
+            if (zero_len_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= ALIGN1_STATE;
+            end if;
           end if;
-        end if;
 
-      elsif (state_s = ALIGN1_STATE) then
-        if (onfi_rise_tick_cmb_s = '1') then
-          state_s <= ALIGN2_STATE;
-        end if;
+        when ALIGN1_STATE =>
+          if (onfi_rise_tick_cmb_s = '1') then
+            state_s <= ALIGN2_STATE;
+          end if;
 
-      elsif (state_s = ALIGN2_STATE) then
-        if (onfi_rise_tick_cmb_s = '1' and fetch_l_cmb_s = '1') then
-          state_s <= DATA_STATE;
-        end if;
+        when ALIGN2_STATE =>
+          if (onfi_rise_tick_cmb_s = '1' and fetch_l_cmb_s = '1') then
+            state_s <= DATA_STATE;
+          end if;
 
-      elsif (state_s = DATA_STATE) then
-        if (onfi_fall_tick_cmb_s = '1' and tail_cnt_s = 1) then
-          state_s <= POSTAMBLE_STATE;
-        elsif (error_s = '1' or data_missing_cmb_s = '1') then
-          state_s <= POSTAMBLE_STATE;
-        end if;
+        when DATA_STATE =>
+          if (onfi_fall_tick_cmb_s = '1' and tail_cnt_s = 1) then
+            state_s <= POSTAMBLE_STATE;
+          elsif (error_s = '1' or data_missing_cmb_s = '1') then
+            state_s <= POSTAMBLE_STATE;
+          end if;
 
-      elsif (state_s = POSTAMBLE_STATE) then
-        if (onfi_fall_tick_cmb_s = '1' and post_last_cmb_s = '1') then
-          state_s <= DONE_STATE;
-        end if;
+        when POSTAMBLE_STATE =>
+          if (onfi_fall_tick_cmb_s = '1' and post_last_cmb_s = '1') then
+            state_s <= DONE_STATE;
+          end if;
 
-      elsif (state_s = DONE_STATE) then
-        state_s <= IDLE_STATE;
-      end if;
+        when DONE_STATE =>
+          state_s <= IDLE_STATE;
+      end case;
     end if;
   end process fsm;
 
@@ -228,14 +228,15 @@ begin
     if (rst_ni = '0') then
       post_cnt_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_s = DATA_STATE and onfi_fall_tick_cmb_s = '1' and
-          tail_cnt_s = 1) then
-        post_cnt_s <= conv_std_logic_vector(T_WPST_PERIODS_C, post_cnt_s'length);
-      elsif (state_s = DATA_STATE and
-             (data_missing_cmb_s = '1' or error_s = '1')) then
-        post_cnt_s <= conv_std_logic_vector(T_WPST_PERIODS_C, post_cnt_s'length);
-      elsif (state_s = POSTAMBLE_STATE and onfi_fall_tick_cmb_s = '1' and
-             post_cnt_s > 1) then
+      if post_cnt_s = 0 then
+        if (state_s = DATA_STATE and onfi_fall_tick_cmb_s = '1' and
+            tail_cnt_s = 1) then
+          post_cnt_s <= conv_std_logic_vector(T_WPST_PERIODS_C - 1, post_cnt_s'length);
+        elsif (state_s = DATA_STATE and
+               (data_missing_cmb_s = '1' or error_s = '1')) then
+          post_cnt_s <= conv_std_logic_vector(T_WPST_PERIODS_C - 1, post_cnt_s'length);
+        end if;
+      elsif (state_s = POSTAMBLE_STATE and onfi_fall_tick_cmb_s = '1') then
         post_cnt_s <= post_cnt_s - 1;
       end if;
     end if;
@@ -322,12 +323,11 @@ begin
     if (rst_ni = '0') then
       done_s <= '0';
     elsif rising_edge(clk_i) then
-      done_s <= '0';
-      if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') then
+      if ((state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
+          (state_s = POSTAMBLE_STATE and onfi_fall_tick_cmb_s = '1' and post_last_cmb_s = '1')) then
         done_s <= '1';
-      elsif (state_s = POSTAMBLE_STATE and onfi_fall_tick_cmb_s = '1' and
-             post_last_cmb_s = '1') then
-        done_s <= '1';
+      else
+        done_s <= '0';
       end if;
     end if;
   end process done_clock;
@@ -349,33 +349,25 @@ begin
   -- Процесс 11. Формирование шины.
   -- Комбинационно, чтобы DQ/DQS менялись сразу после tick, без лишнего такта.
   bus_comb : process (state_s, dq_h_s, dq_l_s)
+    variable bus_v : onfi_bus_sync_t;
   begin
-    bus_o <= C_BUS_IDLE_C;
+    bus_v := C_BUS_IDLE_C;
 
     if (state_s = ALIGN1_STATE or state_s = ALIGN2_STATE or
-        state_s = POSTAMBLE_STATE) then
-      -- Преамбула/постамбула: CLE/ALE сняты; DQS удерживается нулём.
-      bus_o.cle       <= '0';
-      bus_o.ale       <= '0';
-      bus_o.wr        <= '1';
-      bus_o.dq_out_h  <= dq_h_s;
-      bus_o.dq_out_l  <= dq_l_s;
-      bus_o.dq_oe     <= '1';
-      bus_o.dqs_out_h <= '0';
-      bus_o.dqs_out_l <= '0';
-      bus_o.dqs_oe    <= '1';
+        state_s = POSTAMBLE_STATE or state_s = DATA_STATE) then
+      bus_v.dq_out_h := dq_h_s;
+      bus_v.dq_out_l := dq_l_s;
+      bus_v.dq_oe    := '1';
+      bus_v.dqs_oe   := '1';
 
-    elsif (state_s = DATA_STATE) then
-      bus_o.cle       <= '1';
-      bus_o.ale       <= '1';
-      bus_o.wr        <= '1';
-      bus_o.dq_out_h  <= dq_h_s;
-      bus_o.dq_out_l  <= dq_l_s;
-      bus_o.dq_oe     <= '1';
-      bus_o.dqs_out_h <= '0';
-      bus_o.dqs_out_l <= '1';
-      bus_o.dqs_oe    <= '1';
+      if (state_s = DATA_STATE) then
+        bus_v.cle       := '1';
+        bus_v.ale       := '1';
+        bus_v.dqs_out_l := '1';
+      end if;
     end if;
+
+    bus_o <= bus_v;
   end process bus_comb;
 
 end architecture;

@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.Onfi_Pkg.all;
 
 entity PayloadWriter is
@@ -127,9 +126,10 @@ begin
       end if;
 
       previous_flush_s <= flush_i;
-      flush_ack_s      <= '0';
       if (clear_i /= '1' and flush_complete_s = '1') then
         flush_ack_s <= '1';
+      else
+        flush_ack_s <= '0';
       end if;
     end if;
   end process writer_clock;

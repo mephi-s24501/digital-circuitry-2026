@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
@@ -215,7 +214,7 @@ begin
   command_read_delay_s   <= '1' when (state_s = ST_AFTER_COMMAND and busy_wait_required_s = '0' and
                                       command_s /= ONFI_SET_FEATURES and read_data_requested_s = '1') else '0';
   rb_ready_seen_s    <= '1' when (state_s = ST_WAIT_RB and rb_ready_i = '1') else '0';
-  delay_timer_done_s <= '1' when (delay_timer_s = 1) else '0';
+  delay_timer_done_s <= '1' when (delay_timer_s = 0) else '0';
 
   second_command_selected_s <= '1' when (state_s = ST_SECOND_COMMAND and header_s.cmd2_en = '1') else '0';
   read_cycle_selected_s     <= '1' when (state_s = ST_READ_DATA and data_byte_count_s /= 0) else '0';
@@ -493,26 +492,28 @@ begin
     if (rst_ni = '0') then
       delay_timer_s <= (others => '0');
     elsif (rising_edge(clk_i)) then
-      if (state_s = ST_AFTER_ADDRESS and address_delay_needed_s = '1') then
-        if (command_s = ONFI_CHANGE_WRITE_COLUMN) then
-          delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C, delay_timer_s'length);
-        else
-          delay_timer_s <= conv_std_logic_vector(T_ADL_CYCLES_C, delay_timer_s'length);
+      if delay_timer_s = 0 then
+        if (state_s = ST_AFTER_ADDRESS and address_delay_needed_s = '1') then
+          if (command_s = ONFI_CHANGE_WRITE_COLUMN) then
+            delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C - 1, delay_timer_s'length);
+          else
+            delay_timer_s <= conv_std_logic_vector(T_ADL_CYCLES_C - 1, delay_timer_s'length);
+          end if;
+        elsif (command_read_delay_s = '1') then
+          if (command_s = ONFI_CHANGE_READ_COLUMN) then
+            delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C - 1, delay_timer_s'length);
+          else
+            delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C - 1, delay_timer_s'length);
+          end if;
+        elsif (rb_ready_seen_s = '1' and command_s = ONFI_RESET) then
+          delay_timer_s <= conv_std_logic_vector(T_ITC_CYCLES_C - 1, delay_timer_s'length);
+        elsif (rb_ready_seen_s = '1' and read_data_requested_s = '1') then
+          delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C - 1, delay_timer_s'length);
+        elsif (read_cycle_selected_s = '1') then
+          -- Загружаем tRHW до DOUT. Отсчёт начинается после завершения DOUT.
+          delay_timer_s <= conv_std_logic_vector(T_RHW_CYCLES_C - 1, delay_timer_s'length);
         end if;
-      elsif (command_read_delay_s = '1') then
-        if (command_s = ONFI_CHANGE_READ_COLUMN) then
-          delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C, delay_timer_s'length);
-        else
-          delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C, delay_timer_s'length);
-        end if;
-      elsif (rb_ready_seen_s = '1' and command_s = ONFI_RESET) then
-        delay_timer_s <= conv_std_logic_vector(T_ITC_CYCLES_C, delay_timer_s'length);
-      elsif (rb_ready_seen_s = '1' and read_data_requested_s = '1') then
-        delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C, delay_timer_s'length);
-      elsif (read_cycle_selected_s = '1') then
-        -- Загружаем tRHW до DOUT. Отсчёт начинается после завершения DOUT.
-        delay_timer_s <= conv_std_logic_vector(T_RHW_CYCLES_C, delay_timer_s'length);
-      elsif (state_s = ST_TIMING_DELAY and delay_timer_s > 1) then
+      elsif (state_s = ST_TIMING_DELAY) then
         delay_timer_s <= delay_timer_s - "0000001";
       end if;
     end if;

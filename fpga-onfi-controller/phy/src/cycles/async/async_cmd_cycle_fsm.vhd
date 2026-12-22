@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.Onfi_Pkg.all;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
@@ -74,7 +73,7 @@ begin
 
   -- Комбинационные условия.
   tx_fire_cmb_s    <= tx_valid_i and tx_ready_s;
-  timer_done_cmb_s <= '1' when (timer_s = 1) else '0';
+  timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
 
   -- Выходы.
   tx_ready_o <= tx_ready_s;
@@ -87,34 +86,35 @@ begin
     if (rst_ni = '0') then
       state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE) then
-        if (start_i = '1') then
-          state_s <= LOAD_STATE;
-        end if;
+      case state_s is
+        when IDLE_STATE =>
+          if (start_i = '1') then
+            state_s <= LOAD_STATE;
+          end if;
 
-      elsif (state_s = LOAD_STATE) then
-        if (tx_fire_cmb_s = '1') then
-          state_s <= SETUP_STATE;
-        end if;
+        when LOAD_STATE =>
+          if (tx_fire_cmb_s = '1') then
+            state_s <= SETUP_STATE;
+          end if;
 
-      elsif (state_s = SETUP_STATE) then
-        if (timer_done_cmb_s = '1') then
-          state_s <= ACTIVE_STATE;
-        end if;
+        when SETUP_STATE =>
+          if (timer_done_cmb_s = '1') then
+            state_s <= ACTIVE_STATE;
+          end if;
 
-      elsif (state_s = ACTIVE_STATE) then
-        if (timer_done_cmb_s = '1') then
-          state_s <= HOLD_STATE;
-        end if;
+        when ACTIVE_STATE =>
+          if (timer_done_cmb_s = '1') then
+            state_s <= HOLD_STATE;
+          end if;
 
-      elsif (state_s = HOLD_STATE) then
-        if (timer_done_cmb_s = '1') then
-          state_s <= DONE_STATE;
-        end if;
+        when HOLD_STATE =>
+          if (timer_done_cmb_s = '1') then
+            state_s <= DONE_STATE;
+          end if;
 
-      elsif (state_s = DONE_STATE) then
-        state_s <= IDLE_STATE;
-      end if;
+        when DONE_STATE =>
+          state_s <= IDLE_STATE;
+      end case;
     end if;
   end process fsm;
 
@@ -136,22 +136,16 @@ begin
     if (rst_ni = '0') then
       timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE or state_s = DONE_STATE or
-          (state_s = LOAD_STATE and tx_fire_cmb_s = '1') or
-          timer_done_cmb_s = '1') then
-        if (state_s = IDLE_STATE or state_s = DONE_STATE) then
-          timer_s <= (others => '0');
-        elsif (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
-          timer_s <= conv_std_logic_vector(C_SETUP_CYCLES_C, timer_s'length);
+      if timer_s = 0 then
+        if (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
+          timer_s <= conv_std_logic_vector(C_SETUP_CYCLES_C - 1, timer_s'length);
         elsif (state_s = SETUP_STATE) then
-          timer_s <= conv_std_logic_vector(T_WP_CYCLES_C, timer_s'length);
+          timer_s <= conv_std_logic_vector(T_WP_CYCLES_C - 1, timer_s'length);
         elsif (state_s = ACTIVE_STATE) then
-          timer_s <= conv_std_logic_vector(C_HOLD_CYCLES_C, timer_s'length);
+          timer_s <= conv_std_logic_vector(C_HOLD_CYCLES_C - 1, timer_s'length);
         end if;
       else
-        if (timer_s > 1) then
-          timer_s <= timer_s - 1;
-        end if;
+        timer_s <= timer_s - 1;
       end if;
     end if;
   end process timer_clock;
@@ -176,56 +170,43 @@ begin
     if (rst_ni = '0') then
       done_s <= '0';
     elsif rising_edge(clk_i) then
-      done_s <= '0';
       if (state_s = HOLD_STATE and timer_done_cmb_s = '1') then
         done_s <= '1';
+      else
+        done_s <= '0';
       end if;
     end if;
   end process done_clock;
 
   -- Процесс 6. Формирование шины.
   bus_clock : process (clk_i, rst_ni) is
+    variable bus_v : onfi_bus_async_t;
   begin
     if (rst_ni = '0') then
       bus_s <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE or state_s = DONE_STATE) then
-        bus_s <= C_BUS_IDLE_C;
+      bus_v := C_BUS_IDLE_C;
 
-      elsif (state_s = LOAD_STATE) then
-        bus_s.cle    <= '1';
-        bus_s.ale    <= '0';
-        bus_s.we_n   <= '1';
-        bus_s.re_n   <= '1';
-        bus_s.dq_oe  <= '1';
-        if (tx_fire_cmb_s = '1') then
-          bus_s.dq_out <= tx_data_i;
+      if (state_s = LOAD_STATE or state_s = SETUP_STATE or
+          state_s = ACTIVE_STATE or state_s = HOLD_STATE) then
+        bus_v.cle   := '1';
+        bus_v.dq_oe := '1';
+
+        if (state_s = ACTIVE_STATE) then
+          bus_v.we_n := '0';
         end if;
 
-      elsif (state_s = SETUP_STATE) then
-        bus_s.cle    <= '1';
-        bus_s.ale    <= '0';
-        bus_s.we_n   <= '1';
-        bus_s.re_n   <= '1';
-        bus_s.dq_out <= cmd_byte_s;
-        bus_s.dq_oe  <= '1';
-
-      elsif (state_s = ACTIVE_STATE) then
-        bus_s.cle    <= '1';
-        bus_s.ale    <= '0';
-        bus_s.we_n   <= '0';
-        bus_s.re_n   <= '1';
-        bus_s.dq_out <= cmd_byte_s;
-        bus_s.dq_oe  <= '1';
-
-      elsif (state_s = HOLD_STATE) then
-        bus_s.cle    <= '1';
-        bus_s.ale    <= '0';
-        bus_s.we_n   <= '1';
-        bus_s.re_n   <= '1';
-        bus_s.dq_out <= cmd_byte_s;
-        bus_s.dq_oe  <= '1';
+        if (state_s = LOAD_STATE) then
+          bus_v.dq_out := cmd_byte_s;
+          if (tx_fire_cmb_s = '1') then
+            bus_v.dq_out := tx_data_i;
+          end if;
+        else
+          bus_v.dq_out := cmd_byte_s;
+        end if;
       end if;
+
+      bus_s <= bus_v;
     end if;
   end process bus_clock;
 

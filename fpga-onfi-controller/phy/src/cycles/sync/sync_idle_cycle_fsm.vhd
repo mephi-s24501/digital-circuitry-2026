@@ -3,7 +3,6 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
-library work;
 use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
@@ -49,7 +48,7 @@ architecture rtl of SyncIdleCycleFsm is
 
 begin
 
-  timer_done_cmb_s <= '1' when (timer_s = 1) else '0';
+  timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
   zero_delay_cmb_s <= '1' when (delay_ns_i = 0) else '0';
 
   done_o <= done_s;
@@ -61,30 +60,30 @@ begin
     if (rst_ni = '0') then
       state_s <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE) then
-        if (start_i = '1') then
-          if (zero_delay_cmb_s = '1') then
-            state_s <= DONE_STATE;
-          else
-            state_s <= WAIT_STATE;
+      case state_s is
+        when IDLE_STATE =>
+          if (start_i = '1') then
+            if (zero_delay_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= WAIT_STATE;
+            end if;
           end if;
-        end if;
 
-      elsif (state_s = WAIT_STATE) then
-        if (timer_done_cmb_s = '1') then
-          state_s <= DONE_STATE;
-        end if;
+        when WAIT_STATE =>
+          if (timer_done_cmb_s = '1') then
+            state_s <= DONE_STATE;
+          end if;
 
-      elsif (state_s = DONE_STATE) then
-        state_s <= IDLE_STATE;
-      end if;
+        when DONE_STATE =>
+          state_s <= IDLE_STATE;
+      end case;
     end if;
   end process fsm;
 
   -- Процесс 2. Счётчик паузы.
   timer_clock : process (clk_i, rst_ni) is
-    -- +1 такт: WAIT_STATE завершается при timer = 1, поэтому фактическая
-    -- пауза на такт меньше загруженного значения.
+    -- Таймер идёт до нуля; +1 такт учитывает завершение WAIT_STATE на нуле.
     function ns_to_cycles(ns : natural) return natural is
     begin
       return (ns + CLK_LOGIC_PERIOD_NS_C - 1) / CLK_LOGIC_PERIOD_NS_C + 1;
@@ -93,18 +92,12 @@ begin
     if (rst_ni = '0') then
       timer_s <= (others => '0');
     elsif rising_edge(clk_i) then
-      -- Сначала проверяем, нужно ли загрузить новое значение таймера.
-      if (state_s = DONE_STATE or
-          (state_s = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '0')) then
-        if (state_s = DONE_STATE) then
-          timer_s <= (others => '0');
-        else
-          timer_s <= conv_std_logic_vector(ns_to_cycles(conv_integer(delay_ns_i)), timer_s'length);
+      if timer_s = 0 then
+        if (state_s = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '0') then
+          timer_s <= conv_std_logic_vector(ns_to_cycles(conv_integer(delay_ns_i)) - 1, timer_s'length);
         end if;
       else
-        if (timer_s > 1) then
-          timer_s <= timer_s - 1;
-        end if;
+        timer_s <= timer_s - 1;
       end if;
     end if;
   end process timer_clock;
@@ -115,11 +108,11 @@ begin
     if (rst_ni = '0') then
       done_s <= '0';
     elsif rising_edge(clk_i) then
-      done_s <= '0';
-      if (state_s = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '1') then
+      if ((state_s = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '1') or
+          (state_s = WAIT_STATE and timer_done_cmb_s = '1')) then
         done_s <= '1';
-      elsif (state_s = WAIT_STATE and timer_done_cmb_s = '1') then
-        done_s <= '1';
+      else
+        done_s <= '0';
       end if;
     end if;
   end process done_clock;
