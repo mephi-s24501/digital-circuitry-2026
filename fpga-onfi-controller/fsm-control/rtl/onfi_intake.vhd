@@ -6,14 +6,9 @@ use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
 -- Intake читает запрос из FIFO, проверяет его и готовит данные для exchange.
--- generic задаёт параметры NAND; порты _i являются входами, _o — выходами.
+-- Геометрия NAND поступает от инициализации; порты _i являются входами, _o — выходами.
 entity onfi_intake is
   generic (
-    PAGE_DATA_BYTES_G    : positive := 2048;
-    PAGES_PER_BLOCK_G    : positive := 64;
-    BLOCKS_PER_LUN_G     : positive := 1024;
-    COL_CYCLES_G         : positive range 1 to 2 := 2;
-    ROW_CYCLES_G         : positive range 1 to 4 := 3;
     MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023
   );
   port (
@@ -30,10 +25,14 @@ entity onfi_intake is
     request_valid_o     : out std_logic;
     request_ready_i     : in  std_logic;
     startup_done_i       : in  std_logic;
+    geometry_page_i      : in std_logic_vector(31 downto 0);
+    geometry_pages_i     : in std_logic_vector(31 downto 0);
+    geometry_blocks_i    : in std_logic_vector(31 downto 0);
+    geometry_col_i       : in std_logic_vector(3 downto 0);
+    geometry_row_i       : in std_logic_vector(3 downto 0);
     request_o           : out request_t;
     header_o            : out word_t;
-    payload_words_o     : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G +
-      COL_CYCLES_G + ROW_CYCLES_G)) - 1 downto 0);
+    payload_words_o     : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G + 6)) - 1 downto 0);
     buffered_words_o    : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
     carry_o             : out word_t;
     -- Exchange сообщает о начале и завершении использования буфера нагрузки.
@@ -71,13 +70,9 @@ architecture rtl of onfi_intake is
     end case;
   end function nand_opcodes;
 
-  -- Константы описывают геометрию, размеры буферов и положение поля длины.
-  constant PAGE_SHIFT_C     : natural := clog2(PAGE_DATA_BYTES_G);
-  constant LUN_PAGES_C      : unsigned(63 downto 0) :=
-    conv_unsigned(PAGES_PER_BLOCK_G, 32) * conv_unsigned(BLOCKS_PER_LUN_G, 32);
-  constant BLOCK_ROW_MASK_C : unsigned(47 downto 0) := conv_unsigned(PAGES_PER_BLOCK_G - 1, 48);
+  -- Константы описывают размеры буферов и положение поля длины.
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
-  constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + COL_CYCLES_G + ROW_CYCLES_G);
+  constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + 6);
   constant REQ_WORDS_C      : positive := words(request_length_t'high);
   constant LENGTH_LSB_C     : natural := 24;
   constant LENGTH_MSB_C     : natural := LENGTH_LSB_C + request_length_vector_t'length - 1;
@@ -92,9 +87,11 @@ architecture rtl of onfi_intake is
     address : unsigned(47 downto 0);
     row : unsigned(47 downto 0);
     column : unsigned(47 downto 0);
-    length : request_length_vector_t
+    length : request_length_vector_t;
+    page_bytes : unsigned(48 downto 0);
+    lun_pages : unsigned(63 downto 0);
+    block_row_mask : unsigned(47 downto 0)
   ) return byte_t is
-    constant PAGE_BYTES_C : unsigned(48 downto 0) := conv_unsigned(PAGE_DATA_BYTES_G, 49);
   begin
     if length > MAX_DATA_BYTES_G then
       return REQUEST_LEN_C;
@@ -102,23 +99,23 @@ architecture rtl of onfi_intake is
 
     case command is
       when ONFI_READ | ONFI_PAGE_PROGRAM =>
-        if row >= LUN_PAGES_C then
+        if row >= lun_pages then
           return REQUEST_ADDR_C;
-        elsif length = 0 or conv_unsigned(column, 49) + unsigned(length) > PAGE_BYTES_C then
+        elsif length = 0 or conv_unsigned(column, 49) + unsigned(length) > page_bytes then
           return REQUEST_LEN_C;
         end if;
       when ONFI_CHANGE_READ_COLUMN | ONFI_CHANGE_WRITE_COLUMN =>
-        if address >= PAGE_BYTES_C then
+        if address >= page_bytes then
           return REQUEST_ADDR_C;
-        elsif length = 0 or conv_unsigned(address, 49) + unsigned(length) > PAGE_BYTES_C then
+        elsif length = 0 or conv_unsigned(address, 49) + unsigned(length) > page_bytes then
           return REQUEST_LEN_C;
         elsif command = ONFI_CHANGE_WRITE_COLUMN then
           -- Page Program всегда подтверждается 10h в той же транзакции.
           return NO_OPEN_PROGRAM_C;
         end if;
       when ONFI_BLOCK_ERASE =>
-        if row >= LUN_PAGES_C or column /= 0 or
-           unsigned(std_logic_vector(row) and std_logic_vector(BLOCK_ROW_MASK_C)) /= 0 then
+        if row >= lun_pages or column /= 0 or
+           unsigned(std_logic_vector(row) and std_logic_vector(block_row_mask)) /= 0 then
           return REQUEST_ADDR_C;
         elsif length /= 0 then
           return REQUEST_LEN_C;
@@ -159,7 +156,21 @@ architecture rtl of onfi_intake is
     return SUCCESS_C;
   end function check_parameters;
 
+  function page_shift(page : std_logic_vector(31 downto 0)) return std_logic_vector is
+    variable shift_v : std_logic_vector(4 downto 0) := (others => '0');
+  begin
+    for i in 0 to 16 loop
+      if page(i) = '1' then
+        shift_v := conv_std_logic_vector(i, shift_v'length);
+      end if;
+    end loop;
+    return shift_v;
+  end function;
+
   -- _s — вычисляемый сигнал; _r — регистр; _nr — следующее значение регистра.
+  signal page_shift_s : std_logic_vector(4 downto 0);
+  signal lun_pages_s : std_logic_vector(63 downto 0);
+  signal block_mask_s : std_logic_vector(47 downto 0);
   signal opcodes_s : nand_opcodes_t;
   signal col_count_s : std_logic_vector(1 downto 0);
   signal row_count_s : std_logic_vector(2 downto 0);
@@ -217,17 +228,20 @@ begin
   -- Выбор командных байтов и числа адресных циклов зависит от операции.
   -- with ... select задаёт одно значение для каждого перечисленного варианта.
   opcodes_s <= nand_opcodes(req_hdr_data_i(7 downto 0));
+  page_shift_s <= page_shift(geometry_page_i);
+  lun_pages_s <= geometry_pages_i * geometry_blocks_i;
+  block_mask_s <= (x"0000" & geometry_pages_i) - 1;
   with intake_request_r.command select col_count_s <=
-    conv_std_logic_vector(COL_CYCLES_G, 2) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_CHANGE_READ_COLUMN,
+    geometry_col_i(1 downto 0) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_CHANGE_READ_COLUMN,
     "01" when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES,
     "00" when others;
   with intake_request_r.command select row_count_s <=
-    conv_std_logic_vector(ROW_CYCLES_G, 3) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
+    geometry_row_i(2 downto 0) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
     "000" when others;
   -- Делим линейный адрес на номер страницы и смещение в ней сдвигами.
   address_s <= req_hdr_data_i(47 downto 0);
-  row_s <= shr(address_s, conv_std_logic_vector(PAGE_SHIFT_C, 8));
-  column_s <= address_s - shl(row_s, conv_std_logic_vector(PAGE_SHIFT_C, 8));
+  row_s <= shr(address_s, page_shift_s);
+  column_s <= address_s - shl(row_s, page_shift_s);
 
   address_bytes_s <= col_count_s + row_count_s;
   next_intake_index_s <= ('0' & intake_index_r) + 1;
@@ -360,7 +374,8 @@ begin
         else
           validation_error_v := check_parameters(
             intake_request_r.command, unsigned(address_s), unsigned(row_s), unsigned(column_s),
-            intake_request_r.length
+            intake_request_r.length, conv_unsigned(unsigned(geometry_page_i), 49),
+            unsigned(lun_pages_s), unsigned(block_mask_s)
           );
         end if;
         write_length_v := (others => '0');
@@ -372,16 +387,29 @@ begin
         carry_word_nr <= (others => '0');
         case intake_request_r.command is
           when ONFI_READ | ONFI_PAGE_PROGRAM =>
-            carry_word_nr(COL_CYCLES_G * 8 - 1 downto 0) <=
-              std_logic_vector(column_s(COL_CYCLES_G * 8 - 1 downto 0));
-            carry_word_nr((COL_CYCLES_G + ROW_CYCLES_G) * 8 - 1 downto COL_CYCLES_G * 8) <=
-              std_logic_vector(row_s(ROW_CYCLES_G * 8 - 1 downto 0));
+            for i in 0 to 1 loop
+              if i < conv_integer(geometry_col_i) then
+                carry_word_nr(i * 8 + 7 downto i * 8) <= column_s(i * 8 + 7 downto i * 8);
+              end if;
+            end loop;
+            for i in 0 to 3 loop
+              if i < conv_integer(geometry_row_i) then
+                carry_word_nr((i + conv_integer(geometry_col_i)) * 8 + 7 downto
+                (i + conv_integer(geometry_col_i)) * 8) <= row_s(i * 8 + 7 downto i * 8);
+              end if;
+            end loop;
           when ONFI_BLOCK_ERASE =>
-            carry_word_nr(ROW_CYCLES_G * 8 - 1 downto 0) <=
-              std_logic_vector(row_s(ROW_CYCLES_G * 8 - 1 downto 0));
+            for i in 0 to 3 loop
+              if i < conv_integer(geometry_row_i) then
+                carry_word_nr(i * 8 + 7 downto i * 8) <= row_s(i * 8 + 7 downto i * 8);
+              end if;
+            end loop;
           when ONFI_CHANGE_READ_COLUMN =>
-            carry_word_nr(COL_CYCLES_G * 8 - 1 downto 0) <=
-              std_logic_vector(address_s(COL_CYCLES_G * 8 - 1 downto 0));
+            for i in 0 to 1 loop
+              if i < conv_integer(geometry_col_i) then
+                carry_word_nr(i * 8 + 7 downto i * 8) <= address_s(i * 8 + 7 downto i * 8);
+              end if;
+            end loop;
           when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
             carry_word_nr(7 downto 0) <= std_logic_vector(address_s(7 downto 0));
           when others => null;

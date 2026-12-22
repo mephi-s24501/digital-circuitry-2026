@@ -26,6 +26,7 @@ ghdl -a --std=08 -fsynopsys async_fifo.vhd AvalonStreamInput.vhd avalon_stream_m
 while read -r source; do
   ghdl -a --std=08 -fsynopsys "$fsm_dir/$source"
 done < <(awk '$2 == "-name" && $3 == "VHDL_FILE" {print $4}' "$fsm_dir/onfi_fsm_control.qsf")
+ghdl -a --std=08 -fsynopsys "$fsm_dir/test/onfi_test_pages.vhd"
 ghdl -a --std=08 -fsynopsys "$test_dir/tb_onfi_slave_fsm.vhd"
 ghdl -e --std=08 -fsynopsys tb_onfi_slave_fsm
 
