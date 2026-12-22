@@ -2,264 +2,276 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
-entity AvalonStreamInput is
+entity avalon_stream_input is
   port (
-    Sys_Clock_i : in std_logic;
-    Sys_ResetN_i : in std_logic;
-    AvlST_Data_i : in std_logic_vector(63 downto 0);
-    AvlST_Valid_i : in std_logic;
-    AvlST_StartOfPacket_i : in std_logic;
-    AvlST_EndOfPacket_i : in std_logic;
-    AvlST_Ready_o : out std_logic;
-    DataFifo_Full_i : in std_logic;
-    DataFifo_WriteData_o : out std_logic_vector(63 downto 0);
-    DataFifo_WriteEn_o : out std_logic;
-    HdrFifo_Full_i : in std_logic;
-    HdrFifo_WriteData_o : out std_logic_vector(63 downto 0);
-    HdrFifo_WriteEn_o : out std_logic;
-    ErrFifo_Full_i : in std_logic;
-    ErrFifo_WriteData_o : out std_logic_vector(63 downto 0);
-    ErrFifo_WriteEn_o : out std_logic
+    sys_clock_i : in std_logic;
+    sys_reset_ni : in std_logic;
+    avl_st_data_i : in std_logic_vector(63 downto 0);
+    avl_st_valid_i : in std_logic;
+    avl_st_start_of_packet_i : in std_logic;
+    avl_st_end_of_packet_i : in std_logic;
+    avl_st_ready_o : out std_logic;
+    data_fifo_full_i : in std_logic;
+    data_fifo_write_data_o : out std_logic_vector(63 downto 0);
+    data_fifo_write_en_o : out std_logic;
+    hdr_fifo_two_slots_i : in std_logic;
+    hdr_fifo_write_data_o : out std_logic_vector(63 downto 0);
+    hdr_fifo_write_en_o : out std_logic;
+    err_fifo_two_slots_i : in std_logic;
+    err_fifo_write_data_o : out std_logic_vector(63 downto 0);
+    err_fifo_write_en_o : out std_logic
   );
-end entity AvalonStreamInput;
+end entity avalon_stream_input;
 
-architecture rtl of AvalonStreamInput is
-  constant FifoAddressWidth_c : positive := 9;
-  type ParserState_t is (IDLE, READ_HEADERS, CHECK_HEADER, FORWARD_DATA,
-                         SKIP_DATA, SEND_HEADER0, SEND_HEADER1, SEND_ERROR0, SEND_ERROR1);
+architecture rtl of avalon_stream_input is
+  constant FIFO_ADDRESS_WIDTH_C : positive := 9;
+  type parser_state_t is (
+    idle,
+    read_headers,
+    check_header,
+    forward_data,
+    skip_data,
+    send_header,
+    send_error
+  );
 
-  -- Word0 uses the NAND controller's internal command IDs.
-  constant ReadOpcode_c : std_logic_vector(7 downto 0) := x"00";
-  constant ChangeReadColumnOpcode_c : std_logic_vector(7 downto 0) := x"05";
-  constant EraseBlockOpcode_c : std_logic_vector(7 downto 0) := x"60";
-  constant PageProgramOpcode_c : std_logic_vector(7 downto 0) := x"80";
-  constant ChangeWriteColumnOpcode_c : std_logic_vector(7 downto 0) := x"85";
-  constant ReadIdOpcode_c : std_logic_vector(7 downto 0) := x"90";
-  constant ReadParameterOpcode_c : std_logic_vector(7 downto 0) := x"EC";
-  constant GetFeaturesOpcode_c : std_logic_vector(7 downto 0) := x"EE";
-  constant SetFeaturesOpcode_c : std_logic_vector(7 downto 0) := x"EF";
-  constant ResetOpcode_c : std_logic_vector(7 downto 0) := x"FF";
+  constant READ_OPCODE_C : std_logic_vector(7 downto 0) := x"00";
+  constant CHANGE_READ_COLUMN_OPCODE_C : std_logic_vector(7 downto 0) := x"05";
+  constant ERASE_BLOCK_OPCODE_C : std_logic_vector(7 downto 0) := x"60";
+  constant READ_STATUS_OPCODE_C : std_logic_vector(7 downto 0) := x"70";
+  constant PAGE_PROGRAM_OPCODE_C : std_logic_vector(7 downto 0) := x"80";
+  constant CHANGE_WRITE_COLUMN_OPCODE_C : std_logic_vector(7 downto 0) := x"85";
+  constant READ_ID_OPCODE_C : std_logic_vector(7 downto 0) := x"90";
+  constant READ_PARAMETER_OPCODE_C : std_logic_vector(7 downto 0) := x"EC";
+  constant GET_FEATURES_OPCODE_C : std_logic_vector(7 downto 0) := x"EE";
+  constant SET_FEATURES_OPCODE_C : std_logic_vector(7 downto 0) := x"EF";
+  constant RESET_OPCODE_C : std_logic_vector(7 downto 0) := x"FF";
 
-  constant NoError_c : std_logic_vector(7 downto 0) := x"00";
-  constant UnknownOpcode_c : std_logic_vector(7 downto 0) := x"02";
-  constant InvalidLength_c : std_logic_vector(7 downto 0) := x"03";
-  constant InvalidMask_c : std_logic_vector(7 downto 0) := x"05";
-  constant ErrorPadding_c : std_logic_vector(21 downto 0) := (others => '0');
+  constant NO_ERROR_C : std_logic_vector(7 downto 0) := x"00";
+  constant UNKNOWN_OPCODE_C : std_logic_vector(7 downto 0) := x"02";
+  constant INVALID_LENGTH_C : std_logic_vector(7 downto 0) := x"03";
+  constant INVALID_MASK_C : std_logic_vector(7 downto 0) := x"05";
+  constant ERROR_PADDING_C : std_logic_vector(21 downto 0) := (others => '0');
 
-  function IsMaskValid(Mask : std_logic_vector(7 downto 0)) return boolean is
-  begin
-    return Mask = x"80" or Mask = x"C0" or Mask = x"E0" or Mask = x"F0" or
-           Mask = x"F8" or Mask = x"FC" or Mask = x"FE" or Mask = x"FF";
-  end function IsMaskValid;
+  signal in_packet_r : std_logic;
+  signal fifo_full_s : std_logic;
+  signal fifo_empty_s : std_logic;
 
-  signal InPacket_r : std_logic;
-  signal FifoWriteReq_s : std_logic;
-  signal FifoReadReq_s : std_logic;
-  signal FifoFull_s : std_logic;
-  signal FifoEmpty_s : std_logic;
-  signal FifoReadData_s : std_logic_vector(63 downto 0);
-
-  signal ParserState_r : ParserState_t;
-  signal Word0Captured_r : boolean;
-  signal Word0_r : std_logic_vector(63 downto 0);
-  -- Word1: RESERVED[63:56], LAST_MASK[55:48], ADDRESS[47:0].
-  signal Word1_r : std_logic_vector(63 downto 0);
-  signal DataWord_r : std_logic_vector(63 downto 0);
-  signal DataPending_r : boolean;
-  signal RemainingWords_r : natural range 0 to 128;
-  signal ErrorCode_r : std_logic_vector(7 downto 0);
-
-  signal Ready_s : boolean;
-  signal Push_s : boolean;
-  signal ReadAllowed_s : boolean;
-  signal Pop_s : boolean;
-  signal CaptureHeader_s : boolean;
-  signal CaptureWord0_s : boolean;
-  signal CaptureWord1_s : boolean;
-  signal CaptureData_s : boolean;
-  signal Opcode_s : std_logic_vector(7 downto 0);
-  signal Length_s : natural range 0 to 1023;
-  signal HasInputData_s : boolean;
-  signal HasReadLength_s : boolean;
-  signal PayloadWords_s : natural range 0 to 128;
-  signal HeaderError_s : std_logic_vector(7 downto 0);
-  signal DataWrite_s : boolean;
-  signal HeaderWrite_s : boolean;
-  signal ErrorWrite_s : boolean;
+  signal parser_state_r : parser_state_t;
+  signal read_pending_r : boolean;
+  signal second_word_r : boolean;
+  signal pair_write_r : boolean;
+  signal word0_r : std_logic_vector(63 downto 0);
+  signal word1_r : std_logic_vector(63 downto 0);
+  signal remaining_words_r : natural range 0 to 128;
+  signal error_code_r : std_logic_vector(7 downto 0);
 begin
-  InputFifo : entity work.async_fifo(rtl)
+  input_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G => 64,
-      ADDRESS_WIDTH_G => FifoAddressWidth_c
+      ADDRESS_WIDTH_G => FIFO_ADDRESS_WIDTH_C
     )
     port map (
-      nrst_i => Sys_ResetN_i,
-      wr_clk_i => Sys_Clock_i,
-      rd_clk_i => Sys_Clock_i,
-      wr_req_i => FifoWriteReq_s,
-      rd_req_i => FifoReadReq_s,
-      write_data_i => AvlST_Data_i,
-      read_data_o => FifoReadData_s,
-      wr_full_o => FifoFull_s,
-      rd_empty_o => FifoEmpty_s,
+      nrst_i => sys_reset_ni,
+      wr_clk_i => sys_clock_i,
+      rd_clk_i => sys_clock_i,
+      wr_req_i => sys_reset_ni and not fifo_full_s and avl_st_valid_i and (in_packet_r or avl_st_start_of_packet_i),
+      rd_req_i => std_logic'val(std_logic'pos('0') + boolean'pos(
+        sys_reset_ni = '1' and fifo_empty_s = '0' and
+        ((parser_state_r = read_headers and (not read_pending_r or not second_word_r)) or
+         (parser_state_r = forward_data and remaining_words_r > 0 and
+          (not read_pending_r or (data_fifo_full_i = '0' and remaining_words_r > 1))) or
+         (parser_state_r = skip_data and remaining_words_r > 0 and
+          (not read_pending_r or remaining_words_r > 1)))
+      )),
+      write_data_i => avl_st_data_i,
+      read_data_o => data_fifo_write_data_o,
+      wr_full_o => fifo_full_s,
+      rd_empty_o => fifo_empty_s,
       wr_usedw_o => open,
       rd_usedw_o => open
     );
 
-  Ready_s <= Sys_ResetN_i = '1' and FifoFull_s = '0';
-  Push_s <= Ready_s and AvlST_Valid_i = '1' and
-            (InPacket_r = '1' or AvlST_StartOfPacket_i = '1');
-  FifoWriteReq_s <= '1' when Push_s else '0';
-  AvlST_Ready_o <= '1' when Ready_s else '0';
+  avl_st_ready_o <= sys_reset_ni and not fifo_full_s;
 
-  ReadAllowed_s <= Sys_ResetN_i = '1' and FifoEmpty_s = '0' and
-                   DataFifo_Full_i = '0' and HdrFifo_Full_i = '0' and ErrFifo_Full_i = '0';
-  CaptureHeader_s <= ReadAllowed_s and ParserState_r = READ_HEADERS;
-  CaptureWord0_s <= CaptureHeader_s and not Word0Captured_r;
-  CaptureWord1_s <= CaptureHeader_s and Word0Captured_r;
-  CaptureData_s <= ReadAllowed_s and ParserState_r = FORWARD_DATA and
-                   RemainingWords_r > 0 and (not DataPending_r or DataWrite_s);
-  Pop_s <= CaptureHeader_s or CaptureData_s or
-           (ReadAllowed_s and ParserState_r = SKIP_DATA);
+  data_fifo_write_en_o <= '1' when sys_reset_ni = '1' and parser_state_r = forward_data and
+                                  read_pending_r and data_fifo_full_i = '0' else '0';
 
-  FifoReadReq_s <= '1' when Pop_s else '0';
+  hdr_fifo_write_data_o <= word1_r when pair_write_r else word0_r;
+  hdr_fifo_write_en_o <= '1' when sys_reset_ni = '1' and parser_state_r = send_header and
+                                 (hdr_fifo_two_slots_i = '1' or pair_write_r) else '0';
 
-  Opcode_s <= Word0_r(7 downto 0);
-  Length_s <= to_integer(unsigned(Word0_r(33 downto 24))) when ParserState_r = CHECK_HEADER else 0;
-  HasInputData_s <= Opcode_s = PageProgramOpcode_c or Opcode_s = ChangeWriteColumnOpcode_c or
-                    Opcode_s = SetFeaturesOpcode_c;
-  HasReadLength_s <= Opcode_s = ReadOpcode_c or Opcode_s = ReadIdOpcode_c or
-                     Opcode_s = ReadParameterOpcode_c or
-                     Opcode_s = ChangeReadColumnOpcode_c or Opcode_s = GetFeaturesOpcode_c;
-  PayloadWords_s <= (Length_s + 7) / 8 when HasInputData_s else 0;
+  err_fifo_write_data_o <= word1_r when pair_write_r else ERROR_PADDING_C & error_code_r & word0_r(33 downto 0);
+  err_fifo_write_en_o <= '1' when sys_reset_ni = '1' and parser_state_r = send_error and
+                                 (err_fifo_two_slots_i = '1' or pair_write_r) else '0';
 
-  P_HEADER_CHECK : process (all)
+  parser_state_proc : process (sys_clock_i, sys_reset_ni) is
   begin
-    HeaderError_s <= NoError_c;
-    if ParserState_r = CHECK_HEADER then
-      if not HasInputData_s and not HasReadLength_s and
-         Opcode_s /= EraseBlockOpcode_c and Opcode_s /= ResetOpcode_c then
-        HeaderError_s <= UnknownOpcode_c;
-      elsif (HasInputData_s or HasReadLength_s) and Length_s = 0 then
-        HeaderError_s <= InvalidLength_c;
-      elsif HasInputData_s and not IsMaskValid(Word1_r(55 downto 48)) then
-        HeaderError_s <= InvalidMask_c;
-      end if;
-    end if;
-  end process P_HEADER_CHECK;
-
-  DataWrite_s <= Sys_ResetN_i = '1' and DataPending_r and DataFifo_Full_i = '0';
-  HeaderWrite_s <= Sys_ResetN_i = '1' and HdrFifo_Full_i = '0' and
-                   (ParserState_r = SEND_HEADER0 or ParserState_r = SEND_HEADER1);
-  ErrorWrite_s <= Sys_ResetN_i = '1' and ErrFifo_Full_i = '0' and
-                  (ParserState_r = SEND_ERROR0 or ParserState_r = SEND_ERROR1);
-
-  DataFifo_WriteData_o <= DataWord_r;
-  DataFifo_WriteEn_o <= '1' when DataWrite_s else '0';
-  HdrFifo_WriteData_o <= Word1_r when ParserState_r = SEND_HEADER1 else Word0_r;
-  HdrFifo_WriteEn_o <= '1' when HeaderWrite_s else '0';
-  ErrFifo_WriteData_o <= Word1_r when ParserState_r = SEND_ERROR1 else
-                        ErrorPadding_c & ErrorCode_r & Word0_r(33 downto 0);
-  ErrFifo_WriteEn_o <= '1' when ErrorWrite_s else '0';
-
-  P_REGISTERS : process (Sys_Clock_i, Sys_ResetN_i)
-  begin
-    if Sys_ResetN_i = '0' then
-      InPacket_r <= '0';
-      ParserState_r <= IDLE;
-      Word0Captured_r <= false;
-      DataPending_r <= false;
-      RemainingWords_r <= 0;
-      ErrorCode_r <= NoError_c;
-    elsif rising_edge(Sys_Clock_i) then
-      if Push_s then
-        InPacket_r <= not AvlST_EndOfPacket_i;
-      end if;
-
-      if CaptureData_s then
-        DataPending_r <= true;
-      elsif DataWrite_s then
-        DataPending_r <= false;
-      end if;
-
-      case ParserState_r is
-        when IDLE =>
-          if ReadAllowed_s then
-            ParserState_r <= READ_HEADERS;
+    if sys_reset_ni = '0' then
+      parser_state_r <= idle;
+    elsif rising_edge(sys_clock_i) then
+      case parser_state_r is
+        when idle =>
+          if fifo_empty_s = '0' and data_fifo_full_i = '0' and
+             hdr_fifo_two_slots_i = '1' and err_fifo_two_slots_i = '1' then
+            parser_state_r <= read_headers;
           end if;
 
-        when READ_HEADERS =>
-          if CaptureWord0_s then
-            Word0Captured_r <= true;
-          elsif CaptureWord1_s then
-            Word0Captured_r <= false;
-            ParserState_r <= CHECK_HEADER;
+        when read_headers =>
+          if read_pending_r and second_word_r then
+            parser_state_r <= check_header;
           end if;
 
-        when CHECK_HEADER =>
-          RemainingWords_r <= PayloadWords_s;
-          if HeaderError_s /= NoError_c then
-            ErrorCode_r <= HeaderError_s;
-            if PayloadWords_s > 0 then
-              ParserState_r <= SKIP_DATA;
+        when check_header =>
+          if second_word_r then
+            if error_code_r /= NO_ERROR_C then
+              parser_state_r <= send_error;
+            elsif remaining_words_r = 0 then
+              parser_state_r <= send_header;
+            elsif ((word1_r(55 downto 48) = x"01" or word1_r(55 downto 48) = x"03" or
+                    word1_r(55 downto 48) = x"07" or word1_r(55 downto 48) = x"0F" or
+                    word1_r(55 downto 48) = x"1F" or word1_r(55 downto 48) = x"3F" or
+                    word1_r(55 downto 48) = x"7F" or word1_r(55 downto 48) = x"FF") and
+                   (word1_r(63 downto 56) = x"80" or word1_r(63 downto 56) = x"C0" or
+                    word1_r(63 downto 56) = x"E0" or word1_r(63 downto 56) = x"F0" or
+                    word1_r(63 downto 56) = x"F8" or word1_r(63 downto 56) = x"FC" or
+                    word1_r(63 downto 56) = x"FE" or word1_r(63 downto 56) = x"FF")) then
+              parser_state_r <= forward_data;
             else
-              ParserState_r <= SEND_ERROR0;
-            end if;
-          elsif PayloadWords_s > 0 then
-            ParserState_r <= FORWARD_DATA;
-          else
-            ParserState_r <= SEND_HEADER0;
-          end if;
-
-        when FORWARD_DATA =>
-          if CaptureData_s then
-            RemainingWords_r <= RemainingWords_r - 1;
-          elsif DataWrite_s and RemainingWords_r = 0 then
-            ParserState_r <= SEND_HEADER0;
-          end if;
-
-        when SKIP_DATA =>
-          if Pop_s then
-            RemainingWords_r <= RemainingWords_r - 1;
-            if RemainingWords_r = 1 then
-              ParserState_r <= SEND_ERROR0;
+              parser_state_r <= skip_data;
             end if;
           end if;
 
-        when SEND_HEADER0 =>
-          if HeaderWrite_s then
-            ParserState_r <= SEND_HEADER1;
+        when forward_data =>
+          if data_fifo_write_en_o = '1' and remaining_words_r = 1 then
+            parser_state_r <= send_header;
           end if;
 
-        when SEND_HEADER1 =>
-          if HeaderWrite_s then
-            ParserState_r <= IDLE;
+        when skip_data =>
+          if read_pending_r and remaining_words_r = 1 then
+            parser_state_r <= send_error;
           end if;
 
-        when SEND_ERROR0 =>
-          if ErrorWrite_s then
-            ParserState_r <= SEND_ERROR1;
-          end if;
-
-        when SEND_ERROR1 =>
-          if ErrorWrite_s then
-            ParserState_r <= IDLE;
+        when send_header | send_error =>
+          if pair_write_r then
+            parser_state_r <= idle;
           end if;
       end case;
     end if;
-  end process P_REGISTERS;
+  end process parser_state_proc;
 
-  -- The FIFO presents the current word whenever FifoEmpty_s is low.
-  P_FIFO_CAPTURE : process (Sys_Clock_i)
+  input_packet_proc : process (sys_clock_i, sys_reset_ni) is
   begin
-    if rising_edge(Sys_Clock_i) then
-      if CaptureWord0_s then
-        Word0_r <= FifoReadData_s;
-      elsif CaptureWord1_s then
-        Word1_r <= FifoReadData_s;
-      elsif CaptureData_s then
-        DataWord_r <= FifoReadData_s;
+    if sys_reset_ni = '0' then
+      in_packet_r <= '0';
+    elsif rising_edge(sys_clock_i) then
+      if (sys_reset_ni and not fifo_full_s and avl_st_valid_i and
+          (in_packet_r or avl_st_start_of_packet_i)) = '1' then
+        in_packet_r <= not avl_st_end_of_packet_i;
       end if;
     end if;
-  end process P_FIFO_CAPTURE;
+  end process input_packet_proc;
+
+  fifo_read_proc : process (sys_clock_i, sys_reset_ni) is
+  begin
+    if sys_reset_ni = '0' then
+      read_pending_r <= false;
+    elsif rising_edge(sys_clock_i) then
+      -- Keep the FIFO output pending while the downstream data FIFO is full.
+      read_pending_r <= (
+        sys_reset_ni = '1' and fifo_empty_s = '0' and
+        ((parser_state_r = read_headers and (not read_pending_r or not second_word_r)) or
+         (parser_state_r = forward_data and remaining_words_r > 0 and
+          (not read_pending_r or (data_fifo_full_i = '0' and remaining_words_r > 1))) or
+         (parser_state_r = skip_data and remaining_words_r > 0 and
+          (not read_pending_r or remaining_words_r > 1)))
+      ) or (read_pending_r and parser_state_r = forward_data and data_fifo_full_i = '1');
+    end if;
+  end process fifo_read_proc;
+
+  header_capture_proc : process (sys_clock_i) is
+  begin
+    if rising_edge(sys_clock_i) then
+      if sys_reset_ni = '1' and parser_state_r = read_headers and read_pending_r then
+        if not second_word_r then
+          word0_r <= data_fifo_write_data_o;
+        else
+          word1_r <= data_fifo_write_data_o;
+        end if;
+      end if;
+    end if;
+  end process header_capture_proc;
+
+  header_phase_proc : process (sys_clock_i, sys_reset_ni) is
+  begin
+    if sys_reset_ni = '0' then
+      second_word_r <= false;
+    elsif rising_edge(sys_clock_i) then
+      if (parser_state_r = read_headers and read_pending_r) or parser_state_r = check_header then
+        second_word_r <= not second_word_r;
+      end if;
+    end if;
+  end process header_phase_proc;
+
+  header_check_proc : process (sys_clock_i, sys_reset_ni) is
+  begin
+    if sys_reset_ni = '0' then
+      remaining_words_r <= 0;
+      error_code_r <= NO_ERROR_C;
+    elsif rising_edge(sys_clock_i) then
+      if parser_state_r = check_header and not second_word_r then
+        if word0_r(7 downto 0) = PAGE_PROGRAM_OPCODE_C or
+           word0_r(7 downto 0) = CHANGE_WRITE_COLUMN_OPCODE_C or
+           word0_r(7 downto 0) = SET_FEATURES_OPCODE_C then
+          remaining_words_r <= (to_integer(unsigned(word0_r(33 downto 24))) + 7) / 8;
+        else
+          remaining_words_r <= 0;
+        end if;
+
+        if word0_r(7 downto 0) /= READ_OPCODE_C and
+           word0_r(7 downto 0) /= CHANGE_READ_COLUMN_OPCODE_C and
+           word0_r(7 downto 0) /= ERASE_BLOCK_OPCODE_C and
+           word0_r(7 downto 0) /= READ_STATUS_OPCODE_C and
+           word0_r(7 downto 0) /= PAGE_PROGRAM_OPCODE_C and
+           word0_r(7 downto 0) /= CHANGE_WRITE_COLUMN_OPCODE_C and
+           word0_r(7 downto 0) /= READ_ID_OPCODE_C and
+           word0_r(7 downto 0) /= READ_PARAMETER_OPCODE_C and
+           word0_r(7 downto 0) /= GET_FEATURES_OPCODE_C and
+           word0_r(7 downto 0) /= SET_FEATURES_OPCODE_C and
+           word0_r(7 downto 0) /= RESET_OPCODE_C then
+          error_code_r <= UNKNOWN_OPCODE_C;
+        elsif word0_r(7 downto 0) /= ERASE_BLOCK_OPCODE_C and
+              word0_r(7 downto 0) /= READ_STATUS_OPCODE_C and
+              word0_r(7 downto 0) /= RESET_OPCODE_C and
+              to_integer(unsigned(word0_r(33 downto 24))) = 0 then
+          error_code_r <= INVALID_LENGTH_C;
+        else
+          error_code_r <= NO_ERROR_C;
+        end if;
+      elsif parser_state_r = check_header and remaining_words_r > 0 and
+            not ((word1_r(55 downto 48) = x"01" or word1_r(55 downto 48) = x"03" or
+                  word1_r(55 downto 48) = x"07" or word1_r(55 downto 48) = x"0F" or
+                  word1_r(55 downto 48) = x"1F" or word1_r(55 downto 48) = x"3F" or
+                  word1_r(55 downto 48) = x"7F" or word1_r(55 downto 48) = x"FF") and
+                 (word1_r(63 downto 56) = x"80" or word1_r(63 downto 56) = x"C0" or
+                  word1_r(63 downto 56) = x"E0" or word1_r(63 downto 56) = x"F0" or
+                  word1_r(63 downto 56) = x"F8" or word1_r(63 downto 56) = x"FC" or
+                  word1_r(63 downto 56) = x"FE" or word1_r(63 downto 56) = x"FF")) then
+        error_code_r <= INVALID_MASK_C;
+      elsif data_fifo_write_en_o = '1' or (parser_state_r = skip_data and read_pending_r) then
+        remaining_words_r <= remaining_words_r - 1;
+      end if;
+    end if;
+  end process header_check_proc;
+
+  pair_write_proc : process (sys_clock_i, sys_reset_ni) is
+  begin
+    if sys_reset_ni = '0' then
+      pair_write_r <= false;
+    elsif rising_edge(sys_clock_i) then
+      -- Acceptance of Word0 reserves the following edge for Word1.
+      pair_write_r <= not pair_write_r and (hdr_fifo_write_en_o = '1' or err_fifo_write_en_o = '1');
+    end if;
+  end process pair_write_proc;
+
 end architecture rtl;
