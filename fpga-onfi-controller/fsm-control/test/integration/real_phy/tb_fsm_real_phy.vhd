@@ -3,7 +3,7 @@ use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
--- Test harness: connect a NAND model to these pins in an external wrapper.
+-- Стенд: подключите модель NAND к этим выводам во внешней обёртке.
 entity tb_fsm_real_phy is
   port (
     nand_ce_n_o : out std_logic;
@@ -122,7 +122,7 @@ begin
     );
 
   queues : for i in fifo_in_s'range generate
-    -- Only the data queues need to hold a full maximum-length request.
+    -- Только очереди данных должны вмещать запрос максимальной длины целиком.
     constant ADDR_WIDTH_C : positive := fifo_address_bits(i);
     signal write_clk_s : std_logic;
     signal read_clk_s : std_logic;
@@ -227,14 +227,14 @@ begin
       avlstm_eop_o => out_eop_s
     );
 
-  -- Four production normal-read FIFOs between FSM and PHY.
+  -- Четыре реальные FIFO с обычным чтением между FSM и PHY.
   phy_queues : for i in 0 to 3 generate
     function address_width(index_v : natural) return positive is
     begin
       if index_v = 0 or index_v = 2 then
         return 3;
       end if;
-      return 10; -- PHY RDATA supports up to 8192 bytes.
+      return 10; -- Очередь PHY RDATA поддерживает до 8192 байтов.
     end function;
   begin
     q : entity work.async_fifo

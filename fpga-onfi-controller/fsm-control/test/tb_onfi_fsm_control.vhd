@@ -18,7 +18,7 @@ architecture sim of tb_onfi_fsm_control is
   signal wdata_s : word_t := (others => '0');
   signal completion_s : word_t := (others => '0');
   signal rdata_s : word_t := (others => '0');
-  -- Registered-read FIFO model: data changes only after an accepted read.
+  -- Модель FIFO с регистровым чтением: данные меняются только после принятого запроса.
   signal req_q_s : word_t := (others => '0');
   signal wdata_q_s : word_t := (others => '0');
   signal completion_q_s : word_t := (others => '0');
