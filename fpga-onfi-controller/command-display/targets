@@ -1,8 +1,8 @@
 dependency Font_Memory.vhd Font.mif other
+dependency Font_Memory_syn.v Font.mif other
 
 package=(
     Command_Display_Pkg.vhd
-    test/Tb_Utils_Pkg.vhd
 )
 
 rtl=(
@@ -13,10 +13,14 @@ rtl=(
 )
 
 ip=(
+    ip/*.qip
     ip/*.vhd
+    ip/*_syn.v
 )
 
 tester=(
+    test/Tb_Utils_Pkg.vhd
+
     test/SSD1306_Model.vhd
     test/I2C_Monitor.vhd
     test/*_Tester.vhd
