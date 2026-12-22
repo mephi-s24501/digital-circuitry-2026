@@ -75,7 +75,7 @@ receiver: $(STAMP)
 
 display: $(addprefix $(BUILD)/,$(DISPLAY_HEX))
 framebuffer: $(BUILD)/fb.hex
-render: $(BUILD)/fb.jpg $(addprefix $(BUILD)/,$(DISPLAY_HEX:.hex=.jpg) $(E2E_HEX:.hex=.jpg))
+render: $(BUILD)/fb.png $(addprefix $(BUILD)/,$(DISPLAY_HEX:.hex=.png) $(E2E_HEX:.hex=.png))
 snapshot : snapshot-display snapshot-framebuffer snapshot-e2e
 e2e: $(addprefix $(BUILD)/,$(E2E_HEX))
 
@@ -93,7 +93,7 @@ $(BUILD)/e2e_i2c.hex: $(STAMP)
 	rm -f $(addprefix $(BUILD)/,$(E2E_HEX))
 	$(call run_vsim,work.Tb_Command_Display)
 
-$(BUILD)/%.jpg: $(BUILD)/%.hex
+$(BUILD)/%.png: $(BUILD)/%.hex
 	python3 render_fb.py $< -o $@
 $(BUILD)/Font.mif: ../Font.mif
 	mkdir -p $(BUILD)
