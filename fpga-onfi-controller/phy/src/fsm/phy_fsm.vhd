@@ -9,7 +9,7 @@ use work.onfi_timings.all;
 
 entity PhyFsm is
   generic (
-    MAX_READ_BYTES_G : positive := 8192
+    MAX_READ_BYTES_G : positive := 4096
   );
   port (
     clk_i, rst_ni : in std_logic;
@@ -299,9 +299,7 @@ begin
           end if;
 
         when ST_AFTER_COMMAND =>
-          if (command_s = ONFI_SET_FEATURES) then
-            state_s <= ST_WAIT_MODE;
-          elsif (busy_wait_required_s = '1') then
+          if (busy_wait_required_s = '1') then
             state_s <= ST_START_RB_WAIT;
           elsif (read_data_requested_s = '1') then
             state_s <= ST_TIMING_DELAY;
@@ -318,6 +316,8 @@ begin
           elsif (rb_ready_seen_s = '1') then
             if (command_s = ONFI_RESET or read_data_requested_s = '1') then
               state_s <= ST_TIMING_DELAY;
+            elsif (command_s = ONFI_SET_FEATURES) then
+              state_s <= ST_WAIT_MODE;
             else
               state_s <= ST_FLUSH_PAYLOAD;
             end if;
