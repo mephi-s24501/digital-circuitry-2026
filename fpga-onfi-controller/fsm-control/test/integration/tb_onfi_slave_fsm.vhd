@@ -99,7 +99,7 @@ begin
     );
 
   queues : for i in fifo_in_s'range generate
-    -- Only the data queues need to hold a full maximum-length request.
+    -- Только очереди данных должны вмещать запрос максимальной длины целиком.
     constant ADDR_WIDTH_C : positive := fifo_address_bits(i);
     signal write_clk_s : std_logic;
     signal read_clk_s : std_logic;
@@ -392,7 +392,7 @@ begin
     rst_n_s <= '1';
     if SCENARIO_G = "common" then
       request(x"00", x"0001", 4, x"00000012", NO_PAYLOAD_C);
-      wait for 500 ns; -- Master backpressure while the whole response arrives.
+      wait for 500 ns; -- Master приостанавливает приём, пока поступает полный ответ.
       response(x"00", x"0001", 4);
       receive(x"0000000004030201", '0', '1');
       request(x"FF", x"0002", 0, x"00000000", NO_PAYLOAD_C);

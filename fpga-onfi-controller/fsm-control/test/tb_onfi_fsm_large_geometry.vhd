@@ -26,7 +26,7 @@ architecture sim of tb_onfi_fsm_large_geometry is
   signal wdata_s : word_t := (others => '0');
   signal completion_s : word_t := (others => '0');
   signal rdata_s : word_t := (others => '0');
-  -- Registered-read FIFO model: data changes only after an accepted read.
+  -- Модель FIFO с регистровым чтением: данные меняются только после принятого запроса.
   signal req_q_s : word_t := (others => '0');
   signal wdata_q_s : word_t := (others => '0');
   signal completion_q_s : word_t := (others => '0');
@@ -256,7 +256,7 @@ begin
       command(x"00", x"2003", 2, x"FFFFFFFFFFFF");
       expect_error(x"00", x"2003", 16#8B#);
     else
-      -- 4 GiB: ROW = 040000h, COLUMN = 0000h.
+      -- 4 ГиБ: ROW = 040000h, COLUMN = 0000h.
       command(x"00", x"1001", 1, x"000100000000");
       expect("10000", payload_s, x"0000000400000000");
       expect("01000", hdr_s, x"0000026530001001");
