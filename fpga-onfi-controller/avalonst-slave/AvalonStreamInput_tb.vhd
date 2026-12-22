@@ -43,10 +43,10 @@ begin
       data_fifo_full_i => '0',
       data_fifo_write_data_o => DataOut_s,
       data_fifo_write_en_o => DataWe_s,
-      hdr_fifo_two_slots_i => '1',
+      hdr_fifo_wr_usedw_i => (others => '0'),
       hdr_fifo_write_data_o => HdrOut_s,
       hdr_fifo_write_en_o => HdrWe_s,
-      err_fifo_two_slots_i => '1',
+      err_fifo_wr_usedw_i => (others => '0'),
       err_fifo_write_data_o => ErrOut_s,
       err_fifo_write_en_o => ErrWe_s
     );

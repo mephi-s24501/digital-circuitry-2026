@@ -3,6 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity avalon_stream_input is
+  generic (
+    HDR_FIFO_ADDRESS_WIDTH_G : positive := 4;
+    ERR_FIFO_ADDRESS_WIDTH_G : positive := 4
+  );
   port (
     sys_clock_i : in std_logic;
     sys_reset_ni : in std_logic;
@@ -14,10 +18,10 @@ entity avalon_stream_input is
     data_fifo_full_i : in std_logic;
     data_fifo_write_data_o : out std_logic_vector(63 downto 0);
     data_fifo_write_en_o : out std_logic;
-    hdr_fifo_two_slots_i : in std_logic;
+    hdr_fifo_wr_usedw_i : in std_logic_vector(HDR_FIFO_ADDRESS_WIDTH_G downto 0);
     hdr_fifo_write_data_o : out std_logic_vector(63 downto 0);
     hdr_fifo_write_en_o : out std_logic;
-    err_fifo_two_slots_i : in std_logic;
+    err_fifo_wr_usedw_i : in std_logic_vector(ERR_FIFO_ADDRESS_WIDTH_G downto 0);
     err_fifo_write_data_o : out std_logic_vector(63 downto 0);
     err_fifo_write_en_o : out std_logic
   );
@@ -25,6 +29,8 @@ end entity avalon_stream_input;
 
 architecture rtl of avalon_stream_input is
   constant FIFO_ADDRESS_WIDTH_C : positive := 9;
+  constant HDR_FIFO_PAIR_LIMIT_C : natural := 2 ** HDR_FIFO_ADDRESS_WIDTH_G - 2;
+  constant ERR_FIFO_PAIR_LIMIT_C : natural := 2 ** ERR_FIFO_ADDRESS_WIDTH_G - 2;
   type parser_state_t is (
     idle,
     read_headers,
@@ -99,11 +105,11 @@ begin
 
   hdr_fifo_write_data_o <= word1_r when pair_write_r else word0_r;
   hdr_fifo_write_en_o <= '1' when sys_reset_ni = '1' and parser_state_r = send_header and
-                                 (hdr_fifo_two_slots_i = '1' or pair_write_r) else '0';
+                                 (unsigned(hdr_fifo_wr_usedw_i) <= HDR_FIFO_PAIR_LIMIT_C or pair_write_r) else '0';
 
   err_fifo_write_data_o <= word1_r when pair_write_r else ERROR_PADDING_C & error_code_r & word0_r(33 downto 0);
   err_fifo_write_en_o <= '1' when sys_reset_ni = '1' and parser_state_r = send_error and
-                                 (err_fifo_two_slots_i = '1' or pair_write_r) else '0';
+                                 (unsigned(err_fifo_wr_usedw_i) <= ERR_FIFO_PAIR_LIMIT_C or pair_write_r) else '0';
 
   parser_state_proc : process (sys_clock_i, sys_reset_ni) is
   begin
@@ -113,7 +119,8 @@ begin
       case parser_state_r is
         when idle =>
           if fifo_empty_s = '0' and data_fifo_full_i = '0' and
-             hdr_fifo_two_slots_i = '1' and err_fifo_two_slots_i = '1' then
+             unsigned(hdr_fifo_wr_usedw_i) <= HDR_FIFO_PAIR_LIMIT_C and
+             unsigned(err_fifo_wr_usedw_i) <= ERR_FIFO_PAIR_LIMIT_C then
             parser_state_r <= read_headers;
           end if;
 
