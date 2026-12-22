@@ -12,7 +12,8 @@ entity PhyFsm is
     MAX_READ_BYTES_G : positive := 4096
   );
   port (
-    clk_i, rst_ni : in std_logic;
+    clk_i : in std_logic;
+    rst_ni : in std_logic;
     hdr_in_data_i : in std_logic_vector(63 downto 0);
     hdr_in_empty_i : in std_logic;
     hdr_in_rd_en_o : out std_logic;
@@ -35,8 +36,10 @@ entity PhyFsm is
     mode_req_valid_o : out std_logic;
     mode_done_i : in std_logic;
 
-    rb_arm_o, rb_start_o : out std_logic;
-    rb_ready_i, rb_timeout_i : in std_logic;
+    rb_arm_o : out std_logic;
+    rb_start_o : out std_logic;
+    rb_ready_i : in std_logic;
+    rb_timeout_i : in std_logic;
 
     hdr_out_data_o : out std_logic_vector(63 downto 0);
     hdr_out_wr_en_o : out std_logic;

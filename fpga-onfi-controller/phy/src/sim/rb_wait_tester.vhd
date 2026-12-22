@@ -204,6 +204,6 @@ begin
     report "RB WAIT TEST PASSED" severity note;
     finish;
     wait;
-  end process;
+  end process test_process;
 
 end architecture;

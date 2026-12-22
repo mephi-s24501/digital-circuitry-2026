@@ -287,6 +287,6 @@ begin
     report "ONFI PHY END-TO-END TEST PASSED" severity note;
     std.env.finish;
     wait;
-  end process;
+  end process test_process;
 
 end architecture;

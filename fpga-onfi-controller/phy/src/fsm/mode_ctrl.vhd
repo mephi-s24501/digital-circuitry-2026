@@ -9,12 +9,15 @@ use work.onfi_timings.all;
 -- tITC, tCS и settle берутся из work.onfi_timings.
 entity ModeCtrl is
   port (
-    clk_i, rst_ni : in std_logic;
+    clk_i         : in  std_logic;
+    rst_ni        : in  std_logic;
     mode_req_i : in onfi_mode_t;
     mode_req_valid_i : in std_logic;
-    mode_ss_o, mode_done_o : out std_logic;
+    mode_ss_o     : out std_logic;
+    mode_done_o   : out std_logic;
     mode_ready_o : out std_logic;
-    ce_n_o, clk_en_o : out std_logic
+    ce_n_o        : out std_logic;
+    clk_en_o      : out std_logic
   );
 end entity;
 
@@ -47,7 +50,7 @@ begin
   ce_n_o     <= ce_n_s;
   clk_en_o   <= clk_en_s;
 
-  process (clk_i, rst_ni)
+  mode_ctrl_clock : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
       state_s  <= POWER_UP;
@@ -136,6 +139,6 @@ begin
           state_s <= IDLE;
       end case;
     end if;
-  end process;
+  end process mode_ctrl_clock;
 
 end architecture;

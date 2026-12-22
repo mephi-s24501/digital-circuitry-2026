@@ -28,7 +28,8 @@ package onfi_timings is
 
   -- Source synchronous Mode 0, SDR command/address.
   constant T_CAD_CYCLES_C        : positive := 5;   -- tCADs = 45 нс (50 нс)
-  constant T_SYNC_HOLD_CYCLES_C  : positive := 1;   -- снятие шины после единственного rising clk_onfi, до следующего rising
+  constant T_SYNC_HOLD_CYCLES_C  : positive := 1;   -- снятие шины после единственного
+                                                    -- rising clk_onfi, до следующего rising
   constant T_WPRE_PERIODS_C      : positive := 2;   -- tWPRE >= 1.5 tCK
   constant T_WPST_PERIODS_C      : positive := 2;   -- tWPST >= 1.5 tCK
 

@@ -73,7 +73,7 @@ begin
     wait for 1 us;
     rst_n_s <= '1';
     wait;
-  end process;
+  end process reset_process;
 
   fifos_inst : entity work.OnfiFifoIf
     generic map (
@@ -83,7 +83,7 @@ begin
       DATA_DEPTH_G => 1024
     )
     port map (
-      nRst_i      => rst_n_s,
+      nrst_i      => rst_n_s,
       clk_fsm_i   => clk_logic_s,
       clk_logic_i => clk_logic_s,
 

@@ -49,7 +49,7 @@ begin
        count_s = TIMEOUT_CYCLES_G - 1)
     else '0';
 
-  process (clk_i, rst_ni)
+  rb_clock : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
       rb_meta_s <= '1';
@@ -110,6 +110,6 @@ begin
           end if;
       end case;
     end if;
-  end process;
+  end process rb_clock;
 
 end architecture;

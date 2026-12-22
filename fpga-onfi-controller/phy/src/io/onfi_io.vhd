@@ -108,7 +108,7 @@ begin
         sdr_oe_s   <= bus_sync_i.dq_oe and (bus_sync_i.cle xor bus_sync_i.ale);
       end if;
     end if;
-  end process;
+  end process sync_ctrl_process;
 
   -- Async OE задерживается на такт, как и выход DQ в ALTDDIO, чтобы OE
   -- не открывался раньше нового байта.
@@ -119,7 +119,7 @@ begin
     elsif rising_edge(clk_logic_i) then
       async_oe_s <= bus_async_i.dq_oe;
     end if;
-  end process;
+  end process async_oe_clock;
 
   we_n_o <= bus_async_i.we_n when mode_ss_i = '0' else nand_clk_i;
   re_n_o <= bus_async_i.re_n when mode_ss_i = '0' else wr_sync_s;
@@ -151,7 +151,7 @@ begin
         end if;
       end if;
     end if;
-  end process;
+  end process sync_output_latch_clock;
 
   -- SDR CMD/ADDR: байт меняется на фазе 5 (падение NAND CLK)
   -- и удерживается до следующего падения.
@@ -181,7 +181,7 @@ begin
         dq_serial_s <= dq_l_latched_s;
       end if;
     end if;
-  end process;
+  end process sync_dq_comb;
 
   -- DQS: опорный фронт сдвинут на 30 нс (phase 3), high-полупериод
   -- phase 3..7, low — phase 8..2. В async DQS удерживается в '1'.
@@ -197,7 +197,7 @@ begin
     else
       dqs_serial_s <= dqs_l_latched_s;
     end if;
-  end process;
+  end process sync_dqs_comb;
 
   -- DQ: async — SDR, один и тот же байт на оба фронта clk_logic;
   -- sync  — сериализованный поток (SDR CMD/ADDR или DDR DIN).
