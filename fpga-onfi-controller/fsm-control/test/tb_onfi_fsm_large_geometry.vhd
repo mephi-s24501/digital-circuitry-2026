@@ -2,6 +2,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.Onfi_Pkg.all;
+use work.onfi_test_pages.all;
 
 entity tb_onfi_fsm_large_geometry is
   generic (
@@ -10,13 +11,6 @@ entity tb_onfi_fsm_large_geometry is
 end entity;
 
 architecture sim of tb_onfi_fsm_large_geometry is
-  function geometry_value(small_value : positive; full_value : positive) return positive is
-  begin
-    if FULL_RANGE_G then
-      return full_value;
-    end if;
-    return small_value;
-  end function geometry_value;
 
   subtype word_t is std_logic_vector(63 downto 0);
   subtype enables_t is std_logic_vector(4 downto 0);
@@ -76,10 +70,10 @@ begin
 
   dut : entity work.onfi_fsm_control
     generic map (
-      PAGE_DATA_BYTES_G => geometry_value(16384, 65536),
-      PAGES_PER_BLOCK_G => geometry_value(512, 65536),
-      BLOCKS_PER_LUN_G => geometry_value(2192, 65536),
-      ROW_CYCLES_G => geometry_value(3, 4),
+      PAGE_DATA_BYTES_G => 2048,
+      PAGES_PER_BLOCK_G => 64,
+      BLOCKS_PER_LUN_G => 1024,
+      ROW_CYCLES_G => 3,
       MAX_DATA_BYTES_G => 1023,
       HDR_OUT_WAIT_CYCLES_G => 32,
       RDATA_WAIT_CYCLES_G => 4
@@ -242,6 +236,15 @@ begin
     rst_n_s <= '1';
     expect("01000", hdr_s, x"0000000000FF0000");
     complete(x"0000000000000000");
+    expect("01000", hdr_s, x"0006000000EC0000");
+    complete(x"0000000006000000");
+    for i in 0 to 95 loop
+      if FULL_RANGE_G then
+        pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_3_C(i mod 32));
+      else
+        pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_1_C(i mod 32));
+      end if;
+    end loop;
 
     if FULL_RANGE_G then
       -- При максимально представимой геометрии проверяем 48-й бит адреса и верхнюю границу.

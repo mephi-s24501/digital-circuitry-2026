@@ -6,6 +6,7 @@ set_global_assignment -name VHDL_INPUT_VERSION VHDL_2008
 set_global_assignment -name VHDL_FILE ../Onfi_Pkg.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_fsm_pkg.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_intake.vhd
+set_global_assignment -name VHDL_FILE rtl/onfi_parameter_page.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_exchange.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_publish.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_fsm_control.vhd
