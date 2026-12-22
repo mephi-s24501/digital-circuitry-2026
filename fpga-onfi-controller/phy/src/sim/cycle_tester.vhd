@@ -13,10 +13,15 @@ use work.onfi_phy_pkg.all;
 --
 -- Сценарий:
 --   1. power-up + Reset (FFh)
---   2. async Read Status, Read ID, Read Parameter Page, Set Features
+--   2. async: Read Status, Read ID, Read Parameter Page, Program/Read Page,
+--      zero-length и Set Features
 --   3. переход в sync
---   4. sync Read Status, Read ID, Read Parameter Page, Set Features
---   5. sync Read Status
+--   4. sync: Read Status, Read ID, Read Parameter Page, zero-length,
+--      Set Features, Program/Read Page
+--   5. sync Read Page с периодическими паузами rx_ready (backpressure)
+--   6. sync DIN с задержкой tx_valid и чтение записанной страницы
+--   7. негативные сценарии: пропажа tx_valid в середине DATA (обычный и
+--      Repeat Bytes) и переполнение skid-буфера Sync DOUT
 --
 -- Тестер не знает про пины: он общается только с cycle_async/cycle_sync
 -- через req/rsp и tx/rx.
@@ -61,6 +66,16 @@ architecture sim of CycleTester is
   constant C_ASYNC_PAGE_START_C : byte_t := x"10";
   constant C_SYNC_PAGE_START_C  : byte_t := x"20";
   constant C_SYNC_DELAYED_START_C : byte_t := x"40";
+
+  -- Задержки и лимиты тестового сценария.
+  constant C_T_RR_WAIT_C         : time := 50 ns;
+  constant C_READ_RELEASE_WAIT_C : time := 20 ns;
+  constant C_RB_BUSY_GUARD_C     : time := 300 ns;
+  constant C_SET_FEATURES_WAIT_C : time := 5 us;
+  constant C_DELAYED_TX_WAIT_C   : time := 350 ns;
+  constant C_SYNC_CYCLE_GAP_C    : time := 100 ns;
+  constant C_MODE_SWITCH_WAIT_C  : time := 1 us;
+  constant C_WAIT_CYCLES_C       : natural := 20000;
 
   signal mode_ss_s : std_logic := '0';
 
@@ -152,14 +167,19 @@ begin
   -- Сценарий.
   test_process : process
 
-    procedure set_tx_1(b : byte_t) is
+    procedure start_tx(len : natural) is
     begin
-      tx_queue_s(0) <= b;
-      tx_len_s    <= 1;
+      tx_len_s    <= len;
       tx_active_s <= '1';
       tx_new_s    <= '1';
       wait until rising_edge(clk_i);
       tx_new_s <= '0';
+    end procedure;
+
+    procedure set_tx_1(b : byte_t) is
+    begin
+      tx_queue_s(0) <= b;
+      start_tx(1);
     end procedure;
 
     procedure set_tx_4(b0, b1, b2, b3 : byte_t) is
@@ -168,11 +188,7 @@ begin
       tx_queue_s(1) <= b1;
       tx_queue_s(2) <= b2;
       tx_queue_s(3) <= b3;
-      tx_len_s    <= 4;
-      tx_active_s <= '1';
-      tx_new_s    <= '1';
-      wait until rising_edge(clk_i);
-      tx_new_s <= '0';
+      start_tx(4);
     end procedure;
 
     procedure set_tx_const(len : natural; b : byte_t) is
@@ -180,11 +196,7 @@ begin
       for i in 0 to len - 1 loop
         tx_queue_s(i) <= b;
       end loop;
-      tx_len_s    <= len;
-      tx_active_s <= '1';
-      tx_new_s    <= '1';
-      wait until rising_edge(clk_i);
-      tx_new_s <= '0';
+      start_tx(len);
     end procedure;
 
     procedure set_tx_5(b0, b1, b2, b3, b4 : byte_t) is
@@ -194,11 +206,7 @@ begin
       tx_queue_s(2) <= b2;
       tx_queue_s(3) <= b3;
       tx_queue_s(4) <= b4;
-      tx_len_s    <= 5;
-      tx_active_s <= '1';
-      tx_new_s    <= '1';
-      wait until rising_edge(clk_i);
-      tx_new_s <= '0';
+      start_tx(5);
     end procedure;
 
     procedure set_tx_pattern(len : natural; first : byte_t) is
@@ -206,11 +214,7 @@ begin
       for i in 0 to len - 1 loop
         tx_queue_s(i) <= conv_std_logic_vector(conv_integer(first) + i, 8);
       end loop;
-      tx_len_s    <= len;
-      tx_active_s <= '1';
-      tx_new_s    <= '1';
-      wait until rising_edge(clk_i);
-      tx_new_s <= '0';
+      start_tx(len);
     end procedure;
 
     procedure clear_rx is
@@ -239,13 +243,19 @@ begin
       delay_ns : natural;
       rep      : std_logic
     ) is
+      variable timeout_v : natural := 0;
+      variable done_v    : boolean := false;
     begin
       wait_rb_ready;
       -- В тестере роль верхнего FSM: tRR от готовности R/B# до первого RE#/DQS read.
       if kind = CYCLE_DOUT then
-        wait for 50 ns;
+        wait for C_T_RR_WAIT_C;
       end if;
       while rsp_async_i.ready /= '1' loop
+        assert timeout_v < C_WAIT_CYCLES_C
+          report "Async cycle ready timeout"
+          severity failure;
+        timeout_v := timeout_v + 1;
         wait until rising_edge(clk_i);
       end loop;
       req_async_o.kind     <= kind;
@@ -255,10 +265,16 @@ begin
       req_async_o.start    <= '1';
       wait until rising_edge(clk_i);
       req_async_o.start    <= '0';
-      loop
+      for timeout_i in 0 to C_WAIT_CYCLES_C loop
         wait until rising_edge(clk_i);
-        exit when rsp_async_i.done = '1';
+        if rsp_async_i.done = '1' then
+          done_v := true;
+          exit;
+        end if;
       end loop;
+      assert done_v
+        report "Async cycle timeout"
+        severity failure;
       assert rsp_async_i.error = '0'
         report "Async cycle error" severity failure;
       wait until rising_edge(clk_i);
@@ -270,13 +286,18 @@ begin
       delay_ns : natural;
       rep      : std_logic
     ) is
+      variable timeout_v : natural := 0;
     begin
       wait_rb_ready;
       -- В тестере роль верхнего FSM: tRR от готовности R/B# до первого RE#/DQS read.
       if kind = CYCLE_DOUT then
-        wait for 50 ns;
+        wait for C_T_RR_WAIT_C;
       end if;
       while rsp_sync_i.ready /= '1' loop
+        assert timeout_v < C_WAIT_CYCLES_C
+          report "Sync cycle ready timeout"
+          severity failure;
+        timeout_v := timeout_v + 1;
         wait until rising_edge(clk_i);
       end loop;
       req_sync_o.kind     <= kind;
@@ -294,7 +315,7 @@ begin
     ) is
       variable done_v : boolean := false;
     begin
-      for timeout_i in 0 to 20000 loop
+      for timeout_i in 0 to C_WAIT_CYCLES_C loop
         wait until rising_edge(clk_i);
         if rsp_sync_i.done = '1' then
           done_v := true;
@@ -342,13 +363,6 @@ begin
       tx_active_s <= '0';
     end procedure;
 
-    procedure async_addr_multi(len : natural; b : byte_t) is
-    begin
-      set_tx_const(len, b);
-      async_cycle(CYCLE_ADDR, len, 0, '0');
-      tx_active_s <= '0';
-    end procedure;
-
     procedure async_addr_5(b0, b1, b2, b3, b4 : byte_t) is
     begin
       set_tx_5(b0, b1, b2, b3, b4);
@@ -378,7 +392,7 @@ begin
         report "Async DOUT bytes_done: expected " & integer'image(len) &
                ", got " & integer'image(conv_integer(rsp_async_i.bytes_done))
         severity failure;
-      wait for 20 ns;
+      wait for C_READ_RELEASE_WAIT_C;
       -- tRHW: RE# high -> WE# low перед следующей командой.
       async_cycle(CYCLE_IDLE, 0, 200, '0');
     end procedure;
@@ -399,13 +413,6 @@ begin
     begin
       set_tx_1(b);
       sync_cycle(CYCLE_ADDR, 1, 0, '0');
-      tx_active_s <= '0';
-    end procedure;
-
-    procedure sync_addr_multi(len : natural; b : byte_t) is
-    begin
-      set_tx_const(len, b);
-      sync_cycle(CYCLE_ADDR, len, 0, '0');
       tx_active_s <= '0';
     end procedure;
 
@@ -438,7 +445,7 @@ begin
         report "Sync DOUT bytes_done: expected " & integer'image(len) &
                ", got " & integer'image(conv_integer(rsp_sync_i.bytes_done))
         severity failure;
-      wait for 100 ns;
+      wait for C_SYNC_CYCLE_GAP_C;
     end procedure;
 
     procedure sync_idle(delay_ns : natural) is
@@ -450,7 +457,7 @@ begin
     procedure reset_nand is
     begin
       async_cmd(x"FF");
-      wait for 300 ns;
+      wait for C_RB_BUSY_GUARD_C;
       wait_rb_ready;
     end procedure;
 
@@ -461,7 +468,7 @@ begin
       async_addr(x"01");
       async_idle(200);
       async_din_4(x"10", x"00", x"00", x"00");
-      wait for 5 us;
+      wait for C_SET_FEATURES_WAIT_C;
       wait_rb_ready;
     end procedure;
 
@@ -471,7 +478,7 @@ begin
       sync_addr(x"01");
       sync_idle(200);
       sync_din_4(x"10", x"00", x"00", x"00");
-      wait for 5 us;
+      wait for C_SET_FEATURES_WAIT_C;
       wait_rb_ready;
     end procedure;
 
@@ -579,7 +586,7 @@ begin
       async_din_pattern(8, C_ASYNC_PAGE_START_C);
       async_cmd(x"10");
       -- tWB: дать R/B# успеть стать busy, затем ждать tPROG.
-      wait for 300 ns;
+      wait for C_RB_BUSY_GUARD_C;
       wait_rb_ready;
     end procedure;
 
@@ -589,7 +596,7 @@ begin
       async_addr_5(x"00", x"00", x"00", x"00", x"00");
       async_cmd(x"30");
       -- tWB: дать R/B# успеть стать busy, затем ждать tR.
-      wait for 300 ns;
+      wait for C_RB_BUSY_GUARD_C;
       wait_rb_ready;
       async_idle(300);
       async_dout(8);
@@ -615,7 +622,7 @@ begin
       sync_din_pattern(8, C_SYNC_PAGE_START_C);
       sync_cmd(x"10");
       -- tWB: дать R/B# успеть стать busy, затем ждать tPROG.
-      wait for 300 ns;
+      wait for C_RB_BUSY_GUARD_C;
       wait_rb_ready;
     end procedure;
 
@@ -630,7 +637,7 @@ begin
       set_tx_pattern(8, C_SYNC_DELAYED_START_C);
       tx_gate_s <= '0';
       sync_cycle_begin(CYCLE_DIN, 8, 0, '0');
-      wait for 350 ns;
+      wait for C_DELAYED_TX_WAIT_C;
       assert rsp_sync_i.done = '0'
         report "Sync DIN: cycle must not finish without tx_valid"
         severity failure;
@@ -638,7 +645,7 @@ begin
       sync_cycle_wait(false, "Sync DIN delayed tx_valid");
       tx_active_s <= '0';
       sync_cmd(x"10");
-      wait for 300 ns;
+      wait for C_RB_BUSY_GUARD_C;
       wait_rb_ready;
     end procedure;
 
@@ -648,7 +655,7 @@ begin
       sync_addr_5(x"00", x"00", page, x"00", x"00");
       sync_cmd(x"30");
       -- tWB: дать R/B# успеть стать busy, затем ждать tR.
-      wait for 300 ns;
+      wait for C_RB_BUSY_GUARD_C;
       wait_rb_ready;
       sync_idle(300);
       sync_dout(8, '0');
@@ -685,12 +692,16 @@ begin
       end if;
       tx_gate_s <= '1';
       sync_cycle_begin(CYCLE_DIN, len, 0, rep);
-      while fired_v = 0 loop
+      for timeout_i in 0 to C_WAIT_CYCLES_C loop
         wait until rising_edge(clk_i);
         if tx_valid_s = '1' and tx_ready_i = '1' then
           fired_v := fired_v + 1;
+          exit;
         end if;
       end loop;
+      assert fired_v > 0
+        report "Sync DIN missing-mid test: tx handshake did not happen"
+        severity failure;
       tx_gate_s <= '0';
       sync_cycle_wait(true, "Sync DIN missing tx_valid mid-DATA");
       tx_gate_s <= '1';
@@ -706,16 +717,14 @@ begin
       sync_addr(x"00");
       wait_rb_ready;
       sync_idle(200);
-      rx_clear_s <= '1';
-      wait until rising_edge(clk_i);
-      rx_clear_s <= '0';
+      clear_rx;
       rx_stall_s <= '1';
       wait until rising_edge(clk_i);
       sync_cycle_begin(CYCLE_DOUT, 8, 0, '0');
       sync_cycle_wait(true, "Sync DOUT skid buffer overflow");
       rx_stall_s <= '0';
       wait until rising_edge(clk_i);
-      wait for 100 ns;
+      wait for C_SYNC_CYCLE_GAP_C;
     end procedure;
 
     -- Граничные случаи: len=0 для DOUT/DIN и delay_ns=0 для IDLE.
@@ -761,12 +770,12 @@ begin
     set_features_async;
 
     -- 2. Переход в sync.
-    wait for 1 us;
+    wait for C_MODE_SWITCH_WAIT_C;
     mode_ss_s <= '1';
     -- После старта CLK модель делает внутренний reset смены timing mode.
-    wait for 1 us;
+    wait for C_MODE_SWITCH_WAIT_C;
     wait_rb_ready;
-    wait for 1 us;
+    wait for C_MODE_SWITCH_WAIT_C;
 
     -- 3. Sync-циклы.
     read_status_sync;
