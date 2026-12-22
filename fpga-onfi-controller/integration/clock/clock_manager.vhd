@@ -9,10 +9,9 @@ entity clock_manager is
     clk_ref_i  : in std_logic; -- 50 MHz
     rst_ext_ni : in std_logic;
 
-    clk_avalon_o  : out std_logic; -- 50 MHz
-    clk_logic_o   : out std_logic; -- 125 MHz
-    clk_onfi_o    : out std_logic; -- 15.625 MHz
-    clk_onfi_90_o : out std_logic; -- 15.625 MHz, +90° phase
+    clk_avalon_o : out std_logic; -- 50 MHz
+    clk_fsm_o    : out std_logic; -- 125 MHz
+    clk_phy_o    : out std_logic; -- 100 MHz
 
     rst_core_no : out std_logic
   );
@@ -29,19 +28,17 @@ architecture rtl of clock_manager is
 
 begin
   -- PLL.
-  -- TODO: Regenerate the pll_core for the new frequencies
   u_pll : entity work.pll_core
     port map (
       inclk0 => clk_ref_i,
       areset => not rst_ext_ni,
       c0     => clk_avalon_o,
-      c1     => clk_logic_o,
-      c2     => clk_onfi_o,
-      c3     => clk_onfi_90_o,
+      c1     => clk_fsm_o,
+      c2     => clk_phy_o,
       locked => pll_locked_s
     );
 
-  -- Release reset after PLL lock sync and RESET_RELEASE_CYCLES_C of reference clock cycles.
+  -- Release reset after PLL lock sync and RESET_RELEASE_CYCLES_C.
   reset_release : process (clk_ref_i, rst_ext_ni, pll_locked_s) is
   begin
     if rst_ext_ni /= '1' or pll_locked_s /= '1' then
