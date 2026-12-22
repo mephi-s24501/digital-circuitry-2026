@@ -53,6 +53,9 @@ architecture sim of tb_onfi_slave_fsm is
   signal fifo_full_s : std_logic_vector(0 to 5);
   signal fifo_empty_s : std_logic_vector(0 to 5);
   signal fifo_counts_s : counts_t(0 to 5);
+  signal fifo_write_counts_s : counts_t(0 to 5);
+  signal hdr_two_slots_s : std_logic;
+  signal err_two_slots_s : std_logic;
 
   signal hdr_in_s : word_t;
   signal hdr_in_wr_s : std_logic;
@@ -72,27 +75,27 @@ begin
   fsm_clk_s <= not fsm_clk_s after CLOCK_PERIOD_C / 2;
   master_clk_s <= not master_clk_s after 9 ns;
   phy_data_empty_s <= '1' when phy_data_count_s = 0 else '0';
+  hdr_two_slots_s <= '1' when unsigned(fifo_write_counts_s(REQUEST_HEADER_C)) <= 2 and fifo_full_s(REQUEST_HEADER_C) = '0' else '0';
+  err_two_slots_s <= '1' when unsigned(fifo_write_counts_s(SLAVE_ERROR_C)) <= 2 and fifo_full_s(SLAVE_ERROR_C) = '0' else '0';
 
-  slave : entity work.slave_model
+  slave : entity work.avalon_stream_input
     port map (
-      Sys_Clock_i => slave_clk_s,
-      Sys_ResetN_i => rst_n_s,
-      AvlST_Data_i => input_s,
-      AvlST_Valid_i => in_valid_s,
-      AvlST_StartOfPacket_i => in_sop_s,
-      AvlST_EndOfPacket_i => in_eop_s,
-      AvlST_Ready_o => in_ready_s,
-      DataFifo_Full_i => fifo_full_s(REQUEST_DATA_C),
-      DataFifo_WriteData_o => fifo_in_s(REQUEST_DATA_C),
-      DataFifo_WriteEn_o => fifo_write_s(REQUEST_DATA_C),
-      HdrFifo_Full_i => fifo_full_s(REQUEST_HEADER_C),
-      HdrFifo_WriteData_o => fifo_in_s(REQUEST_HEADER_C),
-      HdrFifo_WriteEn_o => fifo_write_s(REQUEST_HEADER_C),
-      ErrFifo_Full_i => fifo_full_s(SLAVE_ERROR_C),
-      ErrFifo_WriteData_o => fifo_in_s(SLAVE_ERROR_C),
-      ErrFifo_WriteEn_o => fifo_write_s(SLAVE_ERROR_C),
-      Diag_Busy_o => open,
-      Diag_ProtocolError_o => open
+      sys_clock_i => slave_clk_s,
+      sys_reset_ni => rst_n_s,
+      avl_st_data_i => input_s,
+      avl_st_valid_i => in_valid_s,
+      avl_st_start_of_packet_i => in_sop_s,
+      avl_st_end_of_packet_i => in_eop_s,
+      avl_st_ready_o => in_ready_s,
+      data_fifo_full_i => fifo_full_s(REQUEST_DATA_C),
+      data_fifo_write_data_o => fifo_in_s(REQUEST_DATA_C),
+      data_fifo_write_en_o => fifo_write_s(REQUEST_DATA_C),
+      hdr_fifo_two_slots_i => hdr_two_slots_s,
+      hdr_fifo_write_data_o => fifo_in_s(REQUEST_HEADER_C),
+      hdr_fifo_write_en_o => fifo_write_s(REQUEST_HEADER_C),
+      err_fifo_two_slots_i => err_two_slots_s,
+      err_fifo_write_data_o => fifo_in_s(SLAVE_ERROR_C),
+      err_fifo_write_en_o => fifo_write_s(SLAVE_ERROR_C)
     );
 
   queues : for i in fifo_in_s'range generate
@@ -101,10 +104,12 @@ begin
     signal write_clk_s : std_logic;
     signal read_clk_s : std_logic;
     signal read_count_s : std_logic_vector(ADDR_WIDTH_C downto 0);
+    signal write_count_s : std_logic_vector(ADDR_WIDTH_C downto 0);
   begin
     write_clk_s <= slave_clk_s when i <= SLAVE_ERROR_C else fsm_clk_s;
     read_clk_s <= fsm_clk_s when i <= REQUEST_DATA_C else master_clk_s;
     fifo_counts_s(i) <= std_logic_vector(resize(unsigned(read_count_s), fifo_counts_s(i)'length));
+    fifo_write_counts_s(i) <= std_logic_vector(resize(unsigned(write_count_s), fifo_write_counts_s(i)'length));
     queue : entity work.async_fifo
       generic map (
         DATA_WIDTH_G => 64,
@@ -120,7 +125,7 @@ begin
         read_data_o => fifo_out_s(i),
         wr_full_o => fifo_full_s(i),
         rd_empty_o => fifo_empty_s(i),
-        wr_usedw_o => open,
+        wr_usedw_o => write_count_s,
         rd_usedw_o => read_count_s
       );
   end generate queues;
@@ -275,6 +280,20 @@ begin
             expected_header_v := x"0000020000700018";
             phy_data_s <= x"0000000000000041";
             response_bytes_v := 1;
+          when x"0021" | x"0022" =>
+            if hdr_in_s(23 downto 16) = x"70" then
+              expected_header_v := x"000002000070" & hdr_in_s(15 downto 0);
+              phy_data_s <= x"0000000000000040";
+              response_bytes_v := 1;
+            elsif hdr_in_s(15 downto 0) = x"0021" then
+              expected_header_v := x"0000026510800021";
+              expected_payload_v(0) := x"0000240000000000";
+              expected_words_v := 1;
+            else
+              expected_header_v := x"0000126510800022";
+              expected_payload_v := (x"03025A0000000000", x"0000010807060504");
+              expected_words_v := 2;
+            end if;
           when others =>
             assert false report "Rejected packet reached PHY: " & to_hstring(hdr_in_s) severity failure;
         end case;
@@ -411,6 +430,17 @@ begin
       send(x"0FF0000000000012", '0', '0');
       send(x"BBBBBB0504030201", '0', '1');
       response(x"80", x"0020", 0, x"00000000FFFF4000");
+      -- Обе маски действуют на единственный байт: FF AND 3C AND A5 = 24.
+      send(word_0(x"80", x"0021", 1), '1', '0');
+      send(x"A53C000000000000", '0', '0');
+      send(x"BBBBBBBBBBBBBBFF", '0', '1');
+      response(x"80", x"0021", 0, x"00000000FFFF4000");
+      -- Девять байтов переходят границу входного и PHY-слова.
+      send(word_0(x"80", x"0022", 9), '1', '0');
+      send(x"A55A000000000000", '0', '0');
+      send(x"08070605040302FF", '0', '0');
+      send(x"BBBBBBBBBBBBBB09", '0', '1');
+      response(x"80", x"0022", 0, x"00000000FFFF4000");
     elsif SCENARIO_G = "fsm-drain" then
       -- Недопустимый адрес записи: отбросить два слова перед следующим запросом.
       send(word_0(x"80", x"0043", 9), '1', '0');

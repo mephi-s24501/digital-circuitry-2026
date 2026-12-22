@@ -2,7 +2,7 @@
 set -euo pipefail
 
 test_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-slave="$test_dir/model/slave_model.vhd"
+slave="$test_dir/model/AvalonStreamInput.vhd"
 project_dir="$(cd -- "$test_dir/../../.." && pwd)"
 fsm_dir="$project_dir/fsm-control"
 master_ref="${MASTER_REF:-origin/avalonst-master/team}"
@@ -19,10 +19,10 @@ git -C "$project_dir" show "$master_ref:fpga-onfi-controller/avalonst-master/ava
   >"$build_dir/avalon_stream_master.vhd"
 git -C "$project_dir" show "$fifo_ref:fpga-onfi-controller/buffering/async_fifo.vhd" \
   >"$build_dir/async_fifo.vhd"
-cp -- "$slave" "$build_dir/slave_model.vhd"
+cp -- "$slave" "$build_dir/AvalonStreamInput.vhd"
 
 cd -- "$build_dir"
-ghdl -a --std=08 -fsynopsys async_fifo.vhd slave_model.vhd avalon_stream_master.vhd
+ghdl -a --std=08 -fsynopsys async_fifo.vhd AvalonStreamInput.vhd avalon_stream_master.vhd
 while read -r source; do
   ghdl -a --std=08 -fsynopsys "$fsm_dir/$source"
 done < <(awk '$2 == "-name" && $3 == "VHDL_FILE" {print $4}' "$fsm_dir/onfi_fsm_control.qsf")
