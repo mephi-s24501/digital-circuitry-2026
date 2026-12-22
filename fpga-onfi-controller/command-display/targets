@@ -6,6 +6,9 @@ package=(
 )
 
 rtl=(
+    ip/debounce.vhd
+    ip/i2c_master_flow_mmode_behavior.vhd
+
     Framebuffer.vhd
     Command_Display.vhd
     Command_Receiver.vhd
@@ -13,8 +16,8 @@ rtl=(
 )
 
 ip=(
-    ip/*.qip
-    ip/*.vhd
+    ip/Font_Memory.{vhd,qip}
+    ip/Framebuffer_Memory.{vhd,qip}
     ip/*_syn.v
 )
 
