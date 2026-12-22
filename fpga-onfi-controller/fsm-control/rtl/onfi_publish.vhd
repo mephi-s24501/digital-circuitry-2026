@@ -140,7 +140,11 @@ begin
     -- При записи слова заранее выбираем адрес следующего, если оно есть.
     result_rd_addr_o <= result_rd_base_s;
     if publish_state_r = wait_result then
-      result_rd_addr_o <= BANK_OFFSET_C when result_bank_i = '1' else (others => '0');
+      if result_bank_i = '1' then
+        result_rd_addr_o <= BANK_OFFSET_C;
+      else
+        result_rd_addr_o <= (others => '0');
+      end if;
     elsif publish_state_r = write_data then
       result_rd_addr_o <= result_rd_base_s + publish_index_r;
       if resp_rdata_wr_en_o = '1' and next_publish_index_s < publish_words_r then

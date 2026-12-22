@@ -2,6 +2,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.Onfi_Pkg.all;
+use work.onfi_test_pages.all;
 
 entity tb_onfi_fsm_control is
   generic (
@@ -106,7 +107,7 @@ begin
 
   watchdog : process
   begin
-    wait for 30 us;
+    wait for 100 us;
     assert false report "FSM stalled" severity failure;
   end process watchdog;
 
@@ -179,10 +180,25 @@ begin
         report "Host request read during startup Reset" severity failure;
     end procedure;
 
+    procedure complete_startup_page(page : words_t := PAGE_0_C; corrupt : boolean := false;
+                                    corrupt_first : boolean := false) is
+    begin
+      expect("01000", hdr_s, x"0006000000EC0000");
+      complete(x"0000000006000000");
+      for i in 0 to 95 loop
+        if (corrupt or (corrupt_first and i < 32)) and (i mod 32) = 13 then
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, not page(i mod 32));
+        else
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, page(i mod 32));
+        end if;
+      end loop;
+    end procedure;
+
     procedure complete_startup_reset is
     begin
       expect_startup_reset;
       complete(x"0000000000000000");
+      complete_startup_page;
     end procedure;
 
     procedure expect_startup_blocked(cycles : positive) is
@@ -278,6 +294,8 @@ begin
     expect_startup_blocked(4);
     complete(x"0000000000000000");
     assert req_rd_s = '0' report "Host request read on startup completion edge" severity failure;
+    -- Первая копия повреждена: инициализация должна выбрать резервную.
+    complete_startup_page(PAGE_0_C, false, true);
     request(x"0000000005123480", x"FFFF000000012345");
     pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AAAAAA5544332211");
     stall(payload_full_s, 5);
@@ -705,9 +723,46 @@ begin
     expect_startup_blocked(3);
     assert completion_rd_s = '0' report "Late startup completion accepted after timeout" severity failure;
 
+    -- Ошибка завершения или пропавшие данные Parameter Page блокируют запуск.
     rst_n_s <= '0';
     quiet(2);
     completion_empty_s <= '1';
+    rst_n_s <= '1';
+    expect_startup_reset;
+    complete(x"0000000000000000");
+    expect("01000", hdr_s, x"0006000000EC0000");
+    complete(x"0000000000000000");
+    expect_startup_blocked(35);
+
+    rst_n_s <= '0';
+    quiet(2);
+    rst_n_s <= '1';
+    expect_startup_reset;
+    complete(x"0000000000000000");
+    expect("01000", hdr_s, x"0006000000EC0000");
+    complete(x"0000000006000000");
+    expect_startup_blocked(35);
+
+    -- Неверный CRC и неподдерживаемая геометрия блокируют запросы до общего сброса.
+    rst_n_s <= '0';
+    quiet(2);
+    completion_empty_s <= '1';
+    rst_n_s <= '1';
+    expect_startup_reset;
+    complete(x"0000000000000000");
+    complete_startup_page(PAGE_0_C, true);
+    expect_startup_blocked(35);
+
+    rst_n_s <= '0';
+    quiet(2);
+    rst_n_s <= '1';
+    expect_startup_reset;
+    complete(x"0000000000000000");
+    complete_startup_page(PAGE_2_C);
+    expect_startup_blocked(35);
+
+    rst_n_s <= '0';
+    quiet(2);
     rst_n_s <= '1';
     complete_startup_reset;
     command(x"FF", x"0000", 0, x"00000000");

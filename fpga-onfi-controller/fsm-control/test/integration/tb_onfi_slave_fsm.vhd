@@ -1,6 +1,7 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+use work.onfi_test_pages.all;
 
 entity tb_onfi_slave_fsm is
   generic (
@@ -67,7 +68,7 @@ architecture sim of tb_onfi_slave_fsm is
   signal hdr_out_rd_s : std_logic;
   signal phy_data_s : word_t := (others => '0');
   signal phy_data_q_s : word_t := (others => '0');
-  signal phy_data_count_s : natural range 0 to 32 := 0;
+  signal phy_data_count_s : natural range 0 to 96 := 0;
   signal phy_data_empty_s : std_logic;
   signal phy_data_rd_s : std_logic;
 begin
@@ -206,6 +207,8 @@ begin
     variable expected_header_v : word_t;
     variable expected_payload_v : words_t(0 to 1);
     variable expected_words_v : natural;
+    variable parameter_mode_v : boolean := false;
+    variable parameter_index_v : natural range 0 to 31 := 0;
   begin
     if rising_edge(fsm_clk_s) then
       if hdr_out_rd_s = '1' then
@@ -213,7 +216,16 @@ begin
         hdr_out_empty_s <= '1';
       end if;
       if phy_data_rd_s = '1' then
-        phy_data_q_s <= phy_data_s;
+        if parameter_mode_v then
+          phy_data_q_s <= PAGE_0_C(parameter_index_v);
+          if parameter_index_v = 31 then
+            parameter_index_v := 0;
+          else
+            parameter_index_v := parameter_index_v + 1;
+          end if;
+        else
+          phy_data_q_s <= phy_data_s;
+        end if;
         phy_data_count_s <= phy_data_count_s - 1;
       end if;
       if payload_wr_s = '1' then
@@ -225,6 +237,7 @@ begin
         assert hdr_out_empty_s = '1' and phy_data_count_s = 0 severity failure;
         expected_words_v := 0;
         response_bytes_v := 0;
+        parameter_mode_v := false;
         phy_data_s <= x"0807060504030201";
         case hdr_in_s(15 downto 0) is
           when x"0001" | x"0014" =>
@@ -233,7 +246,14 @@ begin
             expected_words_v := 1;
             response_bytes_v := 4;
           when x"0000" | x"0002" =>
-            expected_header_v := x"0000000000FF" & hdr_in_s(15 downto 0);
+            if hdr_in_s(23 downto 16) = x"EC" then
+              expected_header_v := x"0006000000EC0000";
+              response_bytes_v := 768;
+              parameter_mode_v := true;
+              parameter_index_v := 0;
+            else
+              expected_header_v := x"0000000000FF" & hdr_in_s(15 downto 0);
+            end if;
           when x"0010" | x"0020" | x"0041" =>
             if hdr_in_s(23 downto 16) = x"70" then
               expected_header_v := x"000002000070" & hdr_in_s(15 downto 0);
