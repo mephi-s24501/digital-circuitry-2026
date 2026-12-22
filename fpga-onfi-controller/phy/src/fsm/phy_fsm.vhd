@@ -126,10 +126,11 @@ architecture rtl of PhyFsm is
   signal busy_wait_required_s   : std_logic;
   signal read_data_requested_s  : std_logic;
   signal write_data_requested_s : std_logic;
-  signal address_delay_needed_s : std_logic;
+  signal address_delay_start_s  : std_logic;
   signal command_read_delay_s   : std_logic;
   signal rb_ready_seen_s        : std_logic;
-  signal delay_timer_done_s     : std_logic;
+  signal post_read_delay_start_s : std_logic;
+  signal delay_timer_done_s      : std_logic;
 
   signal second_command_selected_s : std_logic;
   signal read_cycle_selected_s     : std_logic;
@@ -183,19 +184,22 @@ begin
     decoded_data_byte_count_s          <= conv_std_logic_vector(data_bytes_v, data_byte_count_t'length);
     decoded_payload_byte_count_s       <= conv_std_logic_vector(payload_bytes_v, payload_byte_count_t'length);
 
-    decoded_header_invalid_s <= '0';
     if (read_operation_v = '1' and data_bytes_v > MAX_READ_BYTES_G) then
       decoded_header_invalid_s <= '1';
+    else
+      decoded_header_invalid_s <= '0';
     end if;
 
-    decoded_repeat_bytes_s <= '0';
     if (repeat_command(command_v)) then
       decoded_repeat_bytes_s <= '1';
+    else
+      decoded_repeat_bytes_s <= '0';
     end if;
 
-    reset_to_async_s <= '0';
     if (command_v = ONFI_RESET and mode_ss_i = '1') then
       reset_to_async_s <= '1';
+    else
+      reset_to_async_s <= '0';
     end if;
   end process decode_header;
 
@@ -210,10 +214,11 @@ begin
 
   read_data_requested_s  <= '1' when (read_operation_s = '1' and data_byte_count_s /= 0) else '0';
   write_data_requested_s <= '1' when (read_operation_s = '0' and data_byte_count_s /= 0) else '0';
-  address_delay_needed_s <= '1' when (write_data_requested_s = '1' or command_s = ONFI_CHANGE_WRITE_COLUMN) else '0';
+  address_delay_start_s <= '1' when (state_s = ST_AFTER_ADDRESS and
+                                     (write_data_requested_s = '1' or command_s = ONFI_CHANGE_WRITE_COLUMN)) else '0';
   command_read_delay_s   <= '1' when (state_s = ST_AFTER_COMMAND and busy_wait_required_s = '0' and
                                       command_s /= ONFI_SET_FEATURES and read_data_requested_s = '1') else '0';
-  rb_ready_seen_s    <= '1' when (state_s = ST_WAIT_RB and rb_ready_i = '1') else '0';
+  rb_ready_seen_s    <= '1' when (state_s = ST_WAIT_RB and rb_ready_i = '1' and rb_timeout_i /= '1') else '0';
   delay_timer_done_s <= '1' when (delay_timer_s = 0) else '0';
 
   second_command_selected_s <= '1' when (state_s = ST_SECOND_COMMAND and header_s.cmd2_en = '1') else '0';
@@ -222,6 +227,8 @@ begin
                                 cycle_rsp_i.ready = '1') else '0';
   cycle_complete_s <= '1' when (state_s = ST_RUN_CYCLE and cycle_start_sent_s = '1' and
                                 cycle_rsp_i.done = '1') else '0';
+  post_read_delay_start_s <= '1' when (cycle_complete_s = '1' and cycle_kind_s = CYCLE_DOUT and
+                                       cycle_rsp_i.error /= '1') else '0';
 
   hdr_in_rd_en_o  <= '1' when (state_s = ST_IDLE and hdr_in_empty_i = '0') else '0';
   payload_start_o <= '1' when (state_s = ST_START_PAYLOAD) else '0';
@@ -292,7 +299,7 @@ begin
           end if;
 
         when ST_AFTER_ADDRESS =>
-          if (address_delay_needed_s = '1') then
+          if (address_delay_start_s = '1') then
             state_s <= ST_TIMING_DELAY;
           else
             state_s <= ST_SECOND_COMMAND;
@@ -425,21 +432,27 @@ begin
       cycle_resume_state_s <= ST_IDLE;
     elsif (rising_edge(clk_i)) then
       if (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1') then
-        cycle_kind_s       <= CYCLE_CMD;
-        cycle_byte_count_s <= conv_std_logic_vector(1, cycle_byte_count_s'length);
-        cycle_repeat_s     <= '0';
+        cycle_kind_s <= CYCLE_CMD;
       elsif (state_s = ST_ADDRESS) then
-        cycle_kind_s       <= CYCLE_ADDR;
-        cycle_byte_count_s <= conv_std_logic_vector(conv_integer(address_byte_count_s), cycle_byte_count_s'length);
-        cycle_repeat_s     <= '0';
+        cycle_kind_s <= CYCLE_ADDR;
       elsif (state_s = ST_WRITE_DATA) then
-        cycle_kind_s       <= CYCLE_DIN;
-        cycle_byte_count_s <= data_byte_count_s;
-        cycle_repeat_s     <= repeat_bytes_s;
+        cycle_kind_s <= CYCLE_DIN;
       elsif (read_cycle_selected_s = '1') then
-        cycle_kind_s       <= CYCLE_DOUT;
+        cycle_kind_s <= CYCLE_DOUT;
+      end if;
+
+      if (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1') then
+        cycle_byte_count_s <= conv_std_logic_vector(1, cycle_byte_count_s'length);
+      elsif (state_s = ST_ADDRESS) then
+        cycle_byte_count_s <= conv_std_logic_vector(conv_integer(address_byte_count_s), cycle_byte_count_s'length);
+      elsif (state_s = ST_WRITE_DATA or read_cycle_selected_s = '1') then
         cycle_byte_count_s <= data_byte_count_s;
-        cycle_repeat_s     <= repeat_bytes_s;
+      end if;
+
+      if (state_s = ST_WRITE_DATA or read_cycle_selected_s = '1') then
+        cycle_repeat_s <= repeat_bytes_s;
+      elsif (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1' or state_s = ST_ADDRESS) then
+        cycle_repeat_s <= '0';
       end if;
 
       if (state_s = ST_FIRST_COMMAND) then
@@ -492,29 +505,21 @@ begin
     if (rst_ni = '0') then
       delay_timer_s <= (others => '0');
     elsif (rising_edge(clk_i)) then
-      if delay_timer_s = 0 then
-        if (state_s = ST_AFTER_ADDRESS and address_delay_needed_s = '1') then
-          if (command_s = ONFI_CHANGE_WRITE_COLUMN) then
-            delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C - 1, delay_timer_s'length);
-          else
-            delay_timer_s <= conv_std_logic_vector(T_ADL_CYCLES_C - 1, delay_timer_s'length);
-          end if;
-        elsif (command_read_delay_s = '1') then
-          if (command_s = ONFI_CHANGE_READ_COLUMN) then
-            delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C - 1, delay_timer_s'length);
-          else
-            delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C - 1, delay_timer_s'length);
-          end if;
-        elsif (rb_ready_seen_s = '1' and command_s = ONFI_RESET) then
-          delay_timer_s <= conv_std_logic_vector(T_ITC_CYCLES_C - 1, delay_timer_s'length);
-        elsif (rb_ready_seen_s = '1' and read_data_requested_s = '1') then
-          delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C - 1, delay_timer_s'length);
-        elsif (read_cycle_selected_s = '1') then
-          -- Загружаем tRHW до DOUT. Отсчёт начинается после завершения DOUT.
-          delay_timer_s <= conv_std_logic_vector(T_RHW_CYCLES_C - 1, delay_timer_s'length);
-        end if;
-      elsif (state_s = ST_TIMING_DELAY) then
-        delay_timer_s <= delay_timer_s - "0000001";
+      -- Загружаем N - 1 на фронте входа в ST_TIMING_DELAY.
+      -- Ненулевой счётчик уменьшается, а при нуле можно загрузить новую паузу.
+      if (delay_timer_s /= 0) then
+        delay_timer_s <= delay_timer_s - 1;
+      elsif ((address_delay_start_s = '1' and command_s = ONFI_CHANGE_WRITE_COLUMN) or
+             (command_read_delay_s = '1' and command_s = ONFI_CHANGE_READ_COLUMN)) then
+        delay_timer_s <= conv_std_logic_vector(T_CCS_CYCLES_C - 1, delay_timer_s'length);
+      elsif (address_delay_start_s = '1') then
+        delay_timer_s <= conv_std_logic_vector(T_ADL_CYCLES_C - 1, delay_timer_s'length);
+      elsif (rb_ready_seen_s = '1' and command_s = ONFI_RESET) then
+        delay_timer_s <= conv_std_logic_vector(T_ITC_CYCLES_C - 1, delay_timer_s'length);
+      elsif (command_read_delay_s = '1' or (rb_ready_seen_s = '1' and read_data_requested_s = '1')) then
+        delay_timer_s <= conv_std_logic_vector(READ_DELAY_CYCLES_C - 1, delay_timer_s'length);
+      elsif (post_read_delay_start_s = '1') then
+        delay_timer_s <= conv_std_logic_vector(T_RHW_CYCLES_C - 1, delay_timer_s'length);
       end if;
     end if;
   end process delay_timer_clock;
@@ -524,13 +529,13 @@ begin
     if (rst_ni = '0') then
       delay_resume_state_s <= ST_IDLE;
     elsif (rising_edge(clk_i)) then
-      if (state_s = ST_AFTER_ADDRESS and address_delay_needed_s = '1') then
+      if (address_delay_start_s = '1') then
         if (write_data_requested_s = '1') then
           delay_resume_state_s <= ST_WRITE_DATA;
         else
           delay_resume_state_s <= ST_SECOND_COMMAND;
         end if;
-      elsif ((rb_ready_seen_s = '1' and command_s = ONFI_RESET) or read_cycle_selected_s = '1') then
+      elsif ((rb_ready_seen_s = '1' and command_s = ONFI_RESET) or post_read_delay_start_s = '1') then
         delay_resume_state_s <= ST_FLUSH_PAYLOAD;
       elsif (command_read_delay_s = '1' or (rb_ready_seen_s = '1' and read_data_requested_s = '1')) then
         delay_resume_state_s <= ST_READ_DATA;
