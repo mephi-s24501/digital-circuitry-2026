@@ -54,44 +54,44 @@ architecture rtl of SyncDoutCycleFsm is
     RELEASE_STATE,
     DONE_STATE
   );
-  signal state_s : fsm_t;
+  signal state_r : fsm_t;
 
-  signal turn_timer_s : std_logic_vector(3 downto 0) := (others => '0');
-  signal rel_timer_s  : std_logic_vector(3 downto 0) := (others => '0');
-  signal end_cnt_s    : std_logic_vector(1 downto 0) := (others => '0');
-  signal done_s       : std_logic;
-  signal error_s      : std_logic;
+  signal turn_timer_r : std_logic_vector(3 downto 0) := (others => '0');
+  signal rel_timer_r  : std_logic_vector(3 downto 0) := (others => '0');
+  signal end_cnt_r    : std_logic_vector(1 downto 0) := (others => '0');
+  signal done_r       : std_logic;
+  signal error_r      : std_logic;
 
-  signal bytes_done_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_done_r : std_logic_vector(15 downto 0) := (others => '0');
 
-  signal dqs_meta_s    : std_logic;
-  signal dqs_sync_s    : std_logic;
-  signal dqs_prev_s    : std_logic;
-  signal dqs_started_s : std_logic;
+  signal dqs_meta_r    : std_logic;
+  signal dqs_sync_r    : std_logic;
+  signal dqs_prev_r    : std_logic;
+  signal dqs_started_r : std_logic;
 
   signal dqs_rise_cmb_s : std_logic;
   signal dqs_fall_cmb_s : std_logic;
   signal schedule_cmb_s : std_logic;
 
-  signal dqs_wait_s : std_logic_vector(6 downto 0) := (others => '0');
+  signal dqs_wait_r : std_logic_vector(6 downto 0) := (others => '0');
 
-  signal rx_data_s  : byte_t;
-  signal rx_valid_s : std_logic;
+  signal rx_data_r  : byte_t;
+  signal rx_valid_r : std_logic;
 
   -- Skid-буфер на 2 байта сверх выходного регистра.
-  signal skid_data0_s : byte_t;
-  signal skid_data1_s : byte_t;
-  signal skid_count_s : std_logic_vector(1 downto 0) := (others => '0');
+  signal skid_data0_r : byte_t;
+  signal skid_data1_r : byte_t;
+  signal skid_count_r : std_logic_vector(1 downto 0) := (others => '0');
 
   -- Сколько байт реально захвачено с DQS (не больше len_i).
-  signal bytes_captured_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_captured_r : std_logic_vector(15 downto 0) := (others => '0');
 
   signal capture_cmb_s   : std_logic;
   signal overflow_cmb_s  : std_logic;
 
-  signal onfi_meta_s : std_logic;
-  signal onfi_sync_s : std_logic;
-  signal onfi_prev_s : std_logic;
+  signal onfi_meta_r : std_logic;
+  signal onfi_sync_r : std_logic;
+  signal onfi_prev_r : std_logic;
   signal onfi_rise_tick_cmb_s : std_logic;
 
   signal zero_len_cmb_s       : std_logic;
@@ -103,53 +103,53 @@ architecture rtl of SyncDoutCycleFsm is
 begin
 
   -- DQS input synchronizer and edge detector.
-  dqs_rise_cmb_s <= dqs_sync_s and not dqs_prev_s;
-  dqs_fall_cmb_s <= (not dqs_sync_s) and dqs_prev_s;
+  dqs_rise_cmb_s <= dqs_sync_r and not dqs_prev_r;
+  dqs_fall_cmb_s <= (not dqs_sync_r) and dqs_prev_r;
 
   -- Первый фронт DQS после преамбулы — rising. Падение преамбулы игнорируем.
   -- repeat: захватываем только rising, иначе каждый физический beat.
-  schedule_cmb_s <= '1' when (state_s = DATA_STATE and
-      ((dqs_started_s = '0' and dqs_rise_cmb_s = '1') or
-       (dqs_started_s = '1' and repeat_i = '0' and
+  schedule_cmb_s <= '1' when (state_r = DATA_STATE and
+      ((dqs_started_r = '0' and dqs_rise_cmb_s = '1') or
+       (dqs_started_r = '1' and repeat_i = '0' and
         (dqs_rise_cmb_s = '1' or dqs_fall_cmb_s = '1')) or
-       (dqs_started_s = '1' and repeat_i = '1' and dqs_rise_cmb_s = '1')))
+       (dqs_started_r = '1' and repeat_i = '1' and dqs_rise_cmb_s = '1')))
       else '0';
 
   -- clk_onfi edge detector for tCKWR.
-  onfi_rise_tick_cmb_s <= onfi_sync_s and not onfi_prev_s;
+  onfi_rise_tick_cmb_s <= onfi_sync_r and not onfi_prev_r;
 
   capture_cmb_s <= '1' when schedule_cmb_s = '1' and
-                            bytes_captured_s < len_i else '0';
+                            bytes_captured_r < len_i else '0';
   overflow_cmb_s <= '1' when capture_cmb_s = '1' and
-                             rx_valid_s = '1' and skid_count_s = 2 and
+                             rx_valid_r = '1' and skid_count_r = 2 and
                              rx_ready_i = '0' else '0';
 
   zero_len_cmb_s      <= '1' when (len_i = 0) else '0';
-  receiver_done_cmb_s <= '1' when (bytes_done_s = len_i and
-                                   bytes_captured_s = len_i and
-                                   rx_valid_s = '0' and
-                                   skid_count_s = 0) else '0';
-  turn_done_cmb_s     <= '1' when (turn_timer_s = 0) else '0';
-  rel_done_cmb_s      <= '1' when (rel_timer_s = 0) else '0';
-  end_done_cmb_s      <= '1' when (end_cnt_s = 0) else '0';
+  receiver_done_cmb_s <= '1' when (bytes_done_r = len_i and
+                                   bytes_captured_r = len_i and
+                                   rx_valid_r = '0' and
+                                   skid_count_r = 0) else '0';
+  turn_done_cmb_s     <= '1' when (turn_timer_r = 0) else '0';
+  rel_done_cmb_s      <= '1' when (rel_timer_r = 0) else '0';
+  end_done_cmb_s      <= '1' when (end_cnt_r = 0) else '0';
 
-  done_o       <= done_s;
-  error_o      <= error_s;
-  bytes_done_o <= bytes_done_s;
-  rx_data_o    <= rx_data_s;
-  rx_valid_o   <= rx_valid_s;
+  done_o       <= done_r;
+  error_o      <= error_r;
+  bytes_done_o <= bytes_done_r;
+  rx_data_o    <= rx_data_r;
+  rx_valid_o   <= rx_valid_r;
 
   -- Процесс 1. Синхронизация DQS.
   dqs_sync_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      dqs_meta_s <= '1';
-      dqs_sync_s <= '1';
-      dqs_prev_s <= '1';
+      dqs_meta_r <= '1';
+      dqs_sync_r <= '1';
+      dqs_prev_r <= '1';
     elsif rising_edge(clk_i) then
-      dqs_meta_s <= dqs_in_i;
-      dqs_sync_s <= dqs_meta_s;
-      dqs_prev_s <= dqs_sync_s;
+      dqs_meta_r <= dqs_in_i;
+      dqs_sync_r <= dqs_meta_r;
+      dqs_prev_r <= dqs_sync_r;
     end if;
   end process dqs_sync_clock;
 
@@ -157,13 +157,13 @@ begin
   onfi_edge_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      onfi_meta_s <= '0';
-      onfi_sync_s <= '0';
-      onfi_prev_s <= '0';
+      onfi_meta_r <= '0';
+      onfi_sync_r <= '0';
+      onfi_prev_r <= '0';
     elsif rising_edge(clk_i) then
-      onfi_meta_s <= clk_onfi_i;
-      onfi_sync_s <= onfi_meta_s;
-      onfi_prev_s <= onfi_sync_s;
+      onfi_meta_r <= clk_onfi_i;
+      onfi_sync_r <= onfi_meta_r;
+      onfi_prev_r <= onfi_sync_r;
     end if;
   end process onfi_edge_clock;
 
@@ -171,42 +171,42 @@ begin
   fsm : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      state_s <= IDLE_STATE;
+      state_r <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_s is
+      case state_r is
         when IDLE_STATE =>
           if (start_i = '1') then
             if (zero_len_cmb_s = '1') then
-              state_s <= DONE_STATE;
+              state_r <= DONE_STATE;
             else
-              state_s <= TURN_STATE;
+              state_r <= TURN_STATE;
             end if;
           end if;
 
         when TURN_STATE =>
           if (turn_done_cmb_s = '1') then
-            state_s <= DATA_STATE;
+            state_r <= DATA_STATE;
           end if;
 
         when DATA_STATE =>
           if (receiver_done_cmb_s = '1') then
-            state_s <= END_STATE;
-          elsif (error_s = '1' or overflow_cmb_s = '1') then
-            state_s <= END_STATE;
+            state_r <= END_STATE;
+          elsif (error_r = '1' or overflow_cmb_s = '1') then
+            state_r <= END_STATE;
           end if;
 
         when END_STATE =>
           if (onfi_rise_tick_cmb_s = '1' and end_done_cmb_s = '1') then
-            state_s <= RELEASE_STATE;
+            state_r <= RELEASE_STATE;
           end if;
 
         when RELEASE_STATE =>
           if (rel_done_cmb_s = '1') then
-            state_s <= DONE_STATE;
+            state_r <= DONE_STATE;
           end if;
 
         when DONE_STATE =>
-          state_s <= IDLE_STATE;
+          state_r <= IDLE_STATE;
       end case;
     end if;
   end process fsm;
@@ -215,14 +215,14 @@ begin
   turn_timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      turn_timer_s <= (others => '0');
+      turn_timer_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if turn_timer_s = 0 then
-        if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') then
-          turn_timer_s <= conv_std_logic_vector(T_DQSD_CYCLES_C - 1, turn_timer_s'length);
+      if turn_timer_r = 0 then
+        if (state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') then
+          turn_timer_r <= conv_std_logic_vector(T_DQSD_CYCLES_C - 1, turn_timer_r'length);
         end if;
-      elsif (state_s = TURN_STATE) then
-        turn_timer_s <= turn_timer_s - 1;
+      elsif (state_r = TURN_STATE) then
+        turn_timer_r <= turn_timer_r - 1;
       end if;
     end if;
   end process turn_timer_clock;
@@ -231,16 +231,16 @@ begin
   end_cnt_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      end_cnt_s <= (others => '0');
+      end_cnt_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if end_cnt_s = 0 then
-        if (state_s = DATA_STATE and
-            (receiver_done_cmb_s = '1' or error_s = '1' or
+      if end_cnt_r = 0 then
+        if (state_r = DATA_STATE and
+            (receiver_done_cmb_s = '1' or error_r = '1' or
              overflow_cmb_s = '1')) then
-          end_cnt_s <= conv_std_logic_vector(T_CKWR_PERIODS_C - 1, end_cnt_s'length);
+          end_cnt_r <= conv_std_logic_vector(T_CKWR_PERIODS_C - 1, end_cnt_r'length);
         end if;
-      elsif (state_s = END_STATE and onfi_rise_tick_cmb_s = '1') then
-        end_cnt_s <= end_cnt_s - 1;
+      elsif (state_r = END_STATE and onfi_rise_tick_cmb_s = '1') then
+        end_cnt_r <= end_cnt_r - 1;
       end if;
     end if;
   end process end_cnt_clock;
@@ -249,15 +249,15 @@ begin
   rel_timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      rel_timer_s <= (others => '0');
+      rel_timer_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if rel_timer_s = 0 then
-        if (state_s = END_STATE and onfi_rise_tick_cmb_s = '1' and
+      if rel_timer_r = 0 then
+        if (state_r = END_STATE and onfi_rise_tick_cmb_s = '1' and
             end_done_cmb_s = '1') then
-          rel_timer_s <= conv_std_logic_vector(T_DQSHZ_CYCLES_C - 1, rel_timer_s'length);
+          rel_timer_r <= conv_std_logic_vector(T_DQSHZ_CYCLES_C - 1, rel_timer_r'length);
         end if;
-      elsif (state_s = RELEASE_STATE) then
-        rel_timer_s <= rel_timer_s - 1;
+      elsif (state_r = RELEASE_STATE) then
+        rel_timer_r <= rel_timer_r - 1;
       end if;
     end if;
   end process rel_timer_clock;
@@ -266,12 +266,12 @@ begin
   dqs_started_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      dqs_started_s <= '0';
+      dqs_started_r <= '0';
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE and start_i = '1') then
-        dqs_started_s <= '0';
-      elsif (state_s = DATA_STATE and schedule_cmb_s = '1') then
-        dqs_started_s <= '1';
+      if (state_r = IDLE_STATE and start_i = '1') then
+        dqs_started_r <= '0';
+      elsif (state_r = DATA_STATE and schedule_cmb_s = '1') then
+        dqs_started_r <= '1';
       end if;
     end if;
   end process dqs_started_clock;
@@ -280,18 +280,18 @@ begin
   dqs_wait_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      dqs_wait_s <= (others => '0');
+      dqs_wait_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE and start_i = '1') then
-        dqs_wait_s <= (others => '0');
-      elsif (state_s = DATA_STATE) then
-        if (bytes_captured_s = len_i) then
-          dqs_wait_s <= (others => '0');
+      if (state_r = IDLE_STATE and start_i = '1') then
+        dqs_wait_r <= (others => '0');
+      elsif (state_r = DATA_STATE) then
+        if (bytes_captured_r = len_i) then
+          dqs_wait_r <= (others => '0');
         elsif (schedule_cmb_s = '1' or dqs_rise_cmb_s = '1' or
                dqs_fall_cmb_s = '1') then
-          dqs_wait_s <= (others => '0');
-        elsif (dqs_wait_s /= DQS_TIMEOUT_CYCLES_C - 1) then
-          dqs_wait_s <= dqs_wait_s + 1;
+          dqs_wait_r <= (others => '0');
+        elsif (dqs_wait_r /= DQS_TIMEOUT_CYCLES_C - 1) then
+          dqs_wait_r <= dqs_wait_r + 1;
         end if;
       end if;
     end if;
@@ -307,26 +307,26 @@ begin
     variable capture_v    : byte_t;
   begin
     if (rst_ni = '0') then
-      rx_data_s        <= (others => '0');
-      rx_valid_s       <= '0';
-      skid_data0_s     <= (others => '0');
-      skid_data1_s     <= (others => '0');
-      skid_count_s     <= (others => '0');
-      bytes_captured_s <= (others => '0');
+      rx_data_r        <= (others => '0');
+      rx_valid_r       <= '0';
+      skid_data0_r     <= (others => '0');
+      skid_data1_r     <= (others => '0');
+      skid_count_r     <= (others => '0');
+      bytes_captured_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      out_data_v   := rx_data_s;
-      out_valid_v  := rx_valid_s;
-      skid0_v      := skid_data0_s;
-      skid1_v      := skid_data1_s;
-      skid_count_v := conv_integer(skid_count_s);
+      out_data_v   := rx_data_r;
+      out_valid_v  := rx_valid_r;
+      skid0_v      := skid_data0_r;
+      skid1_v      := skid_data1_r;
+      skid_count_v := conv_integer(skid_count_r);
 
-      if (state_s = IDLE_STATE and start_i = '1') then
+      if (state_r = IDLE_STATE and start_i = '1') then
         out_data_v        := (others => '0');
         out_valid_v       := '0';
         skid0_v           := (others => '0');
         skid1_v           := (others => '0');
         skid_count_v      := 0;
-        bytes_captured_s  <= (others => '0');
+        bytes_captured_r  <= (others => '0');
       else
         -- Приём байта downstream.
         if (out_valid_v = '1' and rx_ready_i = '1') then
@@ -357,7 +357,7 @@ begin
           if (out_valid_v = '0') then
             out_data_v  := capture_v;
             out_valid_v := '1';
-            bytes_captured_s <= bytes_captured_s + x"0001";
+            bytes_captured_r <= bytes_captured_r + x"0001";
           elsif (skid_count_v < 2) then
             if (skid_count_v = 0) then
               skid0_v := capture_v;
@@ -365,16 +365,16 @@ begin
               skid1_v := capture_v;
             end if;
             skid_count_v := skid_count_v + 1;
-            bytes_captured_s <= bytes_captured_s + x"0001";
+            bytes_captured_r <= bytes_captured_r + x"0001";
           end if;
         end if;
       end if;
 
-      rx_data_s    <= out_data_v;
-      rx_valid_s   <= out_valid_v;
-      skid_data0_s <= skid0_v;
-      skid_data1_s <= skid1_v;
-      skid_count_s <= conv_std_logic_vector(skid_count_v, skid_count_s'length);
+      rx_data_r    <= out_data_v;
+      rx_valid_r   <= out_valid_v;
+      skid_data0_r <= skid0_v;
+      skid_data1_r <= skid1_v;
+      skid_count_r <= conv_std_logic_vector(skid_count_v, skid_count_r'length);
     end if;
   end process rx_buffer_clock;
 
@@ -382,12 +382,12 @@ begin
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_done_s <= (others => '0');
+      bytes_done_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE and start_i = '1') then
-        bytes_done_s <= (others => '0');
-      elsif (rx_valid_s = '1' and rx_ready_i = '1') then
-        bytes_done_s <= bytes_done_s + x"0001";
+      if (state_r = IDLE_STATE and start_i = '1') then
+        bytes_done_r <= (others => '0');
+      elsif (rx_valid_r = '1' and rx_ready_i = '1') then
+        bytes_done_r <= bytes_done_r + x"0001";
       end if;
     end if;
   end process bytes_done_clock;
@@ -396,18 +396,18 @@ begin
   error_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      error_s <= '0';
+      error_r <= '0';
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE and start_i = '1') then
-        error_s <= '0';
-      elsif (state_s = DATA_STATE and overflow_cmb_s = '1') then
-        error_s <= '1';
-      elsif (state_s = DATA_STATE and
-             bytes_captured_s /= len_i and
+      if (state_r = IDLE_STATE and start_i = '1') then
+        error_r <= '0';
+      elsif (state_r = DATA_STATE and overflow_cmb_s = '1') then
+        error_r <= '1';
+      elsif (state_r = DATA_STATE and
+             bytes_captured_r /= len_i and
              schedule_cmb_s = '0' and
              dqs_rise_cmb_s = '0' and dqs_fall_cmb_s = '0' and
-             dqs_wait_s = DQS_TIMEOUT_CYCLES_C - 1) then
-        error_s <= '1';
+             dqs_wait_r = DQS_TIMEOUT_CYCLES_C - 1) then
+        error_r <= '1';
       end if;
     end if;
   end process error_clock;
@@ -416,19 +416,19 @@ begin
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_s <= '0';
+      done_r <= '0';
     elsif rising_edge(clk_i) then
-      if ((state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
-          (state_s = RELEASE_STATE and rel_done_cmb_s = '1')) then
-        done_s <= '1';
+      if ((state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
+          (state_r = RELEASE_STATE and rel_done_cmb_s = '1')) then
+        done_r <= '1';
       else
-        done_s <= '0';
+        done_r <= '0';
       end if;
     end if;
   end process done_clock;
 
   -- Процесс 14. Формирование шины, комбинационно.
-  bus_comb : process (state_s)
+  bus_comb : process (state_r)
   begin
     bus_o.dq_out_h  <= x"FF";
     bus_o.dq_out_l  <= x"FF";
@@ -437,7 +437,7 @@ begin
     bus_o.dqs_out_l <= '0';
     bus_o.dqs_oe    <= '0';
 
-    if (state_s = DATA_STATE) then
+    if (state_r = DATA_STATE) then
       bus_o.cle <= '1';
       bus_o.ale <= '1';
     else
@@ -445,8 +445,8 @@ begin
       bus_o.ale <= '0';
     end if;
 
-    if (state_s = TURN_STATE or state_s = END_STATE or
-        state_s = DATA_STATE) then
+    if (state_r = TURN_STATE or state_r = END_STATE or
+        state_r = DATA_STATE) then
       bus_o.wr <= '0';
     else
       bus_o.wr <= '1';

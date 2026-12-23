@@ -34,19 +34,19 @@ architecture rtl of PayloadWriter is
 
   -- состояния накопления байтов и ожидания записи остатка
   type writer_state_t is (ST_COLLECT_BYTES, ST_WAIT_FLUSH_WRITE);
-  signal state_s : writer_state_t;
+  signal state_r : writer_state_t;
 
   -- буфер слова и счётчики принятых байтов
-  signal word_buffer_s                : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal last_written_word_s          : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal word_byte_count_s            : std_logic_vector(3 downto 0) := (others => '0');
-  signal transaction_bytes_accepted_s : std_logic_vector(bytes_written_o'range) := (others => '0');
+  signal word_buffer_r                : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
+  signal last_written_word_r          : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
+  signal word_byte_count_r            : std_logic_vector(3 downto 0) := (others => '0');
+  signal transaction_bytes_accepted_r : std_logic_vector(bytes_written_o'range) := (others => '0');
 
   -- признаки запроса выгрузки готовности и записи слова
-  signal previous_flush_s  : std_logic;
+  signal previous_flush_r  : std_logic;
   signal flush_requested_s : std_logic;
   signal flush_complete_s  : std_logic;
-  signal flush_ack_s       : std_logic;
+  signal flush_ack_r       : std_logic;
   signal word_pending_s    : std_logic;
   signal byte_ready_s      : std_logic;
   signal byte_accept_s     : std_logic;
@@ -60,16 +60,16 @@ begin
     severity failure;
 
   -- принимаем запрос выгрузки один раз и храним его до подтверждения
-  flush_requested_s <= '1' when (state_s = ST_WAIT_FLUSH_WRITE) else (flush_i and not previous_flush_s);
+  flush_requested_s <= '1' when (state_r = ST_WAIT_FLUSH_WRITE) else (flush_i and not previous_flush_r);
   flush_complete_s <= '1' when (flush_requested_s = '1' and
-                                (fifo_write_s = '1' or word_byte_count_s = 0)) else '0';
+                                (fifo_write_s = '1' or word_byte_count_r = 0)) else '0';
 
   -- записываем полное слово либо неполное слово по запросу выгрузки
-  word_pending_s <= '1' when (word_byte_count_s = BYTES_PER_WORD_C or
-                              (flush_requested_s = '1' and word_byte_count_s /= 0)) else '0';
+  word_pending_s <= '1' when (word_byte_count_r = BYTES_PER_WORD_C or
+                              (flush_requested_s = '1' and word_byte_count_r /= 0)) else '0';
   -- разрешаем приём байта пока в буфере есть свободная позиция
   byte_ready_s <= '1' when (rst_ni = '1' and clear_i = '0' and flush_i = '0' and
-                            state_s = ST_COLLECT_BYTES and word_byte_count_s < BYTES_PER_WORD_C) else '0';
+                            state_r = ST_COLLECT_BYTES and word_byte_count_r < BYTES_PER_WORD_C) else '0';
   byte_accept_s <= byte_valid_i and byte_ready_s;
   -- разрешаем запись подготовленного слова при наличии места в очереди
   fifo_write_s <= '1' when (rst_ni = '1' and clear_i = '0' and
@@ -78,25 +78,25 @@ begin
   -- выдаём слово для очереди и подтверждение выгрузки
   byte_ready_o    <= byte_ready_s;
   fifo_wr_en_o    <= fifo_write_s;
-  fifo_data_o     <= word_buffer_s when (word_pending_s = '1') else last_written_word_s;
-  flush_ack_o     <= flush_ack_s when (clear_i = '0') else '0';
-  bytes_written_o <= transaction_bytes_accepted_s;
+  fifo_data_o     <= word_buffer_r when (word_pending_s = '1') else last_written_word_r;
+  flush_ack_o     <= flush_ack_r when (clear_i = '0') else '0';
+  bytes_written_o <= transaction_bytes_accepted_r;
 
   -- ждём свободного места в очереди если остаток нельзя записать сразу
   writer_fsm : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      state_s <= ST_COLLECT_BYTES;
+      state_r <= ST_COLLECT_BYTES;
     elsif (rising_edge(clk_i)) then
-      case state_s is
+      case state_r is
         when ST_COLLECT_BYTES =>
           if (clear_i /= '1' and flush_requested_s = '1' and flush_complete_s = '0') then
-            state_s <= ST_WAIT_FLUSH_WRITE;
+            state_r <= ST_WAIT_FLUSH_WRITE;
           end if;
 
         when ST_WAIT_FLUSH_WRITE =>
           if (clear_i = '1' or flush_complete_s = '1') then
-            state_s <= ST_COLLECT_BYTES;
+            state_r <= ST_COLLECT_BYTES;
           end if;
       end case;
     end if;
@@ -107,44 +107,44 @@ begin
     variable byte_low_bit_v : integer range 0 to WIDTH_G;
   begin
     if (rst_ni = '0') then
-      word_buffer_s                <= (others => '0');
-      last_written_word_s          <= (others => '0');
-      word_byte_count_s            <= (others => '0');
-      transaction_bytes_accepted_s <= (others => '0');
-      previous_flush_s             <= '0';
-      flush_ack_s                  <= '0';
+      word_buffer_r                <= (others => '0');
+      last_written_word_r          <= (others => '0');
+      word_byte_count_r            <= (others => '0');
+      transaction_bytes_accepted_r <= (others => '0');
+      previous_flush_r             <= '0';
+      flush_ack_r                  <= '0';
     elsif (rising_edge(clk_i)) then
       -- после записи очищаем буфер а при приёме кладём байт в очередную позицию
       if (clear_i = '1' or fifo_write_s = '1') then
-        word_buffer_s     <= (others => '0');
-        word_byte_count_s <= (others => '0');
+        word_buffer_r     <= (others => '0');
+        word_byte_count_r <= (others => '0');
       elsif (byte_accept_s = '1') then
         -- незаполненные старшие позиции остаются нулевыми
-        byte_low_bit_v := conv_integer(word_byte_count_s) * BYTE_BITS_C;
-        word_buffer_s(byte_low_bit_v + BYTE_BITS_C - 1 downto byte_low_bit_v) <= byte_data_i;
-        word_byte_count_s <= word_byte_count_s + 1;
+        byte_low_bit_v := conv_integer(word_byte_count_r) * BYTE_BITS_C;
+        word_buffer_r(byte_low_bit_v + BYTE_BITS_C - 1 downto byte_low_bit_v) <= byte_data_i;
+        word_byte_count_r <= word_byte_count_r + 1;
       end if;
 
       -- сохраняем последнее записанное слово на выходе при подтверждении выгрузки
       if (clear_i = '1') then
-        last_written_word_s <= (others => '0');
+        last_written_word_r <= (others => '0');
       elsif (fifo_write_s = '1') then
-        last_written_word_s <= word_buffer_s;
+        last_written_word_r <= word_buffer_r;
       end if;
 
       -- считаем принятые байты за всю транзакцию
       if (clear_i = '1') then
-        transaction_bytes_accepted_s <= (others => '0');
+        transaction_bytes_accepted_r <= (others => '0');
       elsif (byte_accept_s = '1') then
-        transaction_bytes_accepted_s <= transaction_bytes_accepted_s + x"0001";
+        transaction_bytes_accepted_r <= transaction_bytes_accepted_r + x"0001";
       end if;
 
       -- запоминаем уровень запроса и подтверждаем завершённую выгрузку
-      previous_flush_s <= flush_i;
+      previous_flush_r <= flush_i;
       if (clear_i /= '1' and flush_complete_s = '1') then
-        flush_ack_s <= '1';
+        flush_ack_r <= '1';
       else
-        flush_ack_s <= '0';
+        flush_ack_r <= '0';
       end if;
     end if;
   end process writer_clock;

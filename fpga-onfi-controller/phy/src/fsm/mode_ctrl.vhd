@@ -35,108 +35,108 @@ architecture rtl of ModeCtrl is
     SELECT_NAND,
     FINISH
   );
-  signal state_s : fsm_t;
-  signal mode_s   : onfi_mode_t;
-  signal target_s : onfi_mode_t;
-  signal ce_n_s   : std_logic;
-  signal clk_en_s : std_logic;
-  signal left_s   : std_logic_vector(6 downto 0) := (others => '0');
+  signal state_r : fsm_t;
+  signal mode_r   : onfi_mode_t;
+  signal target_r : onfi_mode_t;
+  signal ce_n_r   : std_logic;
+  signal clk_en_r : std_logic;
+  signal left_count_r   : std_logic_vector(6 downto 0) := (others => '0');
 
 begin
 
-  mode_ss_o  <= '1' when mode_s = MODE_SYNC else '0';
-  mode_done_o <= '1' when state_s = FINISH else '0';
-  mode_ready_o <= '1' when state_s = IDLE else '0';
-  ce_n_o     <= ce_n_s;
-  clk_en_o   <= clk_en_s;
+  mode_ss_o  <= '1' when mode_r = MODE_SYNC else '0';
+  mode_done_o <= '1' when state_r = FINISH else '0';
+  mode_ready_o <= '1' when state_r = IDLE else '0';
+  ce_n_o     <= ce_n_r;
+  clk_en_o   <= clk_en_r;
 
   mode_ctrl_clock : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      state_s  <= POWER_UP;
-      mode_s   <= MODE_ASYNC;
-      target_s <= MODE_ASYNC;
-      ce_n_s   <= '1';
-      clk_en_s <= '0';
-      left_s   <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C, left_s'length);
+      state_r  <= POWER_UP;
+      mode_r   <= MODE_ASYNC;
+      target_r <= MODE_ASYNC;
+      ce_n_r   <= '1';
+      clk_en_r <= '0';
+      left_count_r   <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C, left_count_r'length);
     elsif rising_edge(clk_i) then
-      case state_s is
+      case state_r is
         when POWER_UP =>
-          if left_s = 1 then
-            ce_n_s  <= '0';
-            left_s  <= conv_std_logic_vector(T_CS_CYCLES_C, left_s'length);
-            state_s <= WAIT_STARTUP_CE;
+          if left_count_r = 1 then
+            ce_n_r  <= '0';
+            left_count_r  <= conv_std_logic_vector(T_CS_CYCLES_C, left_count_r'length);
+            state_r <= WAIT_STARTUP_CE;
           else
-            left_s <= left_s - "0000001";
+            left_count_r <= left_count_r - "0000001";
           end if;
 
         -- CE# должен быть активен до разрешения первой команды после сброса.
         when WAIT_STARTUP_CE =>
-          if left_s = 1 then
-            state_s <= IDLE;
+          if left_count_r = 1 then
+            state_r <= IDLE;
           else
-            left_s <= left_s - "0000001";
+            left_count_r <= left_count_r - "0000001";
           end if;
 
         when IDLE =>
           if mode_req_valid_i = '1' then
-            if mode_s = mode_req_i then
+            if mode_r = mode_req_i then
               -- Смена режима не требуется, но команда ещё может
               -- обрабатываться NAND (tFEAT/tITC): не завершаем сразу.
-              left_s  <= conv_std_logic_vector(T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C, left_s'length);
-              state_s <= WAIT_SAME_MODE;
+              left_count_r  <= conv_std_logic_vector(T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C, left_count_r'length);
+              state_r <= WAIT_SAME_MODE;
             else
-              target_s <= mode_req_i;
-              ce_n_s   <= '1';
-              state_s  <= DESELECT;
+              target_r <= mode_req_i;
+              ce_n_r   <= '1';
+              state_r  <= DESELECT;
             end if;
           end if;
 
         when WAIT_SAME_MODE =>
-          if left_s = 1 then
-            state_s <= FINISH;
+          if left_count_r = 1 then
+            state_r <= FINISH;
           else
-            left_s <= left_s - "0000001";
+            left_count_r <= left_count_r - "0000001";
           end if;
 
         when DESELECT =>
-          clk_en_s <= '0';
-          left_s   <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C, left_s'length);
-          state_s  <= PARK_CLK;
+          clk_en_r <= '0';
+          left_count_r   <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C, left_count_r'length);
+          state_r  <= PARK_CLK;
 
         when PARK_CLK =>
-          if left_s = 1 then
-            mode_s  <= target_s;
-            state_s <= SELECT_CLOCK;
+          if left_count_r = 1 then
+            mode_r  <= target_r;
+            state_r <= SELECT_CLOCK;
           else
-            left_s <= left_s - "0000001";
+            left_count_r <= left_count_r - "0000001";
           end if;
 
         when SELECT_CLOCK =>
-          if target_s = MODE_SYNC then
-            clk_en_s <= '1';
+          if target_r = MODE_SYNC then
+            clk_en_r <= '1';
           end if;
-          left_s  <= conv_std_logic_vector(T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C, left_s'length);
-          state_s <= WAIT_INTERFACE;
+          left_count_r  <= conv_std_logic_vector(T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C, left_count_r'length);
+          state_r <= WAIT_INTERFACE;
 
         when WAIT_INTERFACE =>
-          if left_s = 1 then
-            ce_n_s  <= '0';
-            left_s  <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C, left_s'length);
-            state_s <= SELECT_NAND;
+          if left_count_r = 1 then
+            ce_n_r  <= '0';
+            left_count_r  <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C, left_count_r'length);
+            state_r <= SELECT_NAND;
           else
-            left_s <= left_s - "0000001";
+            left_count_r <= left_count_r - "0000001";
           end if;
 
         when SELECT_NAND =>
-          if left_s = 1 then
-            state_s <= FINISH;
+          if left_count_r = 1 then
+            state_r <= FINISH;
           else
-            left_s <= left_s - "0000001";
+            left_count_r <= left_count_r - "0000001";
           end if;
 
         when FINISH =>
-          state_s <= IDLE;
+          state_r <= IDLE;
       end case;
     end if;
   end process mode_ctrl_clock;
