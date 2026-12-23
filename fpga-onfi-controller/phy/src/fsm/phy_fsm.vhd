@@ -8,39 +8,47 @@ use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
 entity PhyFsm is
+  -- предел длины одного чтения из nand
   generic (
-    MAX_READ_BYTES_G : positive := 4096
+    MAX_READ_BYTES_G : integer range 1 to integer'high := 4096
   );
   port (
     clk_i : in std_logic;
     rst_ni : in std_logic;
+    -- чтение заголовка команды из входной очереди
     hdr_in_data_i : in std_logic_vector(63 downto 0);
     hdr_in_empty_i : in std_logic;
     hdr_in_rd_en_o : out std_logic;
 
+    -- запуск распаковки входных байтов и выдача байта команды
     payload_start_o : out std_logic;
     payload_count_o : out std_logic_vector(16 downto 0);
     cmd_data_o : out byte_t;
     cmd_data_valid_o : out std_logic;
 
+    -- обмен запросами и ответами с автоматом шинного цикла
     cycle_req_o : out onfi_cycle_req_t;
     cycle_rsp_i : in onfi_cycle_rsp_t;
 
+    -- управление выгрузкой прочитанных байтов в очередь
     wr_flush_o : out std_logic;
     wr_flush_ack_i : in std_logic;
     wr_clear_o : out std_logic;
     wr_bytes_written_i : in std_logic_vector(15 downto 0);
 
+    -- обмен сигналами с автоматом переключения режима
     mode_ss_i : in std_logic;
     mode_req_o : out onfi_mode_t;
     mode_req_valid_o : out std_logic;
     mode_done_i : in std_logic;
 
+    -- запуск ожидания и получение признака готовности nand
     rb_arm_o : out std_logic;
     rb_start_o : out std_logic;
     rb_ready_i : in std_logic;
     rb_timeout_i : in std_logic;
 
+    -- запись заголовка ответа в выходную очередь
     hdr_out_data_o : out std_logic_vector(63 downto 0);
     hdr_out_wr_en_o : out std_logic;
     hdr_out_full_i : in std_logic
@@ -49,10 +57,12 @@ end entity;
 
 architecture rtl of PhyFsm is
 
-  constant MAX_ADDRESS_BYTES_C : positive := 30;
-  constant MAX_DATA_BYTES_C    : positive := 65535;
-  constant MAX_PAYLOAD_BYTES_C : positive := MAX_ADDRESS_BYTES_C + MAX_DATA_BYTES_C;
+  -- пределы длины адреса данных и входной полезной нагрузки
+  constant MAX_ADDRESS_BYTES_C : integer := 30;
+  constant MAX_DATA_BYTES_C    : integer := 65535;
+  constant MAX_PAYLOAD_BYTES_C : integer := MAX_ADDRESS_BYTES_C + MAX_DATA_BYTES_C;
 
+  -- нулевые значения полей заголовка при сбросе
   constant EMPTY_HEADER_C : fsm_header_in_t := (
     id       => (others => '0'),
     cmd1     => (others => '0'),
@@ -63,10 +73,12 @@ architecture rtl of PhyFsm is
     data_len => (others => '0')
   );
 
+  -- разрядность счётчиков байтов адреса данных и входного потока
   subtype address_byte_count_t is std_logic_vector(4 downto 0);
   subtype data_byte_count_t is std_logic_vector(15 downto 0);
   subtype payload_byte_count_t is std_logic_vector(16 downto 0);
 
+  -- состояния основного автомата транзакции
   type fsm_t is (
     ST_IDLE,
     ST_CAPTURE_HEADER,
@@ -87,11 +99,13 @@ architecture rtl of PhyFsm is
     ST_WAIT_MODE,
     ST_RUN_CYCLE
   );
+  -- текущее состояние и точки продолжения после ожидания
   signal state_s              : fsm_t;
   signal cycle_resume_state_s : fsm_t;
   signal delay_resume_state_s : fsm_t;
   signal mode_resume_state_s  : fsm_t;
 
+  -- захваченный заголовок и параметры текущей транзакции
   signal raw_header_s               : std_logic_vector(63 downto 0) := (others => '0');
   signal header_s                   : fsm_header_in_t;
   signal command_s                  : onfi_command_t;
@@ -102,9 +116,11 @@ architecture rtl of PhyFsm is
   signal data_byte_count_s          : data_byte_count_t := (others => '0');
   signal payload_byte_count_s       : payload_byte_count_t := (others => '0');
 
+  -- статус завершения и фактическая длина ответа
   signal transaction_status_s  : std_logic;
   signal response_byte_count_s : data_byte_count_t := (others => '0');
 
+  -- параметры запроса шинного цикла и байт опкода
   signal cycle_kind_s       : onfi_cycle_t;
   signal cycle_byte_count_s : data_byte_count_t := (others => '0');
   signal cycle_repeat_s     : std_logic;
@@ -112,9 +128,11 @@ architecture rtl of PhyFsm is
   signal command_valid_s    : std_logic;
   signal cycle_start_sent_s : std_logic;
 
+  -- счётчик межоперационной паузы и запрошенный режим nand
   signal delay_timer_s : std_logic_vector(6 downto 0) := (others => '0');
   signal mode_request_s : onfi_mode_t;
 
+  -- результаты разбора заголовка до фиксации в регистрах
   signal decoded_header_s                   : fsm_header_in_t;
   signal decoded_command_s                  : onfi_command_t;
   signal decoded_read_operation_s           : std_logic;
@@ -126,6 +144,7 @@ architecture rtl of PhyFsm is
   signal decoded_header_invalid_s           : std_logic;
   signal reset_to_async_s                    : std_logic;
 
+  -- условия выбора этапа транзакции и запуска задержек
   signal busy_wait_required_s   : std_logic;
   signal read_data_requested_s  : std_logic;
   signal write_data_requested_s : std_logic;
@@ -135,6 +154,7 @@ architecture rtl of PhyFsm is
   signal post_read_delay_start_s : std_logic;
   signal delay_timer_done_s      : std_logic;
 
+  -- условия запуска и завершения шинного цикла
   signal second_command_selected_s : std_logic;
   signal read_cycle_selected_s     : std_logic;
   signal cycle_start_s             : std_logic;
@@ -142,13 +162,14 @@ architecture rtl of PhyFsm is
 
 begin
 
+  -- декодируем заголовок и определяем длины адреса данных и входного потока
   decode_header : process (raw_header_s, rst_ni, mode_ss_i) is
     variable header_v                   : fsm_header_in_t;
     variable command_v                  : onfi_command_t;
-    variable header_address_bytes_v     : natural range 0 to MAX_ADDRESS_BYTES_C;
-    variable cycle_address_bytes_v      : natural range 0 to MAX_ADDRESS_BYTES_C;
-    variable data_bytes_v               : natural range 0 to MAX_DATA_BYTES_C;
-    variable payload_bytes_v            : natural range 0 to MAX_PAYLOAD_BYTES_C;
+    variable header_address_bytes_v     : integer range 0 to MAX_ADDRESS_BYTES_C;
+    variable cycle_address_bytes_v      : integer range 0 to MAX_ADDRESS_BYTES_C;
+    variable data_bytes_v               : integer range 0 to MAX_DATA_BYTES_C;
+    variable payload_bytes_v            : integer range 0 to MAX_PAYLOAD_BYTES_C;
     variable read_operation_v           : std_logic;
     variable insert_parameter_address_v : std_logic;
   begin
@@ -162,6 +183,7 @@ begin
     header_address_bytes_v := conv_integer(header_v.col_cnt) + conv_integer(header_v.row_cnt);
     data_bytes_v := conv_integer(header_v.data_len);
 
+    -- при чтении входная очередь содержит адрес а при записи ещё и данные
     if (is_read_command(command_v)) then
       read_operation_v := '1';
       payload_bytes_v  := header_address_bytes_v;
@@ -170,7 +192,7 @@ begin
       payload_bytes_v  := header_address_bytes_v + data_bytes_v;
     end if;
 
-    -- Для Read Parameter Page без адреса в хедере PHY передаёт адрес 00h.
+    -- если адрес страницы параметров отсутствует то передаём нулевой байт адреса
     if (command_v = ONFI_READ_PARAMETER_PAGE and header_address_bytes_v = 0) then
       insert_parameter_address_v := '1';
       cycle_address_bytes_v      := 1;
@@ -187,6 +209,7 @@ begin
     decoded_data_byte_count_s          <= conv_std_logic_vector(data_bytes_v, data_byte_count_t'length);
     decoded_payload_byte_count_s       <= conv_std_logic_vector(payload_bytes_v, payload_byte_count_t'length);
 
+    -- отклоняем чтение если запрошено больше байтов чем вмещает очередь результата
     if (read_operation_v = '1' and data_bytes_v > MAX_READ_BYTES_G) then
       decoded_header_invalid_s <= '1';
     else
@@ -206,6 +229,7 @@ begin
     end if;
   end process decode_header;
 
+  -- выбираем команды после которых нужно дождаться готовности nand
   with command_s select busy_wait_required_s <=
     '1' when ONFI_READ | ONFI_READ_COPYBACK | ONFI_READ_CACHE_RANDOM |
              ONFI_READ_CACHE_SEQUENTIAL | ONFI_READ_CACHE_END |
@@ -215,6 +239,7 @@ begin
              ONFI_RESET | ONFI_RESET_SYNC,
     '0' when others;
 
+  -- определяем нужные циклы данных и условия запуска задержек
   read_data_requested_s  <= '1' when (read_operation_s = '1' and data_byte_count_s /= 0) else '0';
   write_data_requested_s <= '1' when (read_operation_s = '0' and data_byte_count_s /= 0) else '0';
   address_delay_start_s <= '1' when (state_s = ST_AFTER_ADDRESS and
@@ -224,6 +249,7 @@ begin
   rb_ready_seen_s    <= '1' when (state_s = ST_WAIT_RB and rb_ready_i = '1' and rb_timeout_i /= '1') else '0';
   delay_timer_done_s <= '1' when (delay_timer_s = 0) else '0';
 
+  -- согласуем одиночный запуск шинного цикла и фиксируем успешное чтение
   second_command_selected_s <= '1' when (state_s = ST_SECOND_COMMAND and header_s.cmd2_en = '1') else '0';
   read_cycle_selected_s     <= '1' when (state_s = ST_READ_DATA and data_byte_count_s /= 0) else '0';
   cycle_start_s    <= '1' when (state_s = ST_RUN_CYCLE and cycle_start_sent_s = '0' and
@@ -233,6 +259,7 @@ begin
   post_read_delay_start_s <= '1' when (cycle_complete_s = '1' and cycle_kind_s = CYCLE_DOUT and
                                        cycle_rsp_i.error /= '1') else '0';
 
+  -- формируем команды для очередей распаковщика упаковщика и вспомогательных автоматов
   hdr_in_rd_en_o  <= '1' when (state_s = ST_IDLE and hdr_in_empty_i = '0') else '0';
   payload_start_o <= '1' when (state_s = ST_START_PAYLOAD) else '0';
   payload_count_o <= payload_byte_count_s;
@@ -250,12 +277,14 @@ begin
 
   hdr_out_wr_en_o <= '1' when (state_s = ST_WRITE_HEADER and hdr_out_full_i = '0') else '0';
 
+  -- передаём параметры и импульс запуска шинного цикла
   cycle_req_o.kind     <= cycle_kind_s;
   cycle_req_o.start    <= cycle_start_s;
   cycle_req_o.len      <= cycle_byte_count_s;
   cycle_req_o.delay_ns <= (others => '0');
   cycle_req_o.repeat   <= cycle_repeat_s;
 
+  -- упаковываем идентификатор статус и длину в слово ответа
   encode_response : process (header_s, transaction_status_s, response_byte_count_s) is
     variable response_v : fsm_header_out_t;
   begin
@@ -265,12 +294,14 @@ begin
     hdr_out_data_o      <= fsm_header_to_vector(response_v);
   end process encode_response;
 
+  -- выбираем следующий этап транзакции по текущему состоянию и входным сигналам
   phy_fsm : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
       state_s <= ST_IDLE;
     elsif (rising_edge(clk_i)) then
       case state_s is
+        -- читаем и разбираем входной заголовок
         when ST_IDLE =>
           if (hdr_in_empty_i = '0') then
             state_s <= ST_CAPTURE_HEADER;
@@ -288,6 +319,7 @@ begin
             state_s <= ST_START_PAYLOAD;
           end if;
 
+        -- запускаем распаковку и передаём команду адрес и данные записи
         when ST_START_PAYLOAD =>
           state_s <= ST_FIRST_COMMAND;
 
@@ -308,6 +340,7 @@ begin
             state_s <= ST_SECOND_COMMAND;
           end if;
 
+        -- после передачи команд ждём nand начинаем чтение или завершаем операцию
         when ST_AFTER_COMMAND =>
           if (busy_wait_required_s = '1') then
             state_s <= ST_START_RB_WAIT;
@@ -333,6 +366,7 @@ begin
             end if;
           end if;
 
+        -- дожидаемся конца паузы и запускаем цикл чтения если нужны данные
         when ST_TIMING_DELAY =>
           if (delay_timer_done_s = '1') then
             state_s <= delay_resume_state_s;
@@ -345,6 +379,7 @@ begin
             state_s <= ST_FLUSH_PAYLOAD;
           end if;
 
+        -- выгружаем хвост данных и отправляем ответ
         when ST_FLUSH_PAYLOAD =>
           if (wr_flush_ack_i = '1') then
             state_s <= ST_WRITE_HEADER;
@@ -355,11 +390,13 @@ begin
             state_s <= ST_IDLE;
           end if;
 
+        -- ждём завершения переключения режима
         when ST_WAIT_MODE =>
           if (mode_done_i = '1') then
             state_s <= mode_resume_state_s;
           end if;
 
+        -- ждём завершения шинного цикла и обрабатываем его ошибку
         when ST_RUN_CYCLE =>
           if (cycle_complete_s = '1') then
             if (cycle_rsp_i.error = '1') then
@@ -372,6 +409,7 @@ begin
     end if;
   end process phy_fsm;
 
+  -- фиксируем полученное слово заголовка и вычисленные параметры команды
   header_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
@@ -385,7 +423,7 @@ begin
       data_byte_count_s          <= (others => '0');
       payload_byte_count_s       <= (others => '0');
     elsif (rising_edge(clk_i)) then
-      -- Normal read FIFO обновляет выход после фронта запроса в ST_IDLE.
+      -- захватываем заголовок на следующем фронте после запроса слова из fifo
       if (state_s = ST_CAPTURE_HEADER) then
         raw_header_s <= hdr_in_data_i;
       end if;
@@ -403,6 +441,7 @@ begin
     end if;
   end process header_clock;
 
+  -- фиксируем ошибки и число байтов после подтверждения выгрузки
   response_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
@@ -424,6 +463,7 @@ begin
     end if;
   end process response_clock;
 
+  -- подготавливаем тип длину байт и продолжение шинного цикла
   cycle_request_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
@@ -434,6 +474,7 @@ begin
       command_valid_s      <= '0';
       cycle_resume_state_s <= ST_IDLE;
     elsif (rising_edge(clk_i)) then
+      -- выбираем командный адресный или информационный цикл
       if (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1') then
         cycle_kind_s <= CYCLE_CMD;
       elsif (state_s = ST_ADDRESS) then
@@ -444,6 +485,7 @@ begin
         cycle_kind_s <= CYCLE_DOUT;
       end if;
 
+      -- задаём число байтов для выбранного цикла
       if (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1') then
         cycle_byte_count_s <= conv_std_logic_vector(1, cycle_byte_count_s'length);
       elsif (state_s = ST_ADDRESS) then
@@ -452,12 +494,14 @@ begin
         cycle_byte_count_s <= data_byte_count_s;
       end if;
 
+      -- разрешаем повтор байтов для отдельных циклов данных
       if (state_s = ST_WRITE_DATA or read_cycle_selected_s = '1') then
         cycle_repeat_s <= repeat_bytes_s;
       elsif (state_s = ST_FIRST_COMMAND or second_command_selected_s = '1' or state_s = ST_ADDRESS) then
         cycle_repeat_s <= '0';
       end if;
 
+      -- выбираем опкод или подставной адрес и отмечаем действительный байт
       if (state_s = ST_FIRST_COMMAND) then
         command_byte_s <= header_s.cmd1;
       elsif (state_s = ST_ADDRESS and insert_parameter_address_s = '1') then
@@ -474,6 +518,7 @@ begin
         command_valid_s <= '0';
       end if;
 
+      -- запоминаем состояние продолжения после успешного шинного цикла
       if (state_s = ST_FIRST_COMMAND) then
         if (address_byte_count_s /= 0) then
           cycle_resume_state_s <= ST_ADDRESS;
@@ -492,8 +537,9 @@ begin
     end if;
   end process cycle_request_clock;
 
+  -- загружаем нужную межоперационную паузу и отсчитываем её в тактах
   delay_timer_clock : process (clk_i, rst_ni) is
-    function max_cycles(l, r : positive) return positive is
+    function max_cycles(l, r : integer) return integer is
     begin
       if (l > r) then
         return l;
@@ -502,14 +548,14 @@ begin
       end if;
     end function max_cycles;
 
-    -- Перед первым DOUT должны быть выполнены и tRR, и tWHR.
-    constant READ_DELAY_CYCLES_C : positive := max_cycles(T_RR_CYCLES_C, T_WHR_CYCLES_C);
+    -- перед выводом данных из nand выдерживаем обе задержки и выбираем большую
+    constant READ_DELAY_CYCLES_C : integer := max_cycles(T_RR_CYCLES_C, T_WHR_CYCLES_C);
   begin
     if (rst_ni = '0') then
       delay_timer_s <= (others => '0');
     elsif (rising_edge(clk_i)) then
-      -- Загружаем N - 1 на фронте входа в ST_TIMING_DELAY.
-      -- Ненулевой счётчик уменьшается, а при нуле можно загрузить новую паузу.
+      -- на фронте входа в ожидание загружаем длительность паузы минус один
+      -- пока счётчик ненулевой уменьшаем его на каждый фронт
       if (delay_timer_s /= 0) then
         delay_timer_s <= delay_timer_s - 1;
       elsif ((address_delay_start_s = '1' and command_s = ONFI_CHANGE_WRITE_COLUMN) or
@@ -527,6 +573,7 @@ begin
     end if;
   end process delay_timer_clock;
 
+  -- запоминаем следующую операцию после окончания паузы
   delay_resume_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
@@ -546,6 +593,7 @@ begin
     end if;
   end process delay_resume_clock;
 
+  -- выбираем целевой режим nand и точку продолжения после его смены
   mode_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
@@ -562,6 +610,7 @@ begin
     end if;
   end process mode_clock;
 
+  -- запоминаем запуск чтобы не выдавать повторный импульс до завершения цикла
   cycle_start_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
