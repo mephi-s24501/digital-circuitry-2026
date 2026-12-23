@@ -53,7 +53,7 @@ architecture rtl of OnfiIo is
   signal dq_datain_h_s  : byte_t;
   signal dq_datain_l_s  : byte_t;
   signal dq_oe_s        : std_logic;
-  signal async_oe_s     : std_logic;
+  signal async_oe_r     : std_logic;
   signal dq_dataout_h_s : byte_t;
   signal dq_dataout_l_s : byte_t;
 
@@ -63,18 +63,18 @@ architecture rtl of OnfiIo is
 
   -- Sync CLE/ALE/W/R# и OE для SDR регистрируются на границе phase 4 -> 5
   -- (эквивалент falling edge NAND CLK), чтобы быть стабильными к rising.
-  signal cle_sync_s : std_logic;
-  signal ale_sync_s : std_logic;
-  signal wr_sync_s  : std_logic;
-  signal sdr_oe_s   : std_logic;
+  signal cle_sync_r : std_logic;
+  signal ale_sync_r : std_logic;
+  signal wr_sync_r  : std_logic;
+  signal sdr_oe_r   : std_logic;
 
   -- Защёлки для преобразования 10 МГц DDR/SDR-потока в форму,
   -- которую выдаёт ALTDDIO с outclock = clk_logic_i.
-  signal dq_h_latched_s  : byte_t;
-  signal dq_l_latched_s  : byte_t;
-  signal sdr_byte_s      : byte_t;
-  signal dqs_h_latched_s : std_logic;
-  signal dqs_l_latched_s : std_logic;
+  signal dq_h_latched_r  : byte_t;
+  signal dq_l_latched_r  : byte_t;
+  signal sdr_byte_r      : byte_t;
+  signal dqs_h_latched_r : std_logic;
+  signal dqs_l_latched_r : std_logic;
 
   signal sync_sdr_s    : std_logic;
   signal dq_serial_s   : byte_t;
@@ -90,22 +90,22 @@ begin
   -- Управляющие сигналы NAND:
   -- async — WE#/RE# и CLE/ALE из bus_async;
   -- sync  — CLK/W/R# и CLE/ALE из bus_sync.
-  cle_o  <= bus_async_i.cle  when mode_ss_i = '0' else cle_sync_s;
-  ale_o  <= bus_async_i.ale  when mode_ss_i = '0' else ale_sync_s;
+  cle_o  <= bus_async_i.cle  when mode_ss_i = '0' else cle_sync_r;
+  ale_o  <= bus_async_i.ale  when mode_ss_i = '0' else ale_sync_r;
 
   sync_ctrl_process : process (clk_logic_i, rst_ni)
   begin
     if rst_ni = '0' then
-      cle_sync_s <= '0';
-      ale_sync_s <= '0';
-      wr_sync_s  <= '1';
-      sdr_oe_s   <= '0';
+      cle_sync_r <= '0';
+      ale_sync_r <= '0';
+      wr_sync_r  <= '1';
+      sdr_oe_r   <= '0';
     elsif rising_edge(clk_logic_i) then
       if phase_i = "0100" then
-        cle_sync_s <= bus_sync_i.cle;
-        ale_sync_s <= bus_sync_i.ale;
-        wr_sync_s  <= bus_sync_i.wr;
-        sdr_oe_s   <= bus_sync_i.dq_oe and (bus_sync_i.cle xor bus_sync_i.ale);
+        cle_sync_r <= bus_sync_i.cle;
+        ale_sync_r <= bus_sync_i.ale;
+        wr_sync_r  <= bus_sync_i.wr;
+        sdr_oe_r   <= bus_sync_i.dq_oe and (bus_sync_i.cle xor bus_sync_i.ale);
       end if;
     end if;
   end process sync_ctrl_process;
@@ -115,14 +115,14 @@ begin
   async_oe_clock : process (clk_logic_i, rst_ni)
   begin
     if rst_ni = '0' then
-      async_oe_s <= '0';
+      async_oe_r <= '0';
     elsif rising_edge(clk_logic_i) then
-      async_oe_s <= bus_async_i.dq_oe;
+      async_oe_r <= bus_async_i.dq_oe;
     end if;
   end process async_oe_clock;
 
   we_n_o <= bus_async_i.we_n when mode_ss_i = '0' else nand_clk_i;
-  re_n_o <= bus_async_i.re_n when mode_ss_i = '0' else wr_sync_s;
+  re_n_o <= bus_async_i.re_n when mode_ss_i = '0' else wr_sync_r;
 
   -- Захват sync-байт в моменты, эквивалентные фронтам старого outclock:
   -- phase 9 -> 0 — rising NAND CLK (DQ h/l);
@@ -131,23 +131,23 @@ begin
   sync_output_latch_clock : process (clk_logic_i, rst_ni)
   begin
     if rst_ni = '0' then
-      dq_h_latched_s  <= x"FF";
-      dq_l_latched_s  <= x"FF";
-      sdr_byte_s      <= x"FF";
-      dqs_h_latched_s <= '0';
-      dqs_l_latched_s <= '0';
+      dq_h_latched_r  <= x"FF";
+      dq_l_latched_r  <= x"FF";
+      sdr_byte_r      <= x"FF";
+      dqs_h_latched_r <= '0';
+      dqs_l_latched_r <= '0';
     elsif rising_edge(clk_logic_i) then
       if mode_ss_i = '1' then
         if phase_i = "1001" then
-          dq_h_latched_s <= bus_sync_i.dq_out_h;
-          dq_l_latched_s <= bus_sync_i.dq_out_l;
+          dq_h_latched_r <= bus_sync_i.dq_out_h;
+          dq_l_latched_r <= bus_sync_i.dq_out_l;
         end if;
         if phase_i = "0100" then
-          sdr_byte_s <= bus_sync_i.dq_out_h;
+          sdr_byte_r <= bus_sync_i.dq_out_h;
         end if;
         if phase_i = "0010" then
-          dqs_h_latched_s <= bus_sync_i.dqs_out_h;
-          dqs_l_latched_s <= bus_sync_i.dqs_out_l;
+          dqs_h_latched_r <= bus_sync_i.dqs_out_h;
+          dqs_l_latched_r <= bus_sync_i.dqs_out_l;
         end if;
       end if;
     end if;
@@ -160,7 +160,7 @@ begin
                 else '0';
 
   sync_dq_comb : process (mode_ss_i, phase_i, sync_sdr_s, bus_sync_i,
-                          dq_h_latched_s, dq_l_latched_s, sdr_byte_s)
+                          dq_h_latched_r, dq_l_latched_r, sdr_byte_r)
   begin
     if mode_ss_i = '0' then
       dq_serial_s <= (others => '0');
@@ -168,7 +168,7 @@ begin
       if phase_i = "0100" then
         dq_serial_s <= bus_sync_i.dq_out_h;
       else
-        dq_serial_s <= sdr_byte_s;
+        dq_serial_s <= sdr_byte_r;
       end if;
     else
       -- DDR: h — первая половина периода NAND CLK (phase 0..4),
@@ -176,9 +176,9 @@ begin
       if phase_i = "1001" then
         dq_serial_s <= bus_sync_i.dq_out_h;
       elsif phase_i = "0000" or phase_i = "0001" or phase_i = "0010" or phase_i = "0011" then
-        dq_serial_s <= dq_h_latched_s;
+        dq_serial_s <= dq_h_latched_r;
       else
-        dq_serial_s <= dq_l_latched_s;
+        dq_serial_s <= dq_l_latched_r;
       end if;
     end if;
   end process sync_dq_comb;
@@ -186,16 +186,16 @@ begin
   -- DQS: опорный фронт сдвинут на 30 нс (phase 3), high-полупериод
   -- phase 3..7, low — phase 8..2. В async DQS удерживается в '1'.
   sync_dqs_comb : process (mode_ss_i, phase_i, bus_sync_i,
-                           dqs_h_latched_s, dqs_l_latched_s)
+                           dqs_h_latched_r, dqs_l_latched_r)
   begin
     if mode_ss_i = '0' then
       dqs_serial_s <= '1';
     elsif phase_i = "0010" then
       dqs_serial_s <= bus_sync_i.dqs_out_h;
     elsif phase_i = "0011" or phase_i = "0100" or phase_i = "0101" or phase_i = "0110" then
-      dqs_serial_s <= dqs_h_latched_s;
+      dqs_serial_s <= dqs_h_latched_r;
     else
-      dqs_serial_s <= dqs_l_latched_s;
+      dqs_serial_s <= dqs_l_latched_r;
     end if;
   end process sync_dqs_comb;
 
@@ -204,10 +204,10 @@ begin
   dq_datain_h_s <= bus_async_i.dq_out when mode_ss_i = '0' else dq_serial_s;
   dq_datain_l_s <= bus_async_i.dq_out when mode_ss_i = '0' else dq_serial_s;
   -- В sync SDR OE включается вместе с байтом/CLE/ALE на phase 4 -> 5,
-  -- чтобы до нового байта на DQ не попадал старый sdr_byte_s.
-  dq_oe_s       <= sdr_oe_s         when sync_sdr_s = '1'  else
+  -- чтобы до нового байта на DQ не попадал старый sdr_byte_r.
+  dq_oe_s       <= sdr_oe_r         when sync_sdr_s = '1'  else
                    bus_sync_i.dq_oe when mode_ss_i = '1'   else
-                   async_oe_s;
+                   async_oe_r;
 
   dq_bidir_inst : entity work.ALTDDIO_BIDIR_IP_8
     port map (
