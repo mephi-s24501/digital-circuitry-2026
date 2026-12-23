@@ -62,18 +62,18 @@ architecture rtl of AsyncDoutCycleFsm is
     RE_HIGH_STATE,
     DONE_STATE
   );
-  signal state_s : fsm_t;
+  signal state_r : fsm_t;
 
-  signal bytes_left_s : std_logic_vector(15 downto 0) := (others => '0');
-  signal bytes_done_s : std_logic_vector(15 downto 0) := (others => '0');
-  signal timer_s             : std_logic_vector(7 downto 0) := (others => '0');
+  signal bytes_left_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_done_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal timer_count_r             : std_logic_vector(7 downto 0) := (others => '0');
   signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
-  signal done_s       : std_logic;
-  signal bus_s        : onfi_bus_async_t;
+  signal done_r       : std_logic;
+  signal bus_r        : onfi_bus_async_t;
 
-  signal rx_data_s  : byte_t;
-  signal rx_valid_s : std_logic;
-  signal rx_ack_s   : std_logic;
+  signal rx_data_r  : byte_t;
+  signal rx_valid_r : std_logic;
+  signal rx_ack_r   : std_logic;
 
   signal timer_done_cmb_s    : std_logic;
   signal sample_cmb_s        : std_logic;
@@ -92,54 +92,54 @@ begin
     report "AsyncDoutCycleFsm: C_RE_HIGH_CYCLES_C must be > 1"
     severity failure;
 
-  timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
-  sample_cmb_s     <= '1' when (state_s = RE_HIGH_STATE and
-                                timer_s = C_RE_HIGH_CYCLES_C - 1) else '0';
-  last_byte_cmb_s  <= '1' when (bytes_left_s = 1) else '0';
+  timer_done_cmb_s <= '1' when (timer_count_r = 0) else '0';
+  sample_cmb_s     <= '1' when (state_r = RE_HIGH_STATE and
+                                timer_count_r = C_RE_HIGH_CYCLES_C - 1) else '0';
+  last_byte_cmb_s  <= '1' when (bytes_left_r = 1) else '0';
   zero_len_cmb_s   <= '1' when (len_i = 0) else '0';
-  byte_complete_cmb_s <= '1' when (state_s = RE_HIGH_STATE and
+  byte_complete_cmb_s <= '1' when (state_r = RE_HIGH_STATE and
                                    timer_done_cmb_s = '1' and
-                                   rx_ack_s = '1') else '0';
+                                   rx_ack_r = '1') else '0';
 
-  done_o       <= done_s;
+  done_o       <= done_r;
   error_o      <= '0';
-  bytes_done_o <= bytes_done_s;
-  rx_data_o    <= rx_data_s;
-  rx_valid_o   <= rx_valid_s;
-  bus_o        <= bus_s;
+  bytes_done_o <= bytes_done_r;
+  rx_data_o    <= rx_data_r;
+  rx_valid_o   <= rx_valid_r;
+  bus_o        <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      state_s <= IDLE_STATE;
+      state_r <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_s is
+      case state_r is
         when IDLE_STATE =>
           if (start_i = '1') then
             if (zero_len_cmb_s = '1') then
-              state_s <= DONE_STATE;
+              state_r <= DONE_STATE;
             else
-              state_s <= RE_LOW_STATE;
+              state_r <= RE_LOW_STATE;
             end if;
           end if;
 
         when RE_LOW_STATE =>
           if (timer_done_cmb_s = '1') then
-            state_s <= RE_HIGH_STATE;
+            state_r <= RE_HIGH_STATE;
           end if;
 
         when RE_HIGH_STATE =>
           if (byte_complete_cmb_s = '1') then
             if (last_byte_cmb_s = '1') then
-              state_s <= DONE_STATE;
+              state_r <= DONE_STATE;
             else
-              state_s <= RE_LOW_STATE;
+              state_r <= RE_LOW_STATE;
             end if;
           end if;
 
         when DONE_STATE =>
-          state_s <= IDLE_STATE;
+          state_r <= IDLE_STATE;
       end case;
     end if;
   end process fsm;
@@ -148,12 +148,12 @@ begin
   bytes_left_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_left_s <= (others => '0');
+      bytes_left_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE and start_i = '1') then
-        bytes_left_s <= len_i;
-      elsif (byte_complete_cmb_s = '1' and bytes_left_s > 0) then
-        bytes_left_s <= bytes_left_s - x"0001";
+      if (state_r = IDLE_STATE and start_i = '1') then
+        bytes_left_r <= len_i;
+      elsif (byte_complete_cmb_s = '1' and bytes_left_r > 0) then
+        bytes_left_r <= bytes_left_r - x"0001";
       end if;
     end if;
   end process bytes_left_clock;
@@ -162,12 +162,12 @@ begin
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_done_s <= (others => '0');
+      bytes_done_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE and start_i = '1') then
-        bytes_done_s <= (others => '0');
+      if (state_r = IDLE_STATE and start_i = '1') then
+        bytes_done_r <= (others => '0');
       elsif (byte_complete_cmb_s = '1') then
-        bytes_done_s <= bytes_done_s + x"0001";
+        bytes_done_r <= bytes_done_r + x"0001";
       end if;
     end if;
   end process bytes_done_clock;
@@ -178,22 +178,22 @@ begin
   timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      timer_s             <= (others => '0');
+      timer_count_r             <= (others => '0');
       timer_count_value_r <= (others => '0');
     elsif rising_edge(clk_i) then
 
-      if (timer_s = 0) then
-        if ((state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') or
-            state_s = RE_LOW_STATE or
-            (state_s = RE_HIGH_STATE and byte_complete_cmb_s = '1' and
+      if (timer_count_r = 0) then
+        if ((state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') or
+            state_r = RE_LOW_STATE or
+            (state_r = RE_HIGH_STATE and byte_complete_cmb_s = '1' and
              last_byte_cmb_s = '0')) then
-          timer_s <= timer_count_value_r;
+          timer_count_r <= timer_count_value_r;
         end if;
       else
-        timer_s <= timer_s - 1;
+        timer_count_r <= timer_count_r - 1;
       end if;
 
-      if (state_s = RE_LOW_STATE) then
+      if (state_r = RE_LOW_STATE) then
         timer_count_value_r <=
           conv_std_logic_vector(C_RE_HIGH_CYCLES_C - 1, timer_count_value_r'length);
       else
@@ -208,10 +208,10 @@ begin
   rx_data_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      rx_data_s <= (others => '0');
+      rx_data_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (sample_cmb_s = '1') then
-        rx_data_s <= dq_in_i;
+        rx_data_r <= dq_in_i;
       end if;
     end if;
   end process rx_data_clock;
@@ -219,12 +219,12 @@ begin
   rx_valid_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      rx_valid_s <= '0';
+      rx_valid_r <= '0';
     elsif rising_edge(clk_i) then
-      if (rx_valid_s = '1' and rx_ready_i = '1') then
-        rx_valid_s <= '0';
+      if (rx_valid_r = '1' and rx_ready_i = '1') then
+        rx_valid_r <= '0';
       elsif (sample_cmb_s = '1') then
-        rx_valid_s <= '1';
+        rx_valid_r <= '1';
       end if;
     end if;
   end process rx_valid_clock;
@@ -232,12 +232,12 @@ begin
   rx_ack_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      rx_ack_s <= '0';
+      rx_ack_r <= '0';
     elsif rising_edge(clk_i) then
       if (byte_complete_cmb_s = '1') then
-        rx_ack_s <= '0';
-      elsif (rx_valid_s = '1' and rx_ready_i = '1') then
-        rx_ack_s <= '1';
+        rx_ack_r <= '0';
+      elsif (rx_valid_r = '1' and rx_ready_i = '1') then
+        rx_ack_r <= '1';
       end if;
     end if;
   end process rx_ack_clock;
@@ -246,13 +246,13 @@ begin
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_s <= '0';
+      done_r <= '0';
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
+      if (state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
          (byte_complete_cmb_s = '1' and last_byte_cmb_s = '1') then
-        done_s <= '1';
+        done_r <= '1';
       else
-        done_s <= '0';
+        done_r <= '0';
       end if;
     end if;
   end process done_clock;
@@ -261,18 +261,18 @@ begin
   bus_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bus_s <= C_BUS_IDLE_C;
+      bus_r <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      bus_s.cle    <= '0';
-      bus_s.ale    <= '0';
-      bus_s.we_n   <= '1';
-      if (state_s = RE_LOW_STATE) then
-        bus_s.re_n <= '0';
+      bus_r.cle    <= '0';
+      bus_r.ale    <= '0';
+      bus_r.we_n   <= '1';
+      if (state_r = RE_LOW_STATE) then
+        bus_r.re_n <= '0';
       else
-        bus_s.re_n <= '1';
+        bus_r.re_n <= '1';
       end if;
-      bus_s.dq_out <= (others => '0');
-      bus_s.dq_oe  <= '0';
+      bus_r.dq_out <= (others => '0');
+      bus_r.dq_oe  <= '0';
     end if;
   end process bus_clock;
 
