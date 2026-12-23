@@ -57,7 +57,7 @@ architecture rtl of onfi_controller is
     rd_empty : std_logic;
   end record fifo_bus_t;
 
-    -- Avalon-ST and ONFI transaction limits.
+  -- Avalon-ST and ONFI transaction limits.
   constant MAX_DATA_BYTES_C : positive := 2 ** AVLST_LENGTH_WIDTH_C - 1;
 
   -- ONFI 2.0, section 5.6.1.16: col and row address cycle counts are 4-bit fields.
@@ -134,8 +134,8 @@ begin
 
   u_slave : entity work.avalon_stream_input(rtl)
     generic map (
-      HDR_FIFO_ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C,
-      ERR_FIFO_ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
+      HDR_FIFO_ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C,
+      ERR_FIFO_ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C
     )
     port map (
       sys_clock_i              => clk_avalon_i,
@@ -160,27 +160,27 @@ begin
 
   u_master : entity work.avalon_stream_master(rtl)
     generic map (
-      HEADER_FIFO_ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C,
-      DATA_FIFO_ADDRESS_WIDTH_G   => DATA_ADDR_WIDTH_C
+      HEADER_FIFO_ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C,
+      DATA_FIFO_ADDRESS_WIDTH_G   => AVLST_DATA_ADDR_WIDTH_C
     )
     port map (
       clk_i                => clk_avalon_i,
       rst_ni               => rst_ni,
       hdr_fifo_data_i      => resp_hdr_s.rd_data,
       hdr_fifo_empty_i     => resp_hdr_s.rd_empty,
-      hdr_fifo_count_i     => resp_hdr_usedw_s,
+      hdr_fifo_count_i     => resp_hdr_rd_usedw_s,
       hdr_fifo_rd_en_o     => resp_hdr_s.rd_req,
       err_fifo_data_i      => slave_err_s.rd_data,
       err_fifo_empty_i     => slave_err_s.rd_empty,
-      err_fifo_count_i     => slave_err_usedw_s,
+      err_fifo_count_i     => slave_err_rd_usedw_s,
       err_fifo_rd_en_o     => slave_err_s.rd_req,
       fsm_err_fifo_data_i  => fsm_err_s.rd_data,
       fsm_err_fifo_empty_i => fsm_err_s.rd_empty,
-      fsm_err_fifo_count_i => fsm_err_usedw_s,
+      fsm_err_fifo_count_i => fsm_err_rd_usedw_s,
       fsm_err_fifo_rd_en_o => fsm_err_s.rd_req,
       data_fifo_data_i     => resp_rdata_s.rd_data,
       data_fifo_empty_i    => resp_rdata_s.rd_empty,
-      data_fifo_count_i    => resp_rdata_usedw_s,
+      data_fifo_count_i    => resp_rdata_rd_usedw_s,
       data_fifo_rd_en_o    => resp_rdata_s.rd_req,
       avlstm_dout_o        => avlstm_dout_o,
       avlstm_valid_o       => avlstm_valid_o,
@@ -233,7 +233,7 @@ begin
 
   u_phy : entity work.OnfiPhy(rtl)
     generic map (
-      MAX_READ_BYTES_G => PHY_MAX_READ_BYTES_C
+      MAX_READ_BYTES_G => PHY_RDATA_BYTES_C
     )
     port map (
       clk_logic_i          => clk_phy_i,
@@ -289,7 +289,7 @@ begin
   u_slave_err_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G    => fifo_word_t'length,
-      ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
+      ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C
     )
     port map (
       nrst_i       => rst_ni,
@@ -302,7 +302,7 @@ begin
       wr_full_o    => slave_err_s.wr_full,
       rd_empty_o   => slave_err_s.rd_empty,
       wr_usedw_o   => slave_err_wr_usedw_s,
-      rd_usedw_o   => slave_err_usedw_s
+      rd_usedw_o   => slave_err_rd_usedw_s
     );
 
   -- FIFO: Slave -> FSM.
@@ -310,7 +310,7 @@ begin
   u_req_hdr_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G    => fifo_word_t'length,
-      ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
+      ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C
     )
     port map (
       nrst_i       => rst_ni,
@@ -329,7 +329,7 @@ begin
   u_req_wdata_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G    => fifo_word_t'length,
-      ADDRESS_WIDTH_G => DATA_ADDR_WIDTH_C
+      ADDRESS_WIDTH_G => AVLST_DATA_ADDR_WIDTH_C
     )
     port map (
       nrst_i       => rst_ni,
@@ -350,7 +350,7 @@ begin
   u_resp_hdr_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G    => fifo_word_t'length,
-      ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
+      ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C
     )
     port map (
       nrst_i       => rst_ni,
@@ -363,13 +363,13 @@ begin
       wr_full_o    => resp_hdr_s.wr_full,
       rd_empty_o   => resp_hdr_s.rd_empty,
       wr_usedw_o   => open,
-      rd_usedw_o   => resp_hdr_usedw_s
+      rd_usedw_o   => resp_hdr_rd_usedw_s
     );
 
   u_resp_rdata_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G    => fifo_word_t'length,
-      ADDRESS_WIDTH_G => DATA_ADDR_WIDTH_C
+      ADDRESS_WIDTH_G => AVLST_DATA_ADDR_WIDTH_C
     )
     port map (
       nrst_i       => rst_ni,
@@ -382,13 +382,13 @@ begin
       wr_full_o    => resp_rdata_s.wr_full,
       rd_empty_o   => resp_rdata_s.rd_empty,
       wr_usedw_o   => open,
-      rd_usedw_o   => resp_rdata_usedw_s
+      rd_usedw_o   => resp_rdata_rd_usedw_s
     );
 
   u_fsm_err_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G    => fifo_word_t'length,
-      ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
+      ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C
     )
     port map (
       nrst_i       => rst_ni,
@@ -401,7 +401,7 @@ begin
       wr_full_o    => fsm_err_s.wr_full,
       rd_empty_o   => fsm_err_s.rd_empty,
       wr_usedw_o   => open,
-      rd_usedw_o   => fsm_err_usedw_s
+      rd_usedw_o   => fsm_err_rd_usedw_s
     );
 
   -- FIFO: FSM -> PHY.
@@ -428,7 +428,7 @@ begin
   u_payload_in_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G    => fifo_word_t'length,
-      ADDRESS_WIDTH_G => PHY_DATA_ADDR_WIDTH_C
+      ADDRESS_WIDTH_G => PHY_PAYLOAD_ADDR_WIDTH_C
     )
     port map (
       nrst_i       => rst_ni,
@@ -468,7 +468,7 @@ begin
   u_rdata_fifo : entity work.async_fifo(rtl)
     generic map (
       DATA_WIDTH_G    => fifo_word_t'length,
-      ADDRESS_WIDTH_G => PHY_DATA_ADDR_WIDTH_C
+      ADDRESS_WIDTH_G => PHY_RDATA_ADDR_WIDTH_C
     )
     port map (
       nrst_i       => rst_ni,
