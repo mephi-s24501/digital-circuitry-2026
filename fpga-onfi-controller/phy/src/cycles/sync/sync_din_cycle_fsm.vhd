@@ -349,25 +349,32 @@ begin
   -- Процесс 11. Формирование шины.
   -- Комбинационно, чтобы DQ/DQS менялись сразу после tick, без лишнего такта.
   bus_comb : process (state_s, dq_h_s, dq_l_s)
-    variable bus_v : onfi_bus_sync_t;
   begin
-    bus_v := C_BUS_IDLE_C;
+    bus_o.wr        <= '1';
+    bus_o.dqs_out_h <= '0';
 
     if (state_s = ALIGN1_STATE or state_s = ALIGN2_STATE or
         state_s = POSTAMBLE_STATE or state_s = DATA_STATE) then
-      bus_v.dq_out_h := dq_h_s;
-      bus_v.dq_out_l := dq_l_s;
-      bus_v.dq_oe    := '1';
-      bus_v.dqs_oe   := '1';
-
-      if (state_s = DATA_STATE) then
-        bus_v.cle       := '1';
-        bus_v.ale       := '1';
-        bus_v.dqs_out_l := '1';
-      end if;
+      bus_o.dq_out_h <= dq_h_s;
+      bus_o.dq_out_l <= dq_l_s;
+      bus_o.dq_oe    <= '1';
+      bus_o.dqs_oe   <= '1';
+    else
+      bus_o.dq_out_h <= x"FF";
+      bus_o.dq_out_l <= x"FF";
+      bus_o.dq_oe    <= '0';
+      bus_o.dqs_oe   <= '0';
     end if;
 
-    bus_o <= bus_v;
+    if (state_s = DATA_STATE) then
+      bus_o.cle       <= '1';
+      bus_o.ale       <= '1';
+      bus_o.dqs_out_l <= '1';
+    else
+      bus_o.cle       <= '0';
+      bus_o.ale       <= '0';
+      bus_o.dqs_out_l <= '0';
+    end if;
   end process bus_comb;
 
 end architecture;

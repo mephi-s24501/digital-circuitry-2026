@@ -429,19 +429,28 @@ begin
 
   -- Процесс 14. Формирование шины, комбинационно.
   bus_comb : process (state_s)
-    variable bus_v : onfi_bus_sync_t;
   begin
-    bus_v := C_BUS_IDLE_C;
+    bus_o.dq_out_h  <= x"FF";
+    bus_o.dq_out_l  <= x"FF";
+    bus_o.dq_oe     <= '0';
+    bus_o.dqs_out_h <= '0';
+    bus_o.dqs_out_l <= '0';
+    bus_o.dqs_oe    <= '0';
 
-    if (state_s = TURN_STATE or state_s = END_STATE) then
-      bus_v.wr := '0';
-    elsif (state_s = DATA_STATE) then
-      bus_v.cle := '1';
-      bus_v.ale := '1';
-      bus_v.wr  := '0';
+    if (state_s = DATA_STATE) then
+      bus_o.cle <= '1';
+      bus_o.ale <= '1';
+    else
+      bus_o.cle <= '0';
+      bus_o.ale <= '0';
     end if;
 
-    bus_o <= bus_v;
+    if (state_s = TURN_STATE or state_s = END_STATE or
+        state_s = DATA_STATE) then
+      bus_o.wr <= '0';
+    else
+      bus_o.wr <= '1';
+    end if;
   end process bus_comb;
 
 end architecture;
