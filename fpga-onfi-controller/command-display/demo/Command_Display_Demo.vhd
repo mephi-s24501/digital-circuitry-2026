@@ -14,6 +14,9 @@ entity Command_Display_Demo is
     display_sda_io : inout std_logic;
     display_scl_io : inout std_logic;
 
+    pgup_ni : in std_logic;
+    led_o   : out std_logic;
+
     clk_i : in  std_logic
   );
 end entity Command_Display_Demo;
@@ -25,11 +28,11 @@ architecture behavioral of Command_Display_Demo is
 
   signal clk_s           : std_logic;
   signal pll_locked_s    : std_logic;
-
   signal pgup_s          : std_logic;
-  signal pgup_counter_s  : std_logic_vector(clog2(INPUT_CLOCK_HZ_G) downto 0);
 
 begin
+
+  led_o <= not pgup_ni;
 
   u_pll: entity work.PLL
     port map (
@@ -39,22 +42,15 @@ begin
       locked => pll_locked_s
     );
 
-  pgup_s <= '0' when pgup_counter_s = 0 else '1';
-
-  pgup_timer : process (pll_locked_s, clk_s) is
-  begin
-    if (pll_locked_s = '0') then
-      pgup_counter_s <= (others => '1');
-    elsif rising_edge(clk_s) then
-
-      pgup_counter_s <= pgup_counter_s - 1;
-      if pgup_counter_s = 0 then
-        pgup_counter_s <= (others => '1');
-      end if;
-
-    end if;
-
-  end process pgup_timer;
+  u_debounce: entity work.debounce
+   generic map(
+      WAIT_CYCLES => 8
+  )
+   port map(
+      signal_in => pgup_ni,
+      signal_out => pgup_s,
+      clk => clk_s
+  );
 
   u_display : entity work.Display_Driver
     generic map (
