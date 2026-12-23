@@ -5,11 +5,10 @@ library ieee;
 entity onfi_controller is
   port (
     -- Clocks and reset.
-    clk_avalon_i  : in std_logic; -- 50 MHz
-    clk_logic_i   : in std_logic; -- 125 MHz
-    clk_onfi_i    : in std_logic; -- 15.625 MHz
-    clk_onfi_90_i : in std_logic; -- 15.625 MHz, +90° phase
-    rst_ni        : in std_logic;
+    clk_avalon_i : in std_logic; -- 50 MHz
+    clk_fsm_i    : in std_logic; -- 125 MHz
+    clk_phy_i    : in std_logic; -- 100 MHz
+    rst_ni       : in std_logic;
 
     -- Avalon Stream Slave.
     avlsts_sop_i   : in  std_logic;
@@ -46,7 +45,7 @@ entity onfi_controller is
 end entity onfi_controller;
 
 architecture rtl of onfi_controller is
-  -- Internal FIFO types.
+  -- Internal FIFO interface.
   subtype fifo_word_t is std_logic_vector(63 downto 0);
 
   type fifo_bus_t is record
@@ -58,91 +57,103 @@ architecture rtl of onfi_controller is
     rd_empty : std_logic;
   end record fifo_bus_t;
 
-  constant FIFO_WORD_BYTES_C : positive := fifo_word_t'length / byte_t'length;
-  constant MAX_DATA_BYTES_C  : positive := 2 ** AVLST_LENGTH_WIDTH_C - 1;
+    -- Avalon-ST and ONFI transaction limits.
+  constant MAX_DATA_BYTES_C : positive := 2 ** AVLST_LENGTH_WIDTH_C - 1;
 
-  -- 1 fifo_word = 8B
-  -- FIFO_DEPTH[in fifo_word] = 2**(FIFO_ADDR_WIDTH).
-
-  -- Avalon-ST FIFO address widths.
-  constant HEADER_ADDR_WIDTH_C : positive := 4; -- 16 words
-  constant DATA_ADDR_WIDTH_C   : positive := 9; -- 512 words
-
-  -- FSM <-> PHY FIFO address widths.
-  constant PHY_HEADER_ADDR_WIDTH_C : positive := 3; -- 8 words
-  constant PHY_DATA_ADDR_WIDTH_C   : positive := 9; -- 512 words
-
-  -- Clock frequencies.
-  constant CLK_LOGIC_HZ_C : positive := 125_000_000;
+  -- ONFI 2.0, section 5.6.1.16: col and row address cycle counts are 4-bit fields.
+  constant MAX_ADDRESS_BYTES_C : positive := 30; -- 2 * (2 ** 4 - 1)
 
   -- FSM timeouts.
-  constant PHY_HDR_OUT_TIMEOUT_MS_C : positive := 60; -- must exceed the max PHY completion latency
-  constant FIFO_RDATA_TIMEOUT_MS_C  : positive := 10;
+  constant HDR_OUT_TIMEOUT_MS_C : positive := 60; -- Must exceed maximum PHY completion latency.
+  constant RDATA_TIMEOUT_MS_C   : positive := 10;
 
-  constant HDR_OUT_WAIT_CYCLES_C : positive := (CLK_LOGIC_HZ_C / 1000) * PHY_HDR_OUT_TIMEOUT_MS_C;
-  constant RDATA_WAIT_CYCLES_C   : positive := (CLK_LOGIC_HZ_C / 1000) * FIFO_RDATA_TIMEOUT_MS_C;
+  -- Clock frequencies.
+  constant CLK_FSM_HZ_C : positive := 125_000_000;
+  constant CLK_PHY_HZ_C : positive := 100_000_000;
 
-  -- NAND geometry.
-  constant PAGE_DATA_BYTES_C : positive := 16_384;
-  constant PAGES_PER_BLOCK_C : positive := 512;
-  constant BLOCKS_PER_LUN_C  : positive := 2192;
-  constant COL_CYCLES_C      : positive := 2;
-  constant ROW_CYCLES_C      : positive := 3;
+  -- FIFO address widths. Depth in words = 2 ** address width.
+  constant AVLST_HEADER_ADDR_WIDTH_C : positive := 4; -- 16 words
+  constant AVLST_DATA_ADDR_WIDTH_C   : positive := 9; -- 512 words
+
+  constant PHY_HEADER_ADDR_WIDTH_C  : positive := 3; -- 8 words
+  constant PHY_PAYLOAD_ADDR_WIDTH_C : positive := 9; -- 512 words
+  constant PHY_RDATA_ADDR_WIDTH_C   : positive := 8; -- 256 words
+
+  -- FSM timeouts in clock cycles.
+  constant HDR_OUT_WAIT_CYCLES_C : positive := (CLK_FSM_HZ_C / 1000) * HDR_OUT_TIMEOUT_MS_C;
+  constant RDATA_WAIT_CYCLES_C   : positive := (CLK_FSM_HZ_C / 1000) * RDATA_TIMEOUT_MS_C;
+
+  -- FIFO capacities.
+  constant FIFO_WORD_BYTES_C   : positive := fifo_word_t'length / byte_t'length;
+  constant AVLST_DATA_BYTES_C  : positive := 2 ** AVLST_DATA_ADDR_WIDTH_C * FIFO_WORD_BYTES_C;
+  constant PHY_PAYLOAD_BYTES_C : positive := 2 ** PHY_PAYLOAD_ADDR_WIDTH_C * FIFO_WORD_BYTES_C;
+  constant PHY_RDATA_BYTES_C   : positive := 2 ** PHY_RDATA_ADDR_WIDTH_C * FIFO_WORD_BYTES_C;
 
   -- PHY -> Command Display read notifications.
   signal display_header_req_s  : std_logic;
   signal display_payload_req_s : std_logic;
 
-  -- Avalon-ST Master FIFO occupancy counters.
-  signal resp_hdr_usedw_s   : std_logic_vector(HEADER_ADDR_WIDTH_C downto 0);
-  signal resp_rdata_usedw_s : std_logic_vector(DATA_ADDR_WIDTH_C downto 0);
-  signal slave_err_usedw_s  : std_logic_vector(HEADER_ADDR_WIDTH_C downto 0);
-  signal fsm_err_usedw_s    : std_logic_vector(HEADER_ADDR_WIDTH_C downto 0);
+  -- Avalon-ST Slave FIFO occupancy counters.
+  signal req_hdr_wr_usedw_s   : std_logic_vector(AVLST_HEADER_ADDR_WIDTH_C downto 0);
+  signal slave_err_wr_usedw_s : std_logic_vector(AVLST_HEADER_ADDR_WIDTH_C downto 0);
 
-  -- FIFO.
+  -- Avalon-ST Master FIFO occupancy counters.
+  signal resp_hdr_rd_usedw_s   : std_logic_vector(AVLST_HEADER_ADDR_WIDTH_C downto 0);
+  signal resp_rdata_rd_usedw_s : std_logic_vector(AVLST_DATA_ADDR_WIDTH_C   downto 0);
+  signal slave_err_rd_usedw_s  : std_logic_vector(AVLST_HEADER_ADDR_WIDTH_C downto 0);
+  signal fsm_err_rd_usedw_s    : std_logic_vector(AVLST_HEADER_ADDR_WIDTH_C downto 0);
+
+  -- FIFO connections.
   signal req_hdr_s    : fifo_bus_t; -- Slave -> FSM
   signal req_wdata_s  : fifo_bus_t; -- Slave -> FSM
   signal slave_err_s  : fifo_bus_t; -- Slave -> Master
-  signal resp_hdr_s   : fifo_bus_t; -- FSM -> MASTER
-  signal resp_rdata_s : fifo_bus_t; -- FSM -> MASTER
-  signal fsm_err_s    : fifo_bus_t; -- FSM -> MASTER
+  signal resp_hdr_s   : fifo_bus_t; -- FSM -> Master
+  signal resp_rdata_s : fifo_bus_t; -- FSM -> Master
+  signal fsm_err_s    : fifo_bus_t; -- FSM -> Master
   signal hdr_in_s     : fifo_bus_t; -- FSM -> PHY
   signal payload_in_s : fifo_bus_t; -- FSM -> PHY
   signal hdr_out_s    : fifo_bus_t; -- PHY -> FSM
   signal rdata_s      : fifo_bus_t; -- PHY -> FSM
 
 begin
-  -- Avalon data FIFOs must hold a full transaction.
-  assert 2 ** DATA_ADDR_WIDTH_C * FIFO_WORD_BYTES_C >= MAX_DATA_BYTES_C
-    report "Avalon data FIFO cannot hold a maximum-size transaction"
+  -- FIFO capacity checks.
+
+  assert AVLST_DATA_BYTES_C >= MAX_DATA_BYTES_C
+    report "Avalon-ST data FIFO cannot hold a maximum-size transaction"
     severity failure;
 
-  -- PHY data FIFOs must hold a complete transaction.
-  assert 2 ** PHY_DATA_ADDR_WIDTH_C * FIFO_WORD_BYTES_C >=
-        MAX_DATA_BYTES_C + COL_CYCLES_C + ROW_CYCLES_C
-    report "PHY data FIFO cannot hold a maximum-size transaction"
+  assert PHY_PAYLOAD_BYTES_C >= MAX_ADDRESS_BYTES_C + MAX_DATA_BYTES_C
+    report "PHY payload FIFO cannot hold a maximum-size transaction"
+    severity failure;
+
+  assert PHY_RDATA_BYTES_C >= MAX_DATA_BYTES_C
+    report "PHY read data FIFO cannot hold a maximum-size transaction"
     severity failure;
 
   -- Avalon Stream Slave.
 
-  u_slave : entity work.AvalonStreamInput(rtl)
+  u_slave : entity work.avalon_stream_input(rtl)
+    generic map (
+      HDR_FIFO_ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C,
+      ERR_FIFO_ADDRESS_WIDTH_G => HEADER_ADDR_WIDTH_C
+    )
     port map (
-      Sys_Clock_i           => clk_avalon_i,
-      Sys_ResetN_i          => rst_ni,
-      AvlST_Data_i          => avlsts_din_i,
-      AvlST_Valid_i         => avlsts_valid_i,
-      AvlST_StartOfPacket_i => avlsts_sop_i,
-      AvlST_EndOfPacket_i   => avlsts_eop_i,
-      AvlST_Ready_o         => avlsts_ready_o,
-      DataFifo_Full_i       => req_wdata_s.wr_full,
-      DataFifo_WriteData_o  => req_wdata_s.wr_data,
-      DataFifo_WriteEn_o    => req_wdata_s.wr_req,
-      HdrFifo_Full_i        => req_hdr_s.wr_full,
-      HdrFifo_WriteData_o   => req_hdr_s.wr_data,
-      HdrFifo_WriteEn_o     => req_hdr_s.wr_req,
-      ErrFifo_Full_i        => slave_err_s.wr_full,
-      ErrFifo_WriteData_o   => slave_err_s.wr_data,
-      ErrFifo_WriteEn_o     => slave_err_s.wr_req
+      sys_clock_i              => clk_avalon_i,
+      sys_reset_ni             => rst_ni,
+      avl_st_data_i            => avlsts_din_i,
+      avl_st_valid_i           => avlsts_valid_i,
+      avl_st_start_of_packet_i => avlsts_sop_i,
+      avl_st_end_of_packet_i   => avlsts_eop_i,
+      avl_st_ready_o           => avlsts_ready_o,
+      data_fifo_full_i         => req_wdata_s.wr_full,
+      data_fifo_write_data_o   => req_wdata_s.wr_data,
+      data_fifo_write_en_o     => req_wdata_s.wr_req,
+      hdr_fifo_wr_usedw_i      => req_hdr_wr_usedw_s,
+      hdr_fifo_write_data_o    => req_hdr_s.wr_data,
+      hdr_fifo_write_en_o      => req_hdr_s.wr_req,
+      err_fifo_wr_usedw_i      => slave_err_wr_usedw_s,
+      err_fifo_write_data_o    => slave_err_s.wr_data,
+      err_fifo_write_en_o      => slave_err_s.wr_req
     );
 
   -- Avalon Stream Master.
@@ -182,17 +193,12 @@ begin
 
   u_fsm : entity work.onfi_fsm_control(rtl)
     generic map (
-      PAGE_DATA_BYTES_G     => PAGE_DATA_BYTES_C,
-      PAGES_PER_BLOCK_G     => PAGES_PER_BLOCK_C,
-      BLOCKS_PER_LUN_G      => BLOCKS_PER_LUN_C,
-      COL_CYCLES_G          => COL_CYCLES_C,
-      ROW_CYCLES_G          => ROW_CYCLES_C,
       MAX_DATA_BYTES_G      => MAX_DATA_BYTES_C,
       HDR_OUT_WAIT_CYCLES_G => HDR_OUT_WAIT_CYCLES_C,
       RDATA_WAIT_CYCLES_G   => RDATA_WAIT_CYCLES_C
     )
     port map (
-      clk_i              => clk_logic_i,
+      clk_i              => clk_fsm_i,
       rst_ni             => rst_ni,
       req_hdr_data_i     => req_hdr_s.rd_data,
       req_hdr_empty_i    => req_hdr_s.rd_empty,
@@ -225,12 +231,12 @@ begin
 
   -- ONFI PHY.
 
-  u_phy : entity work.onfi_phy(rtl)
-    -- generic map (
-    --   TODO: ?
-    -- )
+  u_phy : entity work.OnfiPhy(rtl)
+    generic map (
+      MAX_READ_BYTES_G => PHY_MAX_READ_BYTES_C
+    )
     port map (
-      clk_logic_i          => clk_logic_i,
+      clk_logic_i          => clk_phy_i,
       rst_ni               => rst_ni,
       hdr_in_rd_data_i     => hdr_in_s.rd_data,
       hdr_in_rd_en_o       => hdr_in_s.rd_req,
@@ -250,7 +256,7 @@ begin
       we_n_o               => nand_we_no,
       re_n_o               => nand_re_no,
       dq_io                => nand_dq_io,
-      dqs_io               => nand_dqs_io,
+      dqs_io(0)            => nand_dqs_io,
       rb_n_i               => nand_rb_ni,
       wp_n_o               => nand_wp_no
     );
@@ -262,20 +268,20 @@ begin
 
   u_display : entity work.Command_Display(behavioral)
     generic map (
-      INPUT_CLOCK_HZ_G => CLK_LOGIC_HZ_C
+      INPUT_CLOCK_HZ_G => CLK_PHY_HZ_C
     )
     port map (
-      ctrl_pgup_ni    => ctrl_pgup_ni,
-      ctrl_pgdown_ni  => ctrl_pgdown_ni,
-      ctrl_draw_ni    => ctrl_draw_ni,
-      header_i        => hdr_in_s.rd_data,
-      header_req_i    => display_header_req_s,
-      payload_i       => payload_in_s.rd_data,
-      payload_req_i   => display_payload_req_s,
-      display_sda_io  => display_sda_io,
-      display_scl_io  => display_scl_io,
-      clk_i           => clk_logic_i,
-      rst_ni          => rst_ni
+      ctrl_pgup_ni   => ctrl_pgup_ni,
+      ctrl_pgdown_ni => ctrl_pgdown_ni,
+      ctrl_draw_ni   => ctrl_draw_ni,
+      header_i       => hdr_in_s.rd_data,
+      header_req_i   => display_header_req_s,
+      payload_i      => payload_in_s.rd_data,
+      payload_req_i  => display_payload_req_s,
+      display_sda_io => display_sda_io,
+      display_scl_io => display_scl_io,
+      clk_i          => clk_phy_i,
+      rst_ni         => rst_ni
     );
 
   -- FIFO: Slave -> Master (errors).
@@ -295,7 +301,7 @@ begin
       read_data_o  => slave_err_s.rd_data,
       wr_full_o    => slave_err_s.wr_full,
       rd_empty_o   => slave_err_s.rd_empty,
-      wr_usedw_o   => open,
+      wr_usedw_o   => slave_err_wr_usedw_s,
       rd_usedw_o   => slave_err_usedw_s
     );
 
@@ -309,14 +315,14 @@ begin
     port map (
       nrst_i       => rst_ni,
       wr_clk_i     => clk_avalon_i,
-      rd_clk_i     => clk_logic_i,
+      rd_clk_i     => clk_fsm_i,
       wr_req_i     => req_hdr_s.wr_req,
       rd_req_i     => req_hdr_s.rd_req,
       write_data_i => req_hdr_s.wr_data,
       read_data_o  => req_hdr_s.rd_data,
       wr_full_o    => req_hdr_s.wr_full,
       rd_empty_o   => req_hdr_s.rd_empty,
-      wr_usedw_o   => open,
+      wr_usedw_o   => req_hdr_wr_usedw_s,
       rd_usedw_o   => open
     );
 
@@ -328,7 +334,7 @@ begin
     port map (
       nrst_i       => rst_ni,
       wr_clk_i     => clk_avalon_i,
-      rd_clk_i     => clk_logic_i,
+      rd_clk_i     => clk_fsm_i,
       wr_req_i     => req_wdata_s.wr_req,
       rd_req_i     => req_wdata_s.rd_req,
       write_data_i => req_wdata_s.wr_data,
@@ -348,7 +354,7 @@ begin
     )
     port map (
       nrst_i       => rst_ni,
-      wr_clk_i     => clk_logic_i,
+      wr_clk_i     => clk_fsm_i,
       rd_clk_i     => clk_avalon_i,
       wr_req_i     => resp_hdr_s.wr_req,
       rd_req_i     => resp_hdr_s.rd_req,
@@ -367,7 +373,7 @@ begin
     )
     port map (
       nrst_i       => rst_ni,
-      wr_clk_i     => clk_logic_i,
+      wr_clk_i     => clk_fsm_i,
       rd_clk_i     => clk_avalon_i,
       wr_req_i     => resp_rdata_s.wr_req,
       rd_req_i     => resp_rdata_s.rd_req,
@@ -386,7 +392,7 @@ begin
     )
     port map (
       nrst_i       => rst_ni,
-      wr_clk_i     => clk_logic_i,
+      wr_clk_i     => clk_fsm_i,
       rd_clk_i     => clk_avalon_i,
       wr_req_i     => fsm_err_s.wr_req,
       rd_req_i     => fsm_err_s.rd_req,
@@ -407,8 +413,8 @@ begin
     )
     port map (
       nrst_i       => rst_ni,
-      wr_clk_i     => clk_logic_i,
-      rd_clk_i     => clk_logic_i,
+      wr_clk_i     => clk_fsm_i,
+      rd_clk_i     => clk_phy_i,
       wr_req_i     => hdr_in_s.wr_req,
       rd_req_i     => hdr_in_s.rd_req,
       write_data_i => hdr_in_s.wr_data,
@@ -426,8 +432,8 @@ begin
     )
     port map (
       nrst_i       => rst_ni,
-      wr_clk_i     => clk_logic_i,
-      rd_clk_i     => clk_logic_i,
+      wr_clk_i     => clk_fsm_i,
+      rd_clk_i     => clk_phy_i,
       wr_req_i     => payload_in_s.wr_req,
       rd_req_i     => payload_in_s.rd_req,
       write_data_i => payload_in_s.wr_data,
@@ -447,8 +453,8 @@ begin
     )
     port map (
       nrst_i       => rst_ni,
-      wr_clk_i     => clk_logic_i,
-      rd_clk_i     => clk_logic_i,
+      wr_clk_i     => clk_phy_i,
+      rd_clk_i     => clk_fsm_i,
       wr_req_i     => hdr_out_s.wr_req,
       rd_req_i     => hdr_out_s.rd_req,
       write_data_i => hdr_out_s.wr_data,
@@ -466,8 +472,8 @@ begin
     )
     port map (
       nrst_i       => rst_ni,
-      wr_clk_i     => clk_logic_i,
-      rd_clk_i     => clk_logic_i,
+      wr_clk_i     => clk_phy_i,
+      rd_clk_i     => clk_fsm_i,
       wr_req_i     => rdata_s.wr_req,
       rd_req_i     => rdata_s.rd_req,
       write_data_i => rdata_s.wr_data,
