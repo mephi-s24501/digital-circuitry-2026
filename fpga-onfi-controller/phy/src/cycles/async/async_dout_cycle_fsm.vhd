@@ -66,7 +66,8 @@ architecture rtl of AsyncDoutCycleFsm is
 
   signal bytes_left_s : std_logic_vector(15 downto 0) := (others => '0');
   signal bytes_done_s : std_logic_vector(15 downto 0) := (others => '0');
-  signal timer_s      : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_s             : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
   signal done_s       : std_logic;
   signal bus_s        : onfi_bus_async_t;
 
@@ -81,6 +82,15 @@ architecture rtl of AsyncDoutCycleFsm is
   signal byte_complete_cmb_s : std_logic;
 
 begin
+
+  -- Lookahead-схема требует, чтобы фазы RE_LOW и RE_HIGH длились минимум 2 такта.
+  assert T_RP_CYCLES_C > 1
+    report "AsyncDoutCycleFsm: T_RP_CYCLES_C must be > 1"
+    severity failure;
+
+  assert C_RE_HIGH_CYCLES_C > 1
+    report "AsyncDoutCycleFsm: C_RE_HIGH_CYCLES_C must be > 1"
+    severity failure;
 
   timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
   sample_cmb_s     <= '1' when (state_s = RE_HIGH_STATE and
@@ -162,26 +172,35 @@ begin
     end if;
   end process bytes_done_clock;
 
-  -- Процесс 4. Загрузка и декремент фазового счётчика.
+  -- Процесс 4. Выбор значения таймера, загрузка и декремент.
+  -- timer_count_value_r регистрируется в этом же процессе, поэтому значение
+  -- для следующей фазы выбирается заранее, за такт до загрузки.
   timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      timer_s <= (others => '0');
+      timer_s             <= (others => '0');
+      timer_count_value_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if timer_s = 0 then
-        if (state_s = IDLE_STATE) then
-          if (start_i = '1' and zero_len_cmb_s = '0') then
-            timer_s <= conv_std_logic_vector(T_RP_CYCLES_C - 1, timer_s'length);
-          end if;
-        elsif (state_s = RE_LOW_STATE) then
-          timer_s <= conv_std_logic_vector(C_RE_HIGH_CYCLES_C - 1, timer_s'length);
-        elsif (state_s = RE_HIGH_STATE and byte_complete_cmb_s = '1' and
-               last_byte_cmb_s = '0') then
-          timer_s <= conv_std_logic_vector(T_RP_CYCLES_C - 1, timer_s'length);
+
+      if (timer_s = 0) then
+        if ((state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') or
+            state_s = RE_LOW_STATE or
+            (state_s = RE_HIGH_STATE and byte_complete_cmb_s = '1' and
+             last_byte_cmb_s = '0')) then
+          timer_s <= timer_count_value_r;
         end if;
       else
         timer_s <= timer_s - 1;
       end if;
+
+      if (state_s = RE_LOW_STATE) then
+        timer_count_value_r <=
+          conv_std_logic_vector(C_RE_HIGH_CYCLES_C - 1, timer_count_value_r'length);
+      else
+        timer_count_value_r <=
+          conv_std_logic_vector(T_RP_CYCLES_C - 1, timer_count_value_r'length);
+      end if;
+
     end if;
   end process timer_clock;
 
@@ -240,18 +259,20 @@ begin
 
   -- Процесс 7. Формирование шины.
   bus_clock : process (clk_i, rst_ni) is
-    variable bus_v : onfi_bus_async_t;
   begin
     if (rst_ni = '0') then
       bus_s <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      bus_v := C_BUS_IDLE_C;
-
+      bus_s.cle    <= '0';
+      bus_s.ale    <= '0';
+      bus_s.we_n   <= '1';
       if (state_s = RE_LOW_STATE) then
-        bus_v.re_n := '0';
+        bus_s.re_n <= '0';
+      else
+        bus_s.re_n <= '1';
       end if;
-
-      bus_s <= bus_v;
+      bus_s.dq_out <= (others => '0');
+      bus_s.dq_oe  <= '0';
     end if;
   end process bus_clock;
 

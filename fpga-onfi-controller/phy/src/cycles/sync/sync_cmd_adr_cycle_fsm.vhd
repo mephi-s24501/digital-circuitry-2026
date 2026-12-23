@@ -54,7 +54,8 @@ architecture rtl of SyncCmdAdrCycleFsm is
 
   signal byte_s       : byte_t;
   signal bytes_left_s : std_logic_vector(15 downto 0) := (others => '0');
-  signal timer_s      : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_s             : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
   signal tx_ready_s   : std_logic;
   signal done_s       : std_logic;
 
@@ -69,6 +70,12 @@ architecture rtl of SyncCmdAdrCycleFsm is
   signal zero_len_cmb_s   : std_logic;
 
 begin
+
+  -- Lookahead-схема рассчитана на однотактовый HOLD: значение T_CAD,
+  -- выставленное на onfi_tick в DRIVE, должно дойти до загрузки в HOLD.
+  assert T_SYNC_HOLD_CYCLES_C = 1
+    report "SyncCmdAdrCycleFsm: T_SYNC_HOLD_CYCLES_C must be 1"
+    severity failure;
 
   tx_fire_cmb_s    <= tx_valid_i and tx_ready_s;
   timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
@@ -171,21 +178,33 @@ begin
     end if;
   end process bytes_left_clock;
 
-  -- Процесс 5. Счётчик HOLD и GAP.
+  -- Процесс 5. Выбор значения таймера, загрузка и декремент.
+  -- timer_count_value_r регистрируется в этом же процессе, поэтому значение
+  -- для следующей фазы выбирается заранее, за такт до загрузки.
   timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      timer_s <= (others => '0');
+      timer_s             <= (others => '0');
+      timer_count_value_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if timer_s = 0 then
-        if (state_s = DRIVE_STATE and onfi_tick_cmb_s = '1') then
-          timer_s <= conv_std_logic_vector(T_SYNC_HOLD_CYCLES_C - 1, timer_s'length);
-        elsif (state_s = HOLD_STATE and last_byte_cmb_s = '0') then
-          timer_s <= conv_std_logic_vector(T_CAD_CYCLES_C - 1, timer_s'length);
+
+      if (timer_s = 0) then
+        if ((state_s = DRIVE_STATE and onfi_tick_cmb_s = '1') or
+            (state_s = HOLD_STATE and last_byte_cmb_s = '0')) then
+          timer_s <= timer_count_value_r;
         end if;
       else
         timer_s <= timer_s - 1;
       end if;
+
+      if (state_s = DRIVE_STATE and onfi_tick_cmb_s = '1') then
+        timer_count_value_r <=
+          conv_std_logic_vector(T_CAD_CYCLES_C - 1, timer_count_value_r'length);
+      else
+        timer_count_value_r <=
+          conv_std_logic_vector(T_SYNC_HOLD_CYCLES_C - 1, timer_count_value_r'length);
+      end if;
+
     end if;
   end process timer_clock;
 
@@ -226,19 +245,27 @@ begin
   -- попадая на следующий rising. Раньше регистрация добавляла лишний такт и
   -- требовала держать шину через период, что давало двойной захват.
   bus_comb : process (state_s, cle_i, ale_i, byte_s)
-    variable bus_v : onfi_bus_sync_t;
   begin
-    bus_v := C_BUS_IDLE_C;
+    bus_o.wr        <= '1';
+    -- DQS не используется в командных/адресных циклах (ONFI §4.1.1):
+    -- не управляем им, чтобы не создавать фронтов/уровня DQS до начала данных.
+    bus_o.dqs_out_h <= '0';
+    bus_o.dqs_out_l <= '0';
+    bus_o.dqs_oe    <= '0';
 
     if (state_s = DRIVE_STATE or state_s = HOLD_STATE) then
-      bus_v.cle      := cle_i;
-      bus_v.ale      := ale_i;
-      bus_v.dq_out_h := byte_s;
-      bus_v.dq_out_l := byte_s;
-      bus_v.dq_oe    := '1';
+      bus_o.cle      <= cle_i;
+      bus_o.ale      <= ale_i;
+      bus_o.dq_out_h <= byte_s;
+      bus_o.dq_out_l <= byte_s;
+      bus_o.dq_oe    <= '1';
+    else
+      bus_o.cle      <= '0';
+      bus_o.ale      <= '0';
+      bus_o.dq_out_h <= x"FF";
+      bus_o.dq_out_l <= x"FF";
+      bus_o.dq_oe    <= '0';
     end if;
-
-    bus_o <= bus_v;
   end process bus_comb;
 
 end architecture;
