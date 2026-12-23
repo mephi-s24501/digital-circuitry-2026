@@ -27,7 +27,7 @@ entity Command_Display is
 end entity Command_Display;
 
 architecture behavioral of Command_Display is
-  constant DEBOUNCE_WAIT_CYCLES_C : natural := 8;
+  constant DEBOUNCE_WAIT_CYCLES_C : natural := INPUT_CLOCK_HZ_G / 1000; -- 1 ms
 
   signal load_s : std_logic;
   signal row_s  : std_logic_vector(15 downto 0);
