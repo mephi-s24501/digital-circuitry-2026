@@ -710,7 +710,7 @@ begin
     end procedure;
 
     -- Переполнение skid-буфера Sync DOUT при длительной паузе rx_ready:
-    -- должен появиться error=1, а не тихая потеря байта.
+    -- должен появиться error=1, а не потеря байта.
     procedure test_sync_dout_overflow is
     begin
       sync_cmd(x"EC");
