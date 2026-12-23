@@ -62,7 +62,8 @@ architecture rtl of AsyncAddrCycleFsm is
 
   signal addr_byte_s  : byte_t;
   signal bytes_left_s : std_logic_vector(15 downto 0) := (others => '0');
-  signal timer_s      : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_s             : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
   signal tx_ready_s   : std_logic;
   signal done_s       : std_logic;
   signal bus_s        : onfi_bus_async_t;
@@ -73,6 +74,19 @@ architecture rtl of AsyncAddrCycleFsm is
   signal zero_len_cmb_s   : std_logic;
 
 begin
+
+  -- Lookahead-схема требует, чтобы каждая фаза длилась минимум 2 такта.
+  assert C_SETUP_CYCLES_C > 1
+    report "AsyncAddrCycleFsm: C_SETUP_CYCLES_C must be > 1"
+    severity failure;
+
+  assert T_WP_CYCLES_C > 1
+    report "AsyncAddrCycleFsm: T_WP_CYCLES_C must be > 1"
+    severity failure;
+
+  assert C_HOLD_CYCLES_C > 1
+    report "AsyncAddrCycleFsm: C_HOLD_CYCLES_C must be > 1"
+    severity failure;
 
   tx_fire_cmb_s    <= tx_valid_i and tx_ready_s;
   timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
@@ -156,23 +170,45 @@ begin
     end if;
   end process bytes_left_clock;
 
-  -- Процесс 4. Загрузка и декремент фазового счётчика.
+  -- Процесс 4. Выбор значения таймера, загрузка и декремент.
+  -- timer_count_value_r регистрируется в этом же процессе, поэтому значение
+  -- для следующей фазы выбирается заранее, за такт до загрузки.
   timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      timer_s <= (others => '0');
+      timer_s             <= (others => '0');
+      timer_count_value_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if timer_s = 0 then
-        if (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
-          timer_s <= conv_std_logic_vector(C_SETUP_CYCLES_C - 1, timer_s'length);
-        elsif (state_s = SETUP_STATE) then
-          timer_s <= conv_std_logic_vector(T_WP_CYCLES_C - 1, timer_s'length);
-        elsif (state_s = ACTIVE_STATE) then
-          timer_s <= conv_std_logic_vector(C_HOLD_CYCLES_C - 1, timer_s'length);
+
+      if (timer_s = 0) then
+        if ((state_s = LOAD_STATE and tx_fire_cmb_s = '1') or
+            state_s = SETUP_STATE or
+            state_s = ACTIVE_STATE) then
+          timer_s <= timer_count_value_r;
         end if;
       else
         timer_s <= timer_s - 1;
       end if;
+
+      if (state_s = LOAD_STATE) then
+        if (tx_fire_cmb_s = '1') then
+          timer_count_value_r <=
+            conv_std_logic_vector(T_WP_CYCLES_C - 1, timer_count_value_r'length);
+        else
+          timer_count_value_r <=
+            conv_std_logic_vector(C_SETUP_CYCLES_C - 1, timer_count_value_r'length);
+        end if;
+      elsif (state_s = SETUP_STATE) then
+        timer_count_value_r <=
+          conv_std_logic_vector(T_WP_CYCLES_C - 1, timer_count_value_r'length);
+      elsif (state_s = ACTIVE_STATE) then
+        timer_count_value_r <=
+          conv_std_logic_vector(C_HOLD_CYCLES_C - 1, timer_count_value_r'length);
+      else
+        timer_count_value_r <=
+          conv_std_logic_vector(C_SETUP_CYCLES_C - 1, timer_count_value_r'length);
+      end if;
+
     end if;
   end process timer_clock;
 
@@ -210,31 +246,31 @@ begin
 
   -- Процесс 7. Формирование шины.
   bus_clock : process (clk_i, rst_ni) is
-    variable bus_v : onfi_bus_async_t;
   begin
     if (rst_ni = '0') then
       bus_s <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      bus_v := C_BUS_IDLE_C;
-
       if ((state_s = LOAD_STATE and tx_fire_cmb_s = '1') or
-          state_s = SETUP_STATE or state_s = ACTIVE_STATE or
+          state_s = SETUP_STATE or
+          state_s = ACTIVE_STATE or
           state_s = HOLD_STATE) then
-        bus_v.ale   := '1';
-        bus_v.dq_oe := '1';
-
+        bus_s.cle  <= '0';
+        bus_s.ale  <= '1';
         if (state_s = ACTIVE_STATE) then
-          bus_v.we_n := '0';
-        end if;
-
-        if (state_s = LOAD_STATE) then
-          bus_v.dq_out := tx_data_i;
+          bus_s.we_n <= '0';
         else
-          bus_v.dq_out := addr_byte_s;
+          bus_s.we_n <= '1';
         end if;
+        bus_s.re_n <= '1';
+        if (state_s = LOAD_STATE) then
+          bus_s.dq_out <= tx_data_i;
+        else
+          bus_s.dq_out <= addr_byte_s;
+        end if;
+        bus_s.dq_oe <= '1';
+      else
+        bus_s <= C_BUS_IDLE_C;
       end if;
-
-      bus_s <= bus_v;
     end if;
   end process bus_clock;
 
