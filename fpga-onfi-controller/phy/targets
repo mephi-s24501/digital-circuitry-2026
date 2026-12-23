@@ -29,7 +29,6 @@ rtl=(
   src/onfi_phy.vhd
 )
 
-# Generated IP: copy all sidecar files; only .qip enters Quartus QSF.
 ip=(
   ip/*.qip
   ip/*.vhd
@@ -40,14 +39,17 @@ ip=(
 )
 
 tester=(
+  src/sim/phy_top_tests/onfi_test_pkg.vhd
   src/sim/clk/onfi_clkgen.vhd
-  src/sim/cycle_tester.vhd
-  src/sim/phy_tester.vhd
   src/sim/queues/async_fifo.vhd
   src/sim/queues/onfi_fifo_if.vhd
+  src/sim/cycle_tester.vhd
+  src/sim/rb_wait_tester.vhd
+  src/sim/phy_top_tests/phy_tester.vhd
 )
 
 bench=(
   src/sim/tb_onfi_cycles.vhd
-  src/sim/tb_onfi_phy.vhd
+  src/sim/tb_rb_wait.vhd
+  src/sim/phy_top_tests/tb_onfi_phy.vhd
 )
