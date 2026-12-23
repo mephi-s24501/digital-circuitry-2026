@@ -58,14 +58,14 @@ architecture rtl of AsyncCmdCycleFsm is
     HOLD_STATE,
     DONE_STATE
   );
-  signal state_s : fsm_t;
+  signal state_r : fsm_t;
 
-  signal cmd_byte_s : byte_t;
-  signal timer_s             : std_logic_vector(7 downto 0) := (others => '0');
+  signal cmd_byte_r : byte_t;
+  signal timer_count_r             : std_logic_vector(7 downto 0) := (others => '0');
   signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
-  signal tx_ready_s : std_logic;
-  signal done_s     : std_logic;
-  signal bus_s      : onfi_bus_async_t;
+  signal tx_ready_r : std_logic;
+  signal done_r     : std_logic;
+  signal bus_r      : onfi_bus_async_t;
 
   signal tx_fire_cmb_s    : std_logic;
   signal timer_done_cmb_s : std_logic;
@@ -86,48 +86,48 @@ begin
     severity failure;
 
   -- Комбинационные условия.
-  tx_fire_cmb_s    <= tx_valid_i and tx_ready_s;
-  timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
+  tx_fire_cmb_s    <= tx_valid_i and tx_ready_r;
+  timer_done_cmb_s <= '1' when (timer_count_r = 0) else '0';
 
   -- Выходы.
-  tx_ready_o <= tx_ready_s;
-  done_o     <= done_s;
-  bus_o      <= bus_s;
+  tx_ready_o <= tx_ready_r;
+  done_o     <= done_r;
+  bus_o      <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      state_s <= IDLE_STATE;
+      state_r <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_s is
+      case state_r is
         when IDLE_STATE =>
           if (start_i = '1') then
-            state_s <= LOAD_STATE;
+            state_r <= LOAD_STATE;
           end if;
 
         when LOAD_STATE =>
           if (tx_fire_cmb_s = '1') then
-            state_s <= SETUP_STATE;
+            state_r <= SETUP_STATE;
           end if;
 
         when SETUP_STATE =>
           if (timer_done_cmb_s = '1') then
-            state_s <= ACTIVE_STATE;
+            state_r <= ACTIVE_STATE;
           end if;
 
         when ACTIVE_STATE =>
           if (timer_done_cmb_s = '1') then
-            state_s <= HOLD_STATE;
+            state_r <= HOLD_STATE;
           end if;
 
         when HOLD_STATE =>
           if (timer_done_cmb_s = '1') then
-            state_s <= DONE_STATE;
+            state_r <= DONE_STATE;
           end if;
 
         when DONE_STATE =>
-          state_s <= IDLE_STATE;
+          state_r <= IDLE_STATE;
       end case;
     end if;
   end process fsm;
@@ -136,10 +136,10 @@ begin
   cmd_byte_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      cmd_byte_s <= (others => '0');
+      cmd_byte_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
-        cmd_byte_s <= tx_data_i;
+      if (state_r = LOAD_STATE and tx_fire_cmb_s = '1') then
+        cmd_byte_r <= tx_data_i;
       end if;
     end if;
   end process cmd_byte_clock;
@@ -150,21 +150,21 @@ begin
   timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      timer_s             <= (others => '0');
+      timer_count_r             <= (others => '0');
       timer_count_value_r <= (others => '0');
     elsif rising_edge(clk_i) then
 
-      if (timer_s = 0) then
-        if ((state_s = LOAD_STATE and tx_fire_cmb_s = '1') or
-            state_s = SETUP_STATE or
-            state_s = ACTIVE_STATE) then
-          timer_s <= timer_count_value_r;
+      if (timer_count_r = 0) then
+        if ((state_r = LOAD_STATE and tx_fire_cmb_s = '1') or
+            state_r = SETUP_STATE or
+            state_r = ACTIVE_STATE) then
+          timer_count_r <= timer_count_value_r;
         end if;
       else
-        timer_s <= timer_s - 1;
+        timer_count_r <= timer_count_r - 1;
       end if;
 
-      if (state_s = LOAD_STATE) then
+      if (state_r = LOAD_STATE) then
         if (tx_fire_cmb_s = '1') then
           timer_count_value_r <=
             conv_std_logic_vector(T_WP_CYCLES_C - 1, timer_count_value_r'length);
@@ -172,10 +172,10 @@ begin
           timer_count_value_r <=
             conv_std_logic_vector(C_SETUP_CYCLES_C - 1, timer_count_value_r'length);
         end if;
-      elsif (state_s = SETUP_STATE) then
+      elsif (state_r = SETUP_STATE) then
         timer_count_value_r <=
           conv_std_logic_vector(T_WP_CYCLES_C - 1, timer_count_value_r'length);
-      elsif (state_s = ACTIVE_STATE) then
+      elsif (state_r = ACTIVE_STATE) then
         timer_count_value_r <=
           conv_std_logic_vector(C_HOLD_CYCLES_C - 1, timer_count_value_r'length);
       else
@@ -190,12 +190,12 @@ begin
   tx_ready_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      tx_ready_s <= '0';
+      tx_ready_r <= '0';
     elsif rising_edge(clk_i) then
-      if (state_s = IDLE_STATE and start_i = '1') then
-        tx_ready_s <= '1';
-      elsif (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
-        tx_ready_s <= '0';
+      if (state_r = IDLE_STATE and start_i = '1') then
+        tx_ready_r <= '1';
+      elsif (state_r = LOAD_STATE and tx_fire_cmb_s = '1') then
+        tx_ready_r <= '0';
       end if;
     end if;
   end process tx_ready_clock;
@@ -204,12 +204,12 @@ begin
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_s <= '0';
+      done_r <= '0';
     elsif rising_edge(clk_i) then
-      if (state_s = HOLD_STATE and timer_done_cmb_s = '1') then
-        done_s <= '1';
+      if (state_r = HOLD_STATE and timer_done_cmb_s = '1') then
+        done_r <= '1';
       else
-        done_s <= '0';
+        done_r <= '0';
       end if;
     end if;
   end process done_clock;
@@ -218,28 +218,28 @@ begin
   bus_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bus_s <= C_BUS_IDLE_C;
+      bus_r <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      if ((state_s = LOAD_STATE and tx_fire_cmb_s = '1') or
-          state_s = SETUP_STATE or
-          state_s = ACTIVE_STATE or
-          state_s = HOLD_STATE) then
-        bus_s.cle  <= '1';
-        bus_s.ale  <= '0';
-        if (state_s = ACTIVE_STATE) then
-          bus_s.we_n <= '0';
+      if ((state_r = LOAD_STATE and tx_fire_cmb_s = '1') or
+          state_r = SETUP_STATE or
+          state_r = ACTIVE_STATE or
+          state_r = HOLD_STATE) then
+        bus_r.cle  <= '1';
+        bus_r.ale  <= '0';
+        if (state_r = ACTIVE_STATE) then
+          bus_r.we_n <= '0';
         else
-          bus_s.we_n <= '1';
+          bus_r.we_n <= '1';
         end if;
-        bus_s.re_n <= '1';
-        if (state_s = LOAD_STATE) then
-          bus_s.dq_out <= tx_data_i;
+        bus_r.re_n <= '1';
+        if (state_r = LOAD_STATE) then
+          bus_r.dq_out <= tx_data_i;
         else
-          bus_s.dq_out <= cmd_byte_s;
+          bus_r.dq_out <= cmd_byte_r;
         end if;
-        bus_s.dq_oe <= '1';
+        bus_r.dq_oe <= '1';
       else
-        bus_s <= C_BUS_IDLE_C;
+        bus_r <= C_BUS_IDLE_C;
       end if;
     end if;
   end process bus_clock;

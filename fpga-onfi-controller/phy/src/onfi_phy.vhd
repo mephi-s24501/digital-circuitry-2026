@@ -48,7 +48,7 @@ end entity;
 
 architecture rtl of OnfiPhy is
 
-  signal reset_sync_s   : std_logic_vector(1 downto 0) := (others => '0');
+  signal reset_sync_r   : std_logic_vector(1 downto 0) := (others => '0');
   signal core_reset_n_s : std_logic;
 
   signal clk_en_s        : std_logic;
@@ -126,12 +126,12 @@ begin
   reset_sync : process (clk_logic_i, rst_ni)
   begin
     if rst_ni = '0' then
-      reset_sync_s <= (others => '0');
+      reset_sync_r <= (others => '0');
     elsif rising_edge(clk_logic_i) then
-      reset_sync_s <= reset_sync_s(0) & '1';
+      reset_sync_r <= reset_sync_r(0) & '1';
     end if;
   end process reset_sync;
-  core_reset_n_s <= reset_sync_s(1);
+  core_reset_n_s <= reset_sync_r(1);
 
   -- Внутренний 10 МГц опорный такт и фаза NAND CLK формируются из 100 МГц.
   phase_gen_inst : entity work.OnfiPhaseGen
