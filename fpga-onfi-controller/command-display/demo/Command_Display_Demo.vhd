@@ -43,14 +43,14 @@ begin
     );
 
   u_debounce: entity work.debounce
-   generic map(
-      WAIT_CYCLES => 8
-  )
-   port map(
+    generic map (
+      WAIT_CYCLES => INPUT_CLOCK_HZ_G / 1000 -- 1 ms
+    )
+    port map (
       signal_in => pgup_ni,
       signal_out => pgup_s,
       clk => clk_s
-  );
+    );
 
   u_display : entity work.Display_Driver
     generic map (
