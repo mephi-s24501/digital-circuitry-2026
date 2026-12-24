@@ -31,7 +31,8 @@
 --   - Добавлена функция применения побитовой маски на выбранный байт в avlst_word_t.
 --   - Добавлены типы заголовков Avalon-ST, упаковка запроса и распаковка ответа.
 --  v7 :
---   - Добавлена единая таблица идентификаторов команд контроллера и командных циклов NAND.
+--   - Добавлена функция получения командных циклов NAND для команды контроллера.
+--   - Убрано сообщение симуляции при неизвестном внутреннем идентификаторе.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -120,8 +121,7 @@ package Onfi_Pkg is
   subtype command_internal_id_t is byte_t;
   function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t;
   function internal_id_to_command(
-    id : command_internal_id_t;
-    report_unknown : boolean := true
+    id : command_internal_id_t
   ) return onfi_command_t;
 
   -- Command cycles emitted by the controller for a project command.
@@ -131,7 +131,7 @@ package Onfi_Pkg is
     cmd2_en : std_logic;
   end record nand_opcodes_t;
 
-  function nand_opcodes(cmd : onfi_command_t) return nand_opcodes_t;
+  function command_to_opcodes(cmd : onfi_command_t) return nand_opcodes_t;
 
   -- Project Avalon-ST interface configuration.
   constant AVLST_SYMBOLS_PER_BEAT_C : positive := 8;
@@ -397,71 +397,72 @@ package body Onfi_Pkg is
     end if;
   end function;
 
-  type controller_command_t is record
-    command : onfi_command_t;
-    id      : command_internal_id_t;
-    opcodes : nand_opcodes_t;
-  end record controller_command_t;
-  type controller_commands_t is array (natural range <>) of controller_command_t;
-
-  -- Accepted project commands and the corresponding NAND command cycles.
-  constant CONTROLLER_COMMANDS_C : controller_commands_t := (
-    (ONFI_READ,                x"00", (x"00", x"30", '1')),
-    (ONFI_CHANGE_READ_COLUMN,  x"05", (x"05", x"E0", '1')),
-    (ONFI_BLOCK_ERASE,         x"60", (x"60", x"D0", '1')),
-    (ONFI_READ_STATUS,         x"70", (x"70", x"00", '0')),
-    (ONFI_PAGE_PROGRAM,        x"80", (x"80", x"10", '1')),
-    (ONFI_CHANGE_WRITE_COLUMN, x"85", (x"85", x"00", '0')),
-    (ONFI_READ_ID,             x"90", (x"90", x"00", '0')),
-    (ONFI_READ_PARAMETER_PAGE, x"EC", (x"EC", x"00", '0')),
-    (ONFI_GET_FEATURES,        x"EE", (x"EE", x"00", '0')),
-    (ONFI_SET_FEATURES,        x"EF", (x"EF", x"00", '0')),
-    (ONFI_RESET,               x"FF", (x"FF", x"00", '0'))
-  );
-  constant UNSUPPORTED_COMMAND_C : controller_command_t := (ONFI_ERROR, x"01", (x"01", x"00", '0'));
-
-  function controller_command(cmd : onfi_command_t) return controller_command_t is
-  begin
-    for i in CONTROLLER_COMMANDS_C'range loop
-      if CONTROLLER_COMMANDS_C(i).command = cmd then
-        return CONTROLLER_COMMANDS_C(i);
-      end if;
-    end loop;
-    return UNSUPPORTED_COMMAND_C;
-  end function controller_command;
-
   function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t is
   begin
-    -- synthesis translate_off
-    assert controller_command(cmd).command /= ONFI_ERROR
-      report "Unsupported controller command: " & onfi_command_t'image(cmd)
-      severity error;
-    -- synthesis translate_on
-    return controller_command(cmd).id;
+    case cmd is
+      when ONFI_READ                => return x"00";
+      when ONFI_CHANGE_READ_COLUMN  => return x"05";
+      when ONFI_BLOCK_ERASE         => return x"60";
+      when ONFI_READ_STATUS         => return x"70";
+      when ONFI_PAGE_PROGRAM        => return x"80";
+      when ONFI_CHANGE_WRITE_COLUMN => return x"85";
+      when ONFI_READ_ID             => return x"90";
+      when ONFI_READ_PARAMETER_PAGE => return x"EC";
+      when ONFI_GET_FEATURES        => return x"EE";
+      when ONFI_SET_FEATURES        => return x"EF";
+      when ONFI_RESET               => return x"FF";
+
+      when others =>
+        -- synthesis translate_off
+        assert false
+          report "Unsupported controller command: " & onfi_command_t'image(cmd)
+          severity error;
+        -- synthesis translate_on
+        return x"01";
+    end case;
   end function command_to_internal_id;
 
   function internal_id_to_command(
-    id : command_internal_id_t;
-    report_unknown : boolean := true
+    id : command_internal_id_t
   ) return onfi_command_t is
   begin
-    for i in CONTROLLER_COMMANDS_C'range loop
-      if CONTROLLER_COMMANDS_C(i).id = id then
-        return CONTROLLER_COMMANDS_C(i).command;
-      end if;
-    end loop;
-    -- synthesis translate_off
-    assert not report_unknown
-      report "Unknown internal id: " & to_hstring(id)
-      severity note;
-    -- synthesis translate_on
-    return ONFI_ERROR;
+    case id is
+      when x"00" => return ONFI_READ;
+      when x"05" => return ONFI_CHANGE_READ_COLUMN;
+      when x"60" => return ONFI_BLOCK_ERASE;
+      when x"70" => return ONFI_READ_STATUS;
+      when x"80" => return ONFI_PAGE_PROGRAM;
+      when x"85" => return ONFI_CHANGE_WRITE_COLUMN;
+      when x"90" => return ONFI_READ_ID;
+      when x"EC" => return ONFI_READ_PARAMETER_PAGE;
+      when x"EE" => return ONFI_GET_FEATURES;
+      when x"EF" => return ONFI_SET_FEATURES;
+      when x"FF" => return ONFI_RESET;
+
+      when others =>
+        return ONFI_ERROR;
+    end case;
   end function internal_id_to_command;
 
-  function nand_opcodes(cmd : onfi_command_t) return nand_opcodes_t is
+  function command_to_opcodes(cmd : onfi_command_t) return nand_opcodes_t is
   begin
-    return controller_command(cmd).opcodes;
-  end function nand_opcodes;
+    case cmd is
+      when ONFI_READ                => return (x"00", x"30", '1');
+      when ONFI_CHANGE_READ_COLUMN  => return (x"05", x"E0", '1');
+      when ONFI_BLOCK_ERASE         => return (x"60", x"D0", '1');
+      when ONFI_READ_STATUS         => return (x"70", x"00", '0');
+      when ONFI_PAGE_PROGRAM        => return (x"80", x"10", '1');
+      when ONFI_CHANGE_WRITE_COLUMN => return (x"85", x"00", '0');
+      when ONFI_READ_ID             => return (x"90", x"00", '0');
+      when ONFI_READ_PARAMETER_PAGE => return (x"EC", x"00", '0');
+      when ONFI_GET_FEATURES        => return (x"EE", x"00", '0');
+      when ONFI_SET_FEATURES        => return (x"EF", x"00", '0');
+      when ONFI_RESET               => return (x"FF", x"00", '0');
+
+      when others =>
+        return (x"01", x"00", '0');
+    end case;
+  end function command_to_opcodes;
 
   function avlst_apply_mask_to_lane(
     word : avlst_word_t;
