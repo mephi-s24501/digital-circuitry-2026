@@ -26,10 +26,13 @@ sim_path() {
   fi
 }
 
-export PHY_DIR="$(sim_path "$build_dir/fpga-onfi-controller/phy")"
-export FSM_DIR="$(sim_path "$fsm_dir")" BENCH_DIR="$(sim_path "$bench_dir")"
-export FIFO_FILE="$(sim_path "$build_dir/fifo.vhd")" MASTER_FILE="$(sim_path "$build_dir/master.vhd")"
-export SLAVE_FILE="$(sim_path "$build_dir/slave.vhd")"
+PHY_DIR="$(sim_path "$build_dir/fpga-onfi-controller/phy")"
+FSM_DIR="$(sim_path "$fsm_dir")"
+BENCH_DIR="$(sim_path "$bench_dir")"
+FIFO_FILE="$(sim_path "$build_dir/fifo.vhd")"
+MASTER_FILE="$(sim_path "$build_dir/master.vhd")"
+SLAVE_FILE="$(sim_path "$build_dir/slave.vhd")"
+export PHY_DIR FSM_DIR BENCH_DIR FIFO_FILE MASTER_FILE SLAVE_FILE
 cd -- "$build_dir"
 "$vsim_bin" -c -l run.log -do "do {$BENCH_DIR/run.do}"
 if ! grep -Fq 'PASS: real PHY pin integration' run.log; then
