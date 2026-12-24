@@ -32,7 +32,6 @@
 --   - Добавлены типы заголовков Avalon-ST, упаковка запроса и распаковка ответа.
 --  v7 :
 --   - Добавлена функция получения командных циклов NAND для команды контроллера.
---   - Убрано сообщение симуляции при неизвестном внутреннем идентификаторе.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -440,6 +439,11 @@ package body Onfi_Pkg is
       when x"FF" => return ONFI_RESET;
 
       when others =>
+        -- synthesis translate_off
+        assert false
+          report "Unknown internal id: " & to_hstring(id)
+          severity note;
+        -- synthesis translate_on
         return ONFI_ERROR;
     end case;
   end function internal_id_to_command;
