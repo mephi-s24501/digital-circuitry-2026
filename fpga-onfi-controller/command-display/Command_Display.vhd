@@ -14,10 +14,8 @@ entity Command_Display is
     ctrl_pgdown_ni : in std_logic;
     ctrl_draw_ni   : in std_logic;
 
-    header_i      : in std_logic_vector(63 downto 0);
-    header_req_i  : in std_logic;
-    payload_i     : in std_logic_vector(63 downto 0);
-    payload_req_i : in std_logic;
+    header_i     : in header_in_vector_t;
+    header_req_i : in std_logic;
 
     display_sda_io : inout std_logic;
     display_scl_io : inout std_logic;
@@ -57,17 +55,12 @@ architecture behavioral of Command_Display is
 begin
 
   u_receiver: entity work.Command_Receiver
-    generic map (
-      PAYLOAD_WIDTH_G => 64
-    )
     port map (
       clk_i  => clk_i,
       rst_ni => rst_ni,
 
-      header_i      => header_i,
-      header_req_i  => header_req_i,
-      payload_i     => payload_i,
-      payload_req_i => payload_req_i,
+      header_i     => header_i,
+      header_req_i => header_req_i,
 
       load_o => load_s,
       row_o  => row_s,

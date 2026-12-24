@@ -40,18 +40,13 @@ package Tb_Utils_Pkg is
     constant row_val : in  std_logic_vector(15 downto 0);
     constant col_val : in  std_logic_vector(15 downto 0));
 
-  -- Drive the PHY-side header/payload interface of Command_Receiver with a
-  -- two-byte column and two-byte row address.  The queues are not show-ahead:
-  -- each request is asserted for one cycle and its data follows on the next.
   procedure send_receiver_command(
-    signal clk         : in  std_logic;
-    signal header      : out std_logic_vector(63 downto 0);
-    signal header_req  : out std_logic;
-    signal payload     : out std_logic_vector(63 downto 0);
-    signal payload_req : out std_logic;
-    constant command   : in  onfi_command_t;
-    constant row_val   : in  std_logic_vector(15 downto 0);
-    constant col_val   : in  std_logic_vector(15 downto 0));
+    signal clk        : in  std_logic;
+    signal header     : out header_in_vector_t;
+    signal header_req : out std_logic;
+    constant command  : in  onfi_command_t;
+    constant row_val  : in  std_logic_vector(15 downto 0);
+    constant col_val  : in  std_logic_vector(15 downto 0));
 
 end package Tb_Utils_Pkg;
 
@@ -143,23 +138,16 @@ package body Tb_Utils_Pkg is
   end procedure send_page;
 
   procedure send_receiver_command(
-    signal clk         : in  std_logic;
-    signal header      : out std_logic_vector(63 downto 0);
-    signal header_req  : out std_logic;
-    signal payload     : out std_logic_vector(63 downto 0);
-    signal payload_req : out std_logic;
-    constant command   : in  onfi_command_t;
-    constant row_val   : in  std_logic_vector(15 downto 0);
-    constant col_val   : in  std_logic_vector(15 downto 0)
+    signal clk        : in  std_logic;
+    signal header     : out header_in_vector_t;
+    signal header_req : out std_logic;
+    constant command  : in  onfi_command_t;
+    constant row_val  : in  std_logic_vector(15 downto 0);
+    constant col_val  : in  std_logic_vector(15 downto 0)
   ) is
-    variable header_v : fsm_header_in_t;
-    variable word_v   : std_logic_vector(63 downto 0) := (others => '0');
+    variable header_v : fsm_header_in_t := vector_to_fsm_header_in((others => '0'));
   begin
     header_v.id       := x"1234";
-    header_v.cmd2     := x"00";
-    header_v.cmd2_en  := '0';
-    header_v.col_cnt  := conv_std_logic_vector(2, 4);
-    header_v.row_cnt  := conv_std_logic_vector(2, 4);
     header_v.data_len := (others => '0');
 
     case command is
@@ -181,10 +169,12 @@ package body Tb_Utils_Pkg is
           severity failure;
     end case;
 
-    word_v(7 downto 0)   := col_val(7 downto 0);
-    word_v(15 downto 8)  := col_val(15 downto 8);
-    word_v(23 downto 16) := row_val(7 downto 0);
-    word_v(31 downto 24) := row_val(15 downto 8);
+    header_v.col_cnt  := conv_std_logic_vector(2, 4);
+    header_v.row_cnt  := conv_std_logic_vector(2, 4);
+    header_v.addr(7 downto 0)   := col_val(7 downto 0);
+    header_v.addr(15 downto 8)  := col_val(15 downto 8);
+    header_v.addr(23 downto 16) := row_val(7 downto 0);
+    header_v.addr(31 downto 24) := row_val(15 downto 8);
 
     wait until falling_edge(clk);
     header_req <= '1';
@@ -195,15 +185,6 @@ package body Tb_Utils_Pkg is
     wait until rising_edge(clk);
     wait until falling_edge(clk);
     header     <= (others => '0');
-
-    payload_req <= '1';
-    wait until rising_edge(clk);
-    wait until falling_edge(clk);
-    payload_req <= '0';
-    payload     <= word_v;
-    wait until rising_edge(clk);
-    wait until falling_edge(clk);
-    payload     <= (others => '0');
 
     -- Give Command_Receiver and Framebuffer time to store the page.
     wait_cycles(clk, 64);
