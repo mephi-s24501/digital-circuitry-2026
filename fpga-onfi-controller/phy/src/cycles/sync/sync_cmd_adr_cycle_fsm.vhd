@@ -1,0 +1,244 @@
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
+
+use work.Onfi_Pkg.all;
+use work.onfi_phy_pkg.all;
+use work.onfi_timings.all;
+
+entity SyncCmdAdrCycleFsm is
+  port (
+    clk_i      : in  std_logic;
+    clk_onfi_i : in  std_logic;
+    rst_ni     : in  std_logic;
+
+    start_i : in  std_logic;
+    cle_i   : in  std_logic;
+    ale_i   : in  std_logic;
+    len_i   : in  std_logic_vector(15 downto 0);
+    done_o  : out std_logic;
+
+    tx_data_i  : in  byte_t;
+    tx_valid_i : in  std_logic;
+    tx_ready_o : out std_logic;
+
+    bus_o : out onfi_bus_sync_t
+  );
+end entity;
+
+architecture rtl of SyncCmdAdrCycleFsm is
+
+  constant C_BUS_IDLE_C : onfi_bus_sync_t := (
+    cle       => '0',
+    ale       => '0',
+    wr        => '1',
+    dq_out_h  => x"FF",
+    dq_out_l  => x"FF",
+    dq_oe     => '0',
+    dqs_out_h => '0',
+    dqs_out_l => '0',
+    dqs_oe    => '0'
+  );
+
+  type fsm_t is (
+    IDLE_STATE,
+    LOAD_STATE,
+    ALIGN_STATE,
+    DRIVE_STATE,
+    HOLD_STATE,
+    GAP_STATE,
+    DONE_STATE
+  );
+  signal state_s : fsm_t;
+
+  signal byte_s       : byte_t;
+  signal bytes_left_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal timer_s      : std_logic_vector(7 downto 0) := (others => '0');
+  signal tx_ready_s   : std_logic;
+  signal done_s       : std_logic;
+
+  signal onfi_meta_s : std_logic;
+  signal onfi_sync_s : std_logic;
+  signal onfi_prev_s : std_logic;
+  signal onfi_tick_cmb_s : std_logic;
+
+  signal tx_fire_cmb_s    : std_logic;
+  signal timer_done_cmb_s : std_logic;
+  signal last_byte_cmb_s  : std_logic;
+  signal zero_len_cmb_s   : std_logic;
+
+begin
+
+  tx_fire_cmb_s    <= tx_valid_i and tx_ready_s;
+  timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
+  last_byte_cmb_s  <= '1' when (bytes_left_s = 1) else '0';
+  zero_len_cmb_s   <= '1' when (len_i = 0) else '0';
+  onfi_tick_cmb_s  <= onfi_sync_s and not onfi_prev_s;
+
+  done_o     <= done_s;
+  tx_ready_o <= tx_ready_s;
+
+  -- Процесс 1. Синхронизация clk_onfi и детект переднего фронта.
+  onfi_edge_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      onfi_meta_s <= '0';
+      onfi_sync_s <= '0';
+      onfi_prev_s <= '0';
+    elsif rising_edge(clk_i) then
+      onfi_meta_s <= clk_onfi_i;
+      onfi_sync_s <= onfi_meta_s;
+      onfi_prev_s <= onfi_sync_s;
+    end if;
+  end process onfi_edge_clock;
+
+  -- Процесс 2. Регистр состояния автомата.
+  fsm : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      state_s <= IDLE_STATE;
+    elsif rising_edge(clk_i) then
+      case state_s is
+        when IDLE_STATE =>
+          if (start_i = '1') then
+            if (zero_len_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= LOAD_STATE;
+            end if;
+          end if;
+
+        when LOAD_STATE =>
+          if (tx_fire_cmb_s = '1') then
+            state_s <= ALIGN_STATE;
+          end if;
+
+        when ALIGN_STATE =>
+          if (onfi_tick_cmb_s = '1') then
+            state_s <= DRIVE_STATE;
+          end if;
+
+        when DRIVE_STATE =>
+          if (onfi_tick_cmb_s = '1') then
+            state_s <= HOLD_STATE;
+          end if;
+
+        when HOLD_STATE =>
+          if (timer_done_cmb_s = '1') then
+            if (last_byte_cmb_s = '1') then
+              state_s <= DONE_STATE;
+            else
+              state_s <= GAP_STATE;
+            end if;
+          end if;
+
+        when GAP_STATE =>
+          if (timer_done_cmb_s = '1') then
+            state_s <= LOAD_STATE;
+          end if;
+
+        when DONE_STATE =>
+          state_s <= IDLE_STATE;
+      end case;
+    end if;
+  end process fsm;
+
+  -- Процесс 3. Захват байта.
+  byte_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      byte_s <= (others => '0');
+    elsif rising_edge(clk_i) then
+      if (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
+        byte_s <= tx_data_i;
+      end if;
+    end if;
+  end process byte_clock;
+
+  -- Процесс 4. Счётчик оставшихся байт.
+  bytes_left_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      bytes_left_s <= (others => '0');
+    elsif rising_edge(clk_i) then
+      if (state_s = IDLE_STATE and start_i = '1') then
+        bytes_left_s <= len_i;
+      elsif (state_s = HOLD_STATE and timer_done_cmb_s = '1' and
+             bytes_left_s > 0) then
+        bytes_left_s <= bytes_left_s - x"0001";
+      end if;
+    end if;
+  end process bytes_left_clock;
+
+  -- Процесс 5. Счётчик HOLD и GAP.
+  timer_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      timer_s <= (others => '0');
+    elsif rising_edge(clk_i) then
+      if timer_s = 0 then
+        if (state_s = DRIVE_STATE and onfi_tick_cmb_s = '1') then
+          timer_s <= conv_std_logic_vector(T_SYNC_HOLD_CYCLES_C - 1, timer_s'length);
+        elsif (state_s = HOLD_STATE and last_byte_cmb_s = '0') then
+          timer_s <= conv_std_logic_vector(T_CAD_CYCLES_C - 1, timer_s'length);
+        end if;
+      else
+        timer_s <= timer_s - 1;
+      end if;
+    end if;
+  end process timer_clock;
+
+  -- Процесс 6. Готовность принять байт.
+  tx_ready_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      tx_ready_s <= '0';
+    elsif rising_edge(clk_i) then
+      if (state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') then
+        tx_ready_s <= '1';
+      elsif (state_s = GAP_STATE and timer_done_cmb_s = '1') then
+        tx_ready_s <= '1';
+      elsif (state_s = LOAD_STATE and tx_fire_cmb_s = '1') then
+        tx_ready_s <= '0';
+      end if;
+    end if;
+  end process tx_ready_clock;
+
+  -- Процесс 7. Импульс завершения.
+  done_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      done_s <= '0';
+    elsif rising_edge(clk_i) then
+      if ((state_s = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
+          (state_s = HOLD_STATE and timer_done_cmb_s = '1' and last_byte_cmb_s = '1')) then
+        done_s <= '1';
+      else
+        done_s <= '0';
+      end if;
+    end if;
+  end process done_clock;
+
+  -- Процесс 8. Формирование шины.
+  -- Комбинационно от state_s: шина должна появиться заранее до falling clk_onfi
+  -- (регистрация CLE/ALE) и сняться после единственного rising clk_onfi, не
+  -- попадая на следующий rising. Раньше регистрация добавляла лишний такт и
+  -- требовала держать шину через период, что давало двойной захват.
+  bus_comb : process (state_s, cle_i, ale_i, byte_s)
+    variable bus_v : onfi_bus_sync_t;
+  begin
+    bus_v := C_BUS_IDLE_C;
+
+    if (state_s = DRIVE_STATE or state_s = HOLD_STATE) then
+      bus_v.cle      := cle_i;
+      bus_v.ale      := ale_i;
+      bus_v.dq_out_h := byte_s;
+      bus_v.dq_out_l := byte_s;
+      bus_v.dq_oe    := '1';
+    end if;
+
+    bus_o <= bus_v;
+  end process bus_comb;
+
+end architecture;

@@ -1,0 +1,28 @@
+allow_no_qsf
+
+rtl=(
+  clock/clock_manager.vhd
+  host_stub.vhd
+  onfi_controller.vhd
+  board_top.vhd
+)
+
+ip=(
+  clock/ip/pll_core.qip
+  clock/ip/pll_core.vhd
+  clock/ip/pll_core.cmp
+  clock/ip/pll_core.ppf
+)
+
+other=(
+  clock/clocks.sdc
+)
+
+tester=(
+  tests/data/*.hex
+  tests/onfi_controller_tester.vhd
+)
+
+bench=(
+  tests/onfi_controller_tb.vhd
+)

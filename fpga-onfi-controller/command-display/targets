@@ -1,0 +1,41 @@
+dependency Font_Memory.vhd Font.mif other
+dependency Font_Memory_syn.v Font.mif other
+
+package=(
+    Command_Display_Pkg.vhd
+)
+
+rtl=(
+    ip/debounce.vhd
+    ip/i2c_master_flow_mmode_behavior.vhd
+
+    Framebuffer.vhd
+    Command_Display.vhd
+    Command_Receiver.vhd
+    Display_Driver.vhd
+)
+
+ip=(
+    ip/Font_Memory.{vhd,qip}
+    ip/Framebuffer_Memory.{vhd,qip}
+    ip/*_syn.v
+)
+
+tester=(
+    test/Tb_Utils_Pkg.vhd
+
+    test/SSD1306_Model.vhd
+    test/I2C_Monitor.vhd
+    test/*_Tester.vhd
+)
+
+bench=(
+    test/Tb_Framebuffer.vhd
+    test/Tb_Display_Driver.vhd
+    test/Tb_Command_Receiver.vhd
+    test/Tb_Command_Display.vhd
+)
+
+other=(
+    Font.mif
+)

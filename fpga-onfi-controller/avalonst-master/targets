@@ -1,0 +1,15 @@
+allow_no_qsf
+
+rtl=(
+  avalon_stream_master.vhd
+)
+
+tester=(
+  avalon_stream_master_tester.vhd
+  avalon_stream_master_fifo_tester.vhd
+)
+
+bench=(
+  avalon_stream_master_tb.vhd
+  avalon_stream_master_fifo_tb.vhd
+)

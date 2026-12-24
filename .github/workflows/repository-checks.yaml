@@ -66,6 +66,7 @@ jobs:
         uses: j178/prek-action@1382ad72dea72f9d53832f2bcb65b3e87a947204 # v3.0.1
         with:
           prek-version: '0.5.5'
+          extra-args: '--all-files --skip vsg'
 
   vsg:
     name: VHDL Style (VSG)
@@ -76,10 +77,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Check VHDL style
+      - name: Install prek
         uses: j178/prek-action@1382ad72dea72f9d53832f2bcb65b3e87a947204 # v3.0.1
         with:
           prek-version: '0.5.5'
-          extra-args: 'vsg --hook-stage manual --all-files'
+          install-only: true
+
+      - name: Check VHDL style
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
+            prek run vsg --hook-stage manual \
+              --from-ref "$BASE_SHA" --to-ref HEAD
+          else
+            prek run vsg --hook-stage manual --all-files
+          fi

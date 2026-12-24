@@ -1,0 +1,10 @@
+allow_no_qsf
+
+rtl=(
+  AvalonStreamInput.vhd
+)
+
+bench=(
+  AvalonStreamInput_tb.vhd
+  AvalonStreamInput_regression_tb.vhd
+)
