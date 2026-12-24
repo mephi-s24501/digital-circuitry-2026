@@ -8,16 +8,16 @@ use work.onfi_fsm_pkg.all;
 -- Верхний уровень задаёт интерфейс и соединяет приём, обмен и публикацию.
 entity onfi_fsm_control is
   generic (
-    -- Фиксированный профиль текущей NAND используется при READ_PARAMETER_PAGE_G = false.
-    PAGE_DATA_BYTES_G    : positive := 16384;
-    PAGES_PER_BLOCK_G    : positive := 512;
-    BLOCKS_PER_LUN_G     : positive := 2192;
-    COL_CYCLES_G         : positive range 1 to 2 := 2;
-    ROW_CYCLES_G         : positive range 1 to 4 := 3;
-    MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023;
+    -- Фиксированный профиль текущей NAND используется при ENABLE_READ_PARAM_PAGE_G = false.
+    PAGE_DATA_BYTES_G     : positive;
+    PAGES_PER_BLOCK_G     : positive;
+    BLOCKS_PER_LUN_G      : positive;
+    COL_CYCLES_G          : positive range 1 to 2; -- TODO: проверить что там реально может быть по спеке ONFI 2.0 для установки корректного range
+    ROW_CYCLES_G          : positive range 1 to 4; -- TODO: проверить что там реально может быть по спеке ONFI 2.0 для установки корректного range
+    MAX_DATA_BYTES_G      : positive range 768 to 1023; -- TODO: проверить что там реально может быть по спеке ONFI 2.0 для установки корректного range
     HDR_OUT_WAIT_CYCLES_G : positive;
-    RDATA_WAIT_CYCLES_G  : positive;
-    READ_PARAMETER_PAGE_G : boolean := false
+    RDATA_WAIT_CYCLES_G   : positive;
+    ENABLE_READ_PARAM_PAGE_G : boolean := true
   );
   port (
     clk_i               : in  std_logic;
@@ -136,7 +136,7 @@ begin
   -- Exchange использует те же внутренние сигналы для связи с intake и publish.
   u_exchange : entity work.onfi_exchange
     generic map (
-      READ_PARAMETER_PAGE_G => READ_PARAMETER_PAGE_G,
+      ENABLE_READ_PARAM_PAGE_G => ENABLE_READ_PARAM_PAGE_G,
       PAGE_DATA_BYTES_G => PAGE_DATA_BYTES_G,
       PAGES_PER_BLOCK_G => PAGES_PER_BLOCK_G,
       BLOCKS_PER_LUN_G => BLOCKS_PER_LUN_G,

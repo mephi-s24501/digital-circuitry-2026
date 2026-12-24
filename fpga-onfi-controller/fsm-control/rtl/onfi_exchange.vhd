@@ -9,15 +9,15 @@ use work.onfi_fsm_pkg.all;
 -- Порты _i — входы, _o — выходы; rst_ni активен при нуле.
 entity onfi_exchange is
   generic (
-    READ_PARAMETER_PAGE_G : boolean;
-    PAGE_DATA_BYTES_G    : positive;
-    PAGES_PER_BLOCK_G    : positive;
-    BLOCKS_PER_LUN_G     : positive;
-    COL_CYCLES_G         : positive range 1 to 2;
-    ROW_CYCLES_G         : positive range 1 to 4;
-    MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023;
+    ENABLE_READ_PARAM_PAGE_G : boolean;
+    PAGE_DATA_BYTES_G     : positive;
+    PAGES_PER_BLOCK_G     : positive;
+    BLOCKS_PER_LUN_G      : positive;
+    COL_CYCLES_G          : positive range 1 to 2;
+    ROW_CYCLES_G          : positive range 1 to 4;
+    MAX_DATA_BYTES_G      : positive range 768 to 1023 := 1023;
     HDR_OUT_WAIT_CYCLES_G : positive;
-    RDATA_WAIT_CYCLES_G  : positive
+    RDATA_WAIT_CYCLES_G   : positive
   );
   port (
     clk_i               : in  std_logic;
@@ -129,7 +129,7 @@ begin
   -- Соседние этапы передают данные на фронте при одновременных valid и ready.
   request_ready_o <= '1' when exchange_state_r = wait_request else '0';
   startup_done_o <= startup_done_r;
-  read_geometry : if READ_PARAMETER_PAGE_G generate
+  read_geometry : if ENABLE_READ_PARAM_PAGE_G generate
     signal parameter_start_s : std_logic;
     signal parameter_word_valid_s : std_logic;
   begin
@@ -155,7 +155,7 @@ begin
       );
   end generate read_geometry;
 
-  fixed_geometry : if not READ_PARAMETER_PAGE_G generate
+  fixed_geometry : if not ENABLE_READ_PARAM_PAGE_G generate
     parameter_valid_s <= '0';
     geometry_page_o <= conv_std_logic_vector(PAGE_DATA_BYTES_G, geometry_page_o'length);
     geometry_pages_o <= conv_std_logic_vector(PAGES_PER_BLOCK_G, geometry_pages_o'length);
@@ -390,12 +390,12 @@ begin
         if startup_done_r = '0' then
           if error_code_r /= SUCCESS_C then
             exchange_state_nr <= startup_failed;
-          elsif READ_PARAMETER_PAGE_G and parameter_phase_r = '0' then
+          elsif ENABLE_READ_PARAM_PAGE_G and parameter_phase_r = '0' then
             parameter_phase_nr <= '1';
             active_header_nr <= STARTUP_PARAMETER_HEADER_C;
             expected_bytes_nr <= conv_std_logic_vector(768, expected_bytes_nr'length);
             exchange_state_nr <= send_header;
-          elsif not READ_PARAMETER_PAGE_G or parameter_valid_s = '1' then
+          elsif not ENABLE_READ_PARAM_PAGE_G or parameter_valid_s = '1' then
             startup_done_nr <= '1';
             exchange_state_nr <= wait_request;
           else
