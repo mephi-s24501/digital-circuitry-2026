@@ -8,28 +8,37 @@ use work.onfi_phy_pkg.all;
 
 entity CycleSync is
   port (
-    clk_i      : in  std_logic;  -- clk_logic (100 МГц)
-    clk_onfi_i : in  std_logic;  -- опорный меандр NAND CLK 10 МГц (не такт) для sync-автоматов
-    rst_ni     : in  std_logic;
+    clk_i  : in  std_logic;  -- clk_logic (100 МГц)
+    rst_ni : in  std_logic;
 
     req_i : in  onfi_cycle_req_t;
     rsp_o : out onfi_cycle_rsp_t;
     bus_o : out onfi_bus_sync_t;
 
-    -- Передача байт для CMD/ADDR/DIN.
+    -- Передача байт для CMD/ADDR.
     tx_data_i  : in  byte_t;
     tx_valid_i : in  std_logic;
     tx_ready_o : out std_logic;
 
-    -- Приём байт для DOUT.
-    rx_data_o  : out byte_t;
-    rx_valid_o : out std_logic;
-    rx_ready_i : in  std_logic;
+    -- Двухбайтовый поток payload для sync DIN.
+    din_data0_i      : in  byte_t;
+    din_data1_i      : in  byte_t;
+    din_byte_valid_i : in  std_logic;
+    din_pair_valid_i : in  std_logic;
+    din_byte_ready_o : out std_logic;
+    din_pair_ready_o : out std_logic;
+
+    -- Приём payload для sync DOUT: пара или одиночный байт.
+    dout_data0_o      : out byte_t;
+    dout_data1_o      : out byte_t;
+    dout_byte_valid_o : out std_logic;
+    dout_pair_valid_o : out std_logic;
+    dout_byte_ready_i : in  std_logic;
+    dout_pair_ready_i : in  std_logic;
 
     -- DQ/DQS, защёлкнутые на clk_logic (oversampling).
     dq_in_h_i : in  byte_t;
-    dq_in_l_i : in  byte_t;
-    dqs_in_i  : in  std_logic
+    dq_in_l_i : in  byte_t
   );
 end entity;
 
@@ -85,13 +94,18 @@ architecture rtl of CycleSync is
   signal done_idle_s    : std_logic;
 
   signal tx_ready_cmd_adr_s : std_logic;
-  signal tx_ready_din_s     : std_logic;
+  signal din_byte_ready_s   : std_logic;
+  signal din_pair_ready_s   : std_logic;
   signal error_din_s        : std_logic;
 
-  signal rx_data_dout_s  : byte_t;
-  signal rx_valid_dout_s : std_logic;
-  signal error_dout_s    : std_logic;
-  signal bytes_dout_s    : std_logic_vector(15 downto 0) := (others => '0');
+  signal dout_data0_s      : byte_t;
+  signal dout_data1_s      : byte_t;
+  signal dout_byte_valid_s : std_logic;
+  signal dout_pair_valid_s : std_logic;
+  signal dout_byte_ready_s : std_logic;
+  signal dout_pair_ready_s : std_logic;
+  signal error_dout_s      : std_logic;
+  signal bytes_dout_s      : std_logic_vector(15 downto 0) := (others => '0');
 
   signal active_cmd_adr_cmb_s : std_logic;
   signal active_din_cmb_s     : std_logic;
@@ -147,13 +161,16 @@ begin
            bus_idle_s    when active_idle_cmb_s = '1' else
            C_BUS_IDLE_C;
 
-  tx_ready_o <= tx_ready_cmd_adr_s when active_cmd_adr_cmb_s = '1' else
-                tx_ready_din_s     when active_din_cmb_s = '1' else
-                '0';
+  tx_ready_o <= tx_ready_cmd_adr_s when active_cmd_adr_cmb_s = '1' else '0';
+  din_byte_ready_o <= din_byte_ready_s;
+  din_pair_ready_o <= din_pair_ready_s;
 
-  rx_valid_o <= rx_valid_dout_s when active_dout_cmb_s = '1' else '0';
-  rx_data_o  <= rx_data_dout_s  when active_dout_cmb_s = '1'
-                else (others => '0');
+  dout_data0_o      <= dout_data0_s      when active_dout_cmb_s = '1' else (others => '0');
+  dout_data1_o      <= dout_data1_s      when active_dout_cmb_s = '1' else (others => '0');
+  dout_byte_valid_o <= dout_byte_valid_s when active_dout_cmb_s = '1' else '0';
+  dout_pair_valid_o <= dout_pair_valid_s when active_dout_cmb_s = '1' else '0';
+  dout_byte_ready_s <= dout_byte_ready_i when active_dout_cmb_s = '1' else '0';
+  dout_pair_ready_s <= dout_pair_ready_i when active_dout_cmb_s = '1' else '0';
 
   -- Процесс 1. Регистр состояния диспетчера.
   fsm : process (clk_i, rst_ni) is
@@ -255,7 +272,6 @@ begin
   cmd_adr_inst : entity work.SyncCmdAdrCycleFsm
     port map (
       clk_i      => clk_i,
-      clk_onfi_i => clk_onfi_i,
       rst_ni     => rst_ni,
       start_i    => start_cmd_adr_s,
       cle_i      => cle_cmb_s,
@@ -270,38 +286,41 @@ begin
 
   din_inst : entity work.SyncDinCycleFsm
     port map (
-      clk_i      => clk_i,
-      clk_onfi_i => clk_onfi_i,
-      rst_ni     => rst_ni,
-      start_i    => start_din_s,
-      len_i      => len_r,
-      repeat_i   => repeat_r,
-      done_o     => done_din_s,
-      error_o    => error_din_s,
-      tx_data_i  => tx_data_i,
-      tx_valid_i => tx_valid_i,
-      tx_ready_o => tx_ready_din_s,
-      bus_o      => bus_din_s
+      clk_i        => clk_i,
+      rst_ni       => rst_ni,
+      start_i      => start_din_s,
+      len_i        => len_r,
+      repeat_i     => repeat_r,
+      done_o       => done_din_s,
+      error_o      => error_din_s,
+      data0_i      => din_data0_i,
+      data1_i      => din_data1_i,
+      byte_valid_i => din_byte_valid_i,
+      pair_valid_i => din_pair_valid_i,
+      byte_ready_o => din_byte_ready_s,
+      pair_ready_o => din_pair_ready_s,
+      bus_o        => bus_din_s
     );
 
   dout_inst : entity work.SyncDoutCycleFsm
     port map (
-      clk_i        => clk_i,
-      clk_onfi_i   => clk_onfi_i,
-      rst_ni       => rst_ni,
-      start_i      => start_dout_s,
-      len_i        => len_r,
-      repeat_i     => repeat_r,
-      done_o       => done_dout_s,
-      error_o      => error_dout_s,
-      bytes_done_o => bytes_dout_s,
-      rx_data_o    => rx_data_dout_s,
-      rx_valid_o   => rx_valid_dout_s,
-      rx_ready_i   => rx_ready_i,
-      dq_in_h_i    => dq_in_h_i,
-      dq_in_l_i    => dq_in_l_i,
-      dqs_in_i     => dqs_in_i,
-      bus_o        => bus_dout_s
+      clk_i         => clk_i,
+      rst_ni        => rst_ni,
+      start_i       => start_dout_s,
+      len_i         => len_r,
+      repeat_i      => repeat_r,
+      done_o        => done_dout_s,
+      error_o       => error_dout_s,
+      bytes_done_o  => bytes_dout_s,
+      data0_o       => dout_data0_s,
+      data1_o       => dout_data1_s,
+      byte_valid_o  => dout_byte_valid_s,
+      pair_valid_o  => dout_pair_valid_s,
+      byte_ready_i  => dout_byte_ready_s,
+      pair_ready_i  => dout_pair_ready_s,
+      dq_in_h_i     => dq_in_h_i,
+      dq_in_l_i     => dq_in_l_i,
+      bus_o         => bus_dout_s
     );
 
   idle_inst : entity work.SyncIdleCycleFsm
