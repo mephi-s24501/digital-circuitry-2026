@@ -12,7 +12,7 @@ entity onfi_fsm_control is
     PAGE_DATA_BYTES_G     : positive;
     PAGES_PER_BLOCK_G     : positive;
     BLOCKS_PER_LUN_G      : positive;
-    COL_CYCLES_G          : positive range 1 to 2; -- TODO: проверить что там реально может быть по спеке ONFI 2.0 для установки корректного range
+    COL_CYCLES_G          : positive range 1 to 4; -- TODO: проверить что там реально может быть по спеке ONFI 2.0 для установки корректного range
     ROW_CYCLES_G          : positive range 1 to 4; -- TODO: проверить что там реально может быть по спеке ONFI 2.0 для установки корректного range
     MAX_DATA_BYTES_G      : positive range 768 to 1023; -- TODO: проверить что там реально может быть по спеке ONFI 2.0 для установки корректного range
     HDR_OUT_WAIT_CYCLES_G : positive;

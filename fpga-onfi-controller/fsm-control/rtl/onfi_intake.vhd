@@ -142,7 +142,7 @@ architecture rtl of onfi_intake is
   signal page_shift_s : std_logic_vector(4 downto 0);
   signal lun_pages_s : std_logic_vector(63 downto 0);
   signal block_mask_s : std_logic_vector(47 downto 0);
-  signal col_count_s : std_logic_vector(1 downto 0);
+  signal col_count_s : std_logic_vector(2 downto 0);
   signal row_count_s : std_logic_vector(2 downto 0);
   signal next_intake_index_s : std_logic_vector(counter_width(DATA_WORDS_C - 1) downto 0);
   signal remaining_s : request_length_vector_t;
@@ -186,9 +186,9 @@ begin
   lun_pages_s <= geometry_pages_i * geometry_blocks_i;
   block_mask_s <= (x"0000" & geometry_pages_i) - 1;
   with intake_request_r.command select col_count_s <=
-    geometry_col_i(1 downto 0) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_CHANGE_READ_COLUMN,
-    "01" when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES,
-    "00" when others;
+    geometry_col_i(2 downto 0) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_CHANGE_READ_COLUMN,
+    "001" when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES,
+    "000" when others;
   with intake_request_r.command select row_count_s <=
     geometry_row_i(2 downto 0) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
     "000" when others;
@@ -315,7 +315,7 @@ begin
         phy_address_v := (others => '0');
         case intake_request_r.command is
           when ONFI_READ | ONFI_PAGE_PROGRAM =>
-            for i in 0 to 1 loop
+            for i in 0 to 3 loop
               if i < conv_integer(geometry_col_i) then
                 phy_address_v(i * 8 + 7 downto i * 8) := column_s(i * 8 + 7 downto i * 8);
               end if;
@@ -333,7 +333,7 @@ begin
               end if;
             end loop;
           when ONFI_CHANGE_READ_COLUMN =>
-            for i in 0 to 1 loop
+            for i in 0 to 3 loop
               if i < conv_integer(geometry_col_i) then
                 phy_address_v(i * 8 + 7 downto i * 8) := address_s(i * 8 + 7 downto i * 8);
               end if;

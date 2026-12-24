@@ -7,6 +7,8 @@ use work.onfi_test_pages.all;
 
 entity tb_onfi_fsm_large_geometry is
   generic (
+    COL_CYCLES_TEST_G : positive range 2 to 4 := 2;
+    ROW_CYCLES_TEST_G : positive range 1 to 4 := 3;
     FULL_RANGE_G : boolean := false;
     READ_PARAMETER_PAGE_G : boolean := true
   );
@@ -76,8 +78,8 @@ begin
       PAGE_DATA_BYTES_G => 16384,
       PAGES_PER_BLOCK_G => 512,
       BLOCKS_PER_LUN_G => 2192,
-      COL_CYCLES_G => 2,
-      ROW_CYCLES_G => 3,
+      COL_CYCLES_G => COL_CYCLES_TEST_G,
+      ROW_CYCLES_G => ROW_CYCLES_TEST_G,
       MAX_DATA_BYTES_G => 1023,
       HDR_OUT_WAIT_CYCLES_G => 32,
       RDATA_WAIT_CYCLES_G => 4
@@ -183,6 +185,19 @@ begin
         report "Unexpected PHY header " & to_hstring(hdr_s) severity failure;
     end procedure;
 
+    procedure expect_wide_header(cmd1, cmd2 : byte_t; cmd2_en : std_logic;
+                                 col, row : natural; address : word_t) is
+      variable hdr_v : fsm_header_in_t;
+    begin
+      wait until rising_edge(clk_s) and writes_s /= "00000";
+      assert writes_s = "01000" report "Expected PHY header" severity failure;
+      hdr_v := vector_to_fsm_header_in(hdr_s);
+      assert hdr_v.cmd1 = cmd1 and hdr_v.cmd2 = cmd2 and hdr_v.cmd2_en = cmd2_en and
+             hdr_v.col_cnt = conv_std_logic_vector(col, 4) and
+             hdr_v.row_cnt = conv_std_logic_vector(row, 4) and hdr_v.addr = address
+        report "Incorrect wide PHY address descriptor" severity failure;
+    end procedure;
+
     procedure program_done(id : std_logic_vector(15 downto 0)) is
     begin
       complete(x"000000000000" & id);
@@ -252,7 +267,11 @@ begin
       expect_header(x"0006000000EC0000");
       complete(x"0000000006000000");
       for i in 0 to 95 loop
-        if FULL_RANGE_G then
+        if COL_CYCLES_TEST_G = 3 then
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_COL3_ROW4_C(i mod 32));
+        elsif COL_CYCLES_TEST_G = 4 then
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_COL4_ROW4_C(i mod 32));
+        elsif FULL_RANGE_G then
           pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_3_C(i mod 32));
         else
           pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_1_C(i mod 32));
@@ -263,7 +282,36 @@ begin
       quiet(40);
     end if;
 
-    if FULL_RANGE_G and READ_PARAMETER_PAGE_G then
+    if COL_CYCLES_TEST_G > 2 then
+      -- ROW = 040000h, COLUMN = 1234h. Extra column bytes must be zero.
+      command(x"00", x"4001", 1, x"000100001234");
+      if COL_CYCLES_TEST_G = 3 then
+        expect_wide_header(x"00", x"30", '1', 3, 4, x"0000040000001234");
+      else
+        expect_wide_header(x"00", x"30", '1', 4, 4, x"0004000000001234");
+      end if;
+      successful_read(x"4001", 1, x"00000000000000A1", x"0000000001400100");
+      command(x"05", x"4003", 1, x"000000001234");
+      expect_wide_header(x"05", x"E0", '1', COL_CYCLES_TEST_G, 0, x"0000000000001234");
+      successful_read(x"4003", 1, x"00000000000000A2", x"0000000001400305");
+      command(x"80", x"4002", 1, x"000100001234");
+      pop(wdata_s, wdata_empty_s, wdata_rd_s, x"000000000000005A");
+      expect("10000", payload_s, x"000000000000005A");
+      if COL_CYCLES_TEST_G = 3 then
+        expect_wide_header(x"80", x"10", '1', 3, 4, x"0000040000001234");
+      else
+        expect_wide_header(x"80", x"10", '1', 4, 4, x"0004000000001234");
+      end if;
+      program_done(x"4002");
+      command(x"60", x"4004", 0, x"000100000000");
+      expect_wide_header(x"60", x"D0", '1', 0, 4, x"0000000000040000");
+      complete(x"0000000000004004");
+      expect_header(x"0000020000704004");
+      complete(x"0000000000024004");
+      pop(rdata_s, rdata_empty_s, rdata_rd_s, x"0000000000000040");
+      expect("00010", resp_s, x"0000000000400460");
+      expect("00010", resp_s, x"00000000FFFF4000");
+    elsif FULL_RANGE_G and READ_PARAMETER_PAGE_G then
       -- При максимально представимой геометрии проверяем 48-й бит адреса и верхнюю границу.
       command(x"00", x"2001", 1, x"800000000000");
       expect_header(x"0000028530002001", x"0000800000000000");

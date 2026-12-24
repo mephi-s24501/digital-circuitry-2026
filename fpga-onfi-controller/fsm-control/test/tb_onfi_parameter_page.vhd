@@ -142,6 +142,25 @@ architecture sim of tb_onfi_parameter_page is
     30 => x"0000000000000000",
     31 => x"73B0000000000000"
   );
+  function with_cycles(col_row : std_logic_vector(7 downto 0); crc : std_logic_vector(15 downto 0)) return words_t is
+    variable result_v : words_t := PAGE_1_C;
+  begin
+    result_v(12)(47 downto 40) := col_row;
+    result_v(31)(63 downto 48) := crc;
+    return result_v;
+  end function;
+  constant PAGE_COL3_ROW4_C : words_t := with_cycles(x"34", x"6E05");
+  constant PAGE_COL4_ROW4_C : words_t := with_cycles(x"44", x"BA20");
+  constant PAGE_COL5_ROW4_C : words_t := with_cycles(x"54", x"90F7");
+  function with_page_size(page_size : std_logic_vector(31 downto 0); crc : std_logic_vector(15 downto 0)) return words_t is
+    variable result_v : words_t := PAGE_COL4_ROW4_C;
+  begin
+    result_v(10)(31 downto 0) := page_size;
+    result_v(31)(63 downto 48) := crc;
+    return result_v;
+  end function;
+  constant PAGE_MAX_C : words_t := with_page_size(x"00010000", x"8B11");
+  constant PAGE_TOO_LARGE_C : words_t := with_page_size(x"00020000", x"2DB7");
   signal clk_s : std_logic := '0';
   signal rst_n_s : std_logic := '0';
   signal start_s : std_logic := '0';
@@ -202,6 +221,14 @@ begin
     feed(PAGE_1_C, false, '1');
     assert page_s = x"00004000" and pages_s = x"00000200" and blocks_s = x"00000890" and
            col_s = x"2" and row_s = x"3" report "Large geometry mismatch" severity failure;
+    feed(PAGE_COL3_ROW4_C, false, '1');
+    assert col_s = x"3" and row_s = x"4" report "COL=3 ROW=4 rejected" severity failure;
+    feed(PAGE_COL4_ROW4_C, false, '1');
+    assert col_s = x"4" and row_s = x"4" report "COL=4 ROW=4 rejected" severity failure;
+    feed(PAGE_COL5_ROW4_C, false, '0');
+    feed(PAGE_MAX_C, false, '1');
+    assert page_s = x"00010000" and col_s = x"4" report "Maximum page rejected" severity failure;
+    feed(PAGE_TOO_LARGE_C, false, '0');
     feed(PAGE_0_C, true, '0');
     feed(PAGE_0_C, false, '0', true);
     -- Общий сброс во время получения страницы очищает результат и индекс.

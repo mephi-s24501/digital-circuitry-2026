@@ -13,7 +13,7 @@ entity onfi_exchange is
     PAGE_DATA_BYTES_G     : positive;
     PAGES_PER_BLOCK_G     : positive;
     BLOCKS_PER_LUN_G      : positive;
-    COL_CYCLES_G          : positive range 1 to 2;
+    COL_CYCLES_G          : positive range 1 to 4;
     ROW_CYCLES_G          : positive range 1 to 4;
     MAX_DATA_BYTES_G      : positive range 768 to 1023 := 1023;
     HDR_OUT_WAIT_CYCLES_G : positive;
@@ -156,6 +156,24 @@ begin
   end generate read_geometry;
 
   fixed_geometry : if not ENABLE_READ_PARAM_PAGE_G generate
+    constant FIXED_PAGE_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(PAGE_DATA_BYTES_G, 32);
+    constant FIXED_PAGES_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(PAGES_PER_BLOCK_G, 32);
+    constant FIXED_BLOCKS_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(BLOCKS_PER_LUN_G, 32);
+    constant FIXED_LUN_PAGES_C : std_logic_vector(63 downto 0) := FIXED_PAGES_C * FIXED_BLOCKS_C;
+    constant FIXED_ROW_LIMIT_C : std_logic_vector(63 downto 0) :=
+      shl(conv_std_logic_vector(1, 64), conv_std_logic_vector(8 * ROW_CYCLES_G, 8));
+    constant FIXED_LUN_BYTES_C : std_logic_vector(95 downto 0) := FIXED_LUN_PAGES_C * FIXED_PAGE_C;
+    constant LINEAR_LIMIT_C : std_logic_vector(95 downto 0) := (48 => '1', others => '0');
+  begin
+    assert PAGE_DATA_BYTES_G >= 512 and PAGE_DATA_BYTES_G <= 65536 and
+           (FIXED_PAGE_C and (FIXED_PAGE_C - 1)) = 0
+      report "Fixed geometry: page size must be a power of two in 512..65536" severity failure;
+    assert COL_CYCLES_G > 1
+      report "Fixed geometry: one column cycle cannot address a page of at least 512 bytes" severity failure;
+    assert PAGES_PER_BLOCK_G >= 32 and (FIXED_PAGES_C and (FIXED_PAGES_C - 1)) = 0
+      report "Fixed geometry: pages per block must be a power of two and at least 32" severity failure;
+    assert FIXED_LUN_PAGES_C <= FIXED_ROW_LIMIT_C and FIXED_LUN_BYTES_C <= LINEAR_LIMIT_C
+      report "Fixed geometry does not fit the row cycles or 48-bit address" severity failure;
     parameter_valid_s <= '0';
     geometry_page_o <= conv_std_logic_vector(PAGE_DATA_BYTES_G, geometry_page_o'length);
     geometry_pages_o <= conv_std_logic_vector(PAGES_PER_BLOCK_G, geometry_pages_o'length);
