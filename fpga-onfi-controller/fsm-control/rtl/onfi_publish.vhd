@@ -51,9 +51,6 @@ architecture rtl of onfi_publish is
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   constant BANK_OFFSET_C : std_logic_vector(result_rd_addr_o'range) :=
     conv_std_logic_vector(DATA_WORDS_C, result_rd_addr_o'length);
-  -- RESULT в WORD_1: успех или ошибка, обнаруженная FSM/PHY.
-  constant RESULT_SUCCESS_C : byte_t := x"00";
-  constant RESULT_FSM_ERROR_C : byte_t := x"03";
   -- Перечисляем допустимые состояния автомата публикации.
   type publish_state_t is (wait_result, write_data, write_word_0, write_word_1);
   -- _s — вычисляемый сигнал; _r — значение регистра; _nr — его следующее значение.
