@@ -173,7 +173,7 @@ package Onfi_Pkg is
   -- Response WORD1 (normal/FSM): RESULT[7:0], NAND_SR[15:8], FIRST_MASK[23:16], LAST_MASK[31:24], RSV[63:32].
   --
   -- Values of RESULT in normal and FSM error responses; distinct from ERROR_CODE.
-  constant RESULT_SUCCESS_C   : byte_t := x"00";
+  constant RESULT_FSM_SUCCESS_C   : byte_t := x"00";
   constant RESULT_FSM_ERROR_C : byte_t := x"03";
   --
   -- For Slave errors, WORD1 is passed through unchanged.
