@@ -190,9 +190,12 @@ PHY подтверждает переход только после выполн
 [Generic],
 [Допустимое значение],
 [Назначение],
+[#text(font: "Consolas", size: 0.85em)[READ\_PARAMETER\_PAGE\_G]],
+[false по умолчанию],
+[При true FSM определяет геометрию через Parameter Page после Reset],
 [#text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES\_G], #text(font: "Consolas", size: 0.85em)[PAGES\_PER\_BLOCK\_G], #text(font: "Consolas", size: 0.85em)[BLOCKS\_PER\_LUN\_G], #text(font: "Consolas", size: 0.85em)[COL\_CYCLES\_G], #text(font: "Consolas", size: 0.85em)[ROW\_CYCLES\_G]],
-[Сохранены для совместимости],
-[Не задают геометрию: FSM получает её из Parameter Page при запуске],
+[16384, 512, 2192, 2, 3 по умолчанию],
+[Фиксированный профиль текущей NAND при READ\_PARAMETER\_PAGE\_G = false],
 [#text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G]],
 [768…1023, по умолчанию 1023],
 [Максимальная нагрузка запроса или ответа],
@@ -206,7 +209,7 @@ PHY подтверждает переход только после выполн
 ]
 #set par(first-line-indent: (amount: 1.5cm, all: true))
 
-При инициализации FSM проверяет сигнатуру #text(font: "Consolas", size: 0.85em)[ONFI] и CRC каждой из трёх
+При включённом чтении Parameter Page FSM проверяет сигнатуру #text(font: "Consolas", size: 0.85em)[ONFI] и CRC каждой из трёх
 256-байтных копий Parameter Page. Используется первая копия, прошедшая
 проверки целостности и поддерживаемой геометрии. CRC-16 вычисляется по байтам
 0–253 с начальным значением #text(font: "Consolas", size: 0.85em)[4F4Eh] и полиномом #text(font: "Consolas", size: 0.85em)[8005h], результат сравнивается
@@ -612,8 +615,8 @@ stateDiagram-v2
   WAIT_COMPLETION --> FINISH_COMMAND: Истёк предел ожидания HDR_OUT
   READ_RESULT_DATA --> FINISH_COMMAND: Последнее слово RDATA прочитано
   READ_RESULT_DATA --> FINISH_COMMAND: Истёк предел ожидания очередного слова RDATA
-  FINISH_COMMAND --> SEND_HEADER: Стартовый Reset завершён; читать Parameter Page
-  FINISH_COMMAND --> WAIT_REQUEST: Parameter Page проверена
+  FINISH_COMMAND --> SEND_HEADER: Стартовый Reset завершён, чтение Parameter Page включено
+  FINISH_COMMAND --> WAIT_REQUEST: Reset завершён и выбран фиксированный профиль или проверена Parameter Page
   FINISH_COMMAND --> STARTUP_FAILED: Ошибка инициализации
   FINISH_COMMAND --> SEND_HEADER: Program или Erase завершён, нужен Read Status
   FINISH_COMMAND --> RESULT_READY: Результат исходного запроса определён
@@ -646,9 +649,9 @@ stateDiagram-v2
 
 При общем сбросе FSM снимает запросы чтения и записи, очищает счётчики, буферы этапов и состояние восстановления. Интеграция одновременно сбрасывает связанные FIFO, PHY, Slave и Master. Прерванные транзакции отбрасываются. Интеграция обеспечивает безопасное снятие сброса в каждом домене. При передаче стартового Reset PHY должен выдержать #text(font: "Consolas", size: 0.85em)[tCS] от спада #text(font: "Consolas", size: 0.85em)[CE\#] до фронта #text(font: "Consolas", size: 0.85em)[WE\#].
 
-После снятия #text(font: "Consolas", size: 0.85em)[rst\_ni] FSM записывает в #text(font: "Consolas", size: 0.85em)[HDR\_IN] внутренний Reset #text(font: "Consolas", size: 0.85em)[FFh] с #text(font: "Consolas", size: 0.85em)[ID = 0000h] и ожидает корректное завершение без данных. Затем она отправляет внутренний Read Parameter Page #text(font: "Consolas", size: 0.85em)[ECh] с тем же ID и длиной 768 байт. Полученные три копии проверяются по сигнатуре, CRC-16 ONFI и поддерживаемой геометрии; первая корректная копия сохраняется в регистрах. Ответы на эти внутренние команды в Avalon-ST не формируются.
+После снятия #text(font: "Consolas", size: 0.85em)[rst\_ni] FSM записывает в #text(font: "Consolas", size: 0.85em)[HDR\_IN] внутренний Reset #text(font: "Consolas", size: 0.85em)[FFh] с #text(font: "Consolas", size: 0.85em)[ID = 0000h] и ожидает корректное завершение без данных. При выключенном чтении Parameter Page FSM сразу после успешного Reset начинает принимать запросы с фиксированной геометрией. При включённом чтении FSM отправляет Read Parameter Page ECh с тем же ID и длиной 768 байт и ждёт выбора корректной копии. Ответы на эти внутренние команды в Avalon-ST не формируются.
 
-FSM начинает чтение #text(font: "Consolas", size: 0.85em)[REQ\_HDR] только после получения всех 768 байтов и выбора корректной копии. При ошибке PHY, нарушении контракта, таймауте или отсутствии пригодной копии запросы остаются во входных FIFO до общего сброса. Повтор выполняется после общего сброса. Обычные пределы #text(font: "Consolas", size: 0.85em)[HDR\_OUT\_WAIT\_CYCLES\_G] и #text(font: "Consolas", size: 0.85em)[RDATA\_WAIT\_CYCLES\_G] действуют для каждой внутренней команды; время ожидания готовности NAND задаёт PHY. Хосту доступен ID #text(font: "Consolas", size: 0.85em)[0000h] после инициализации.
+При ошибке стартового Reset или включённого чтения Parameter Page запросы остаются во входных FIFO до общего сброса. Для каждой внутренней команды действуют настроенные пределы ожидания заголовка и данных. Время ожидания готовности NAND задаёт PHY. Хосту доступен ID 0000h после инициализации. Generic управляет только стартовым чтением.
 
 == Проверочный пример Page Program <page-program>
 

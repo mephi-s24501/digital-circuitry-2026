@@ -157,6 +157,7 @@ begin
 
   dut : entity work.onfi_fsm_control
     generic map (
+      READ_PARAMETER_PAGE_G => false,
       PAGE_DATA_BYTES_G => 16384,
       PAGES_PER_BLOCK_G => 512,
       BLOCKS_PER_LUN_G => 2192,

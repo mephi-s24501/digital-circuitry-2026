@@ -21,3 +21,4 @@ ghdl -r --std=08 -fsynopsys tb_onfi_fsm_control --assert-level=error --ieee-asse
 ghdl -r --std=08 -fsynopsys tb_onfi_fsm_control -gMAX_DATA_BYTES_G=768 --assert-level=error --ieee-asserts=disable-at-0
 ghdl -r --std=08 -fsynopsys tb_onfi_fsm_large_geometry --assert-level=error --ieee-asserts=disable-at-0
 ghdl -r --std=08 -fsynopsys tb_onfi_fsm_large_geometry -gFULL_RANGE_G=true --assert-level=error --ieee-asserts=disable-at-0
+ghdl -r --std=08 -fsynopsys tb_onfi_fsm_large_geometry -gREAD_PARAMETER_PAGE_G=false --assert-level=error --ieee-asserts=disable-at-0

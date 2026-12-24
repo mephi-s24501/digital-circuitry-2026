@@ -7,7 +7,8 @@ use work.onfi_test_pages.all;
 
 entity tb_onfi_fsm_large_geometry is
   generic (
-    FULL_RANGE_G : boolean := false
+    FULL_RANGE_G : boolean := false;
+    READ_PARAMETER_PAGE_G : boolean := true
   );
 end entity;
 
@@ -71,10 +72,7 @@ begin
 
   dut : entity work.onfi_fsm_control
     generic map (
-      PAGE_DATA_BYTES_G => 2048,
-      PAGES_PER_BLOCK_G => 64,
-      BLOCKS_PER_LUN_G => 1024,
-      ROW_CYCLES_G => 3,
+      READ_PARAMETER_PAGE_G => READ_PARAMETER_PAGE_G,
       MAX_DATA_BYTES_G => 1023,
       HDR_OUT_WAIT_CYCLES_G => 32,
       RDATA_WAIT_CYCLES_G => 4
@@ -245,17 +243,22 @@ begin
     rst_n_s <= '1';
     expect_header(x"0000000000FF0000");
     complete(x"0000000000000000");
-    expect_header(x"0006000000EC0000");
-    complete(x"0000000006000000");
-    for i in 0 to 95 loop
-      if FULL_RANGE_G then
-        pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_3_C(i mod 32));
-      else
-        pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_1_C(i mod 32));
-      end if;
-    end loop;
+    if READ_PARAMETER_PAGE_G then
+      expect_header(x"0006000000EC0000");
+      complete(x"0000000006000000");
+      for i in 0 to 95 loop
+        if FULL_RANGE_G then
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_3_C(i mod 32));
+        else
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_1_C(i mod 32));
+        end if;
+      end loop;
+    else
+      -- Даже после интервала ожидания HDR_OUT нет стартовой команды ECh.
+      quiet(40);
+    end if;
 
-    if FULL_RANGE_G then
+    if FULL_RANGE_G and READ_PARAMETER_PAGE_G then
       -- При максимально представимой геометрии проверяем 48-й бит адреса и верхнюю границу.
       command(x"00", x"2001", 1, x"800000000000");
       expect_header(x"0000028530002001", x"0000800000000000");
@@ -323,7 +326,8 @@ begin
 
     end if;
 
-    report "PASS: 48-bit NAND address and large geometry" severity note;
+    report "PASS: 48-bit NAND address and large geometry, READ_PARAMETER_PAGE_G = " &
+           boolean'image(READ_PARAMETER_PAGE_G) severity note;
     std.env.finish;
   end process stimulus;
 end architecture sim;
