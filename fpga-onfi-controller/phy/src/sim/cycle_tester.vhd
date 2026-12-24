@@ -45,13 +45,19 @@ entity CycleTester is
     req_sync_o  : out onfi_cycle_req_t;
     rsp_sync_i  : in  onfi_cycle_rsp_t;
 
-    tx_data_o  : out byte_t;
-    tx_valid_o : out std_logic;
-    tx_ready_i : in  std_logic;
+    tx_data_o      : out byte_t;
+    tx_valid_o     : out std_logic;
+    tx_ready_i     : in  std_logic;
+    tx_pair_data_o : out std_logic_vector(15 downto 0);
+    tx_pair_valid_o : out std_logic;
+    tx_pair_ready_i : in  std_logic;
 
-    rx_data_i  : in  byte_t;
-    rx_valid_i : in  std_logic;
-    rx_ready_o : out std_logic
+    rx_data_i      : in  byte_t;
+    rx_valid_i     : in  std_logic;
+    rx_ready_o     : out std_logic;
+    rx_pair_data_i : in  std_logic_vector(15 downto 0);
+    rx_pair_valid_i : in  std_logic;
+    rx_pair_ready_o : out std_logic
   );
 end entity;
 
@@ -84,8 +90,9 @@ architecture sim of CycleTester is
   signal tx_index_s : natural range 0 to 256 := 0;
   signal tx_active_s : std_logic := '0';
   signal tx_new_s    : std_logic := '0';
-  signal tx_valid_s  : std_logic;
-  signal tx_gate_s   : std_logic := '1';
+  signal tx_valid_s      : std_logic;
+  signal tx_pair_valid_s : std_logic;
+  signal tx_gate_s       : std_logic := '1';
 
   signal rx_buffer_s : byte_array_t(0 to 255) := (others => (others => '0'));
   signal rx_count_s  : natural range 0 to 256 := 0;
@@ -97,11 +104,16 @@ architecture sim of CycleTester is
 
 begin
 
-  mode_ss_o <= mode_ss_s;
-  rx_ready_o <= rx_ready_s;
-  tx_data_o  <= tx_queue_s(tx_index_s);
-  tx_valid_s <= tx_active_s and tx_gate_s;
-  tx_valid_o <= tx_valid_s;
+  mode_ss_o           <= mode_ss_s;
+  rx_ready_o          <= rx_ready_s;
+  rx_pair_ready_o     <= rx_ready_s;
+  tx_data_o           <= tx_queue_s(tx_index_s);
+  tx_valid_s          <= tx_active_s and tx_gate_s;
+  tx_valid_o          <= tx_valid_s;
+  tx_pair_data_o      <= tx_queue_s(tx_index_s + 1) & tx_queue_s(tx_index_s);
+  tx_pair_valid_s     <= '1' when (tx_active_s = '1' and tx_gate_s = '1' and
+                                   tx_index_s + 1 < tx_len_s) else '0';
+  tx_pair_valid_o     <= tx_pair_valid_s;
 
   -- Передача байт в cycle-движки.
   tx_process : process (clk_i, rst_ni)
@@ -111,6 +123,12 @@ begin
     elsif rising_edge(clk_i) then
       if tx_new_s = '1' then
         tx_index_s <= 0;
+      elsif tx_pair_valid_s = '1' and tx_pair_ready_i = '1' then
+        if tx_index_s + 2 < tx_len_s then
+          tx_index_s <= tx_index_s + 2;
+        else
+          tx_index_s <= tx_len_s - 1;
+        end if;
       elsif tx_valid_s = '1' and tx_ready_i = '1' then
         if tx_index_s + 1 < tx_len_s then
           tx_index_s <= tx_index_s + 1;
@@ -129,13 +147,13 @@ begin
       if rx_stall_s = '1' then
         rx_ready_s <= '0';
       elsif rx_backpressure_s = '1' then
-        -- Период 7 тактов: 3 такта паузы, 4 такта готовности.
-        if bp_count_s = 6 then
+        -- Период 4 такта: 1 такт паузы, 3 такта готовности (skid на beat).
+        if bp_count_s = 3 then
           bp_count_s <= 0;
         else
           bp_count_s <= bp_count_s + 1;
         end if;
-        if bp_count_s < 3 then
+        if bp_count_s = 0 then
           rx_ready_s <= '0';
         else
           rx_ready_s <= '1';
@@ -155,6 +173,12 @@ begin
     elsif rising_edge(clk_i) then
       if rx_clear_s = '1' then
         rx_count_s <= 0;
+      elsif rx_pair_valid_i = '1' and rx_ready_s = '1' then
+        if rx_count_s + 1 < 256 then
+          rx_buffer_s(rx_count_s) <= rx_pair_data_i(7 downto 0);
+          rx_buffer_s(rx_count_s + 1) <= rx_pair_data_i(15 downto 8);
+          rx_count_s <= rx_count_s + 2;
+        end if;
       elsif rx_valid_i = '1' and rx_ready_s = '1' then
         if rx_count_s < 256 then
           rx_buffer_s(rx_count_s) <= rx_data_i;
@@ -461,13 +485,13 @@ begin
       wait_rb_ready;
     end procedure;
 
-    -- Set Features: EFh, FA=01h, P1..P4 = 10 00 00 00.
+    -- Set Features: EFh, FA=01h, P1..P4 = 15 00 00 00 (sync mode 5).
     procedure set_features_async is
     begin
       async_cmd(x"EF");
       async_addr(x"01");
       async_idle(200);
-      async_din_4(x"10", x"00", x"00", x"00");
+      async_din_4(x"15", x"00", x"00", x"00");
       wait for C_SET_FEATURES_WAIT_C;
       wait_rb_ready;
     end procedure;
@@ -477,7 +501,7 @@ begin
       sync_cmd(x"EF");
       sync_addr(x"01");
       sync_idle(200);
-      sync_din_4(x"10", x"00", x"00", x"00");
+      sync_din_4(x"15", x"00", x"00", x"00");
       wait for C_SET_FEATURES_WAIT_C;
       wait_rb_ready;
     end procedure;
@@ -694,7 +718,8 @@ begin
       sync_cycle_begin(CYCLE_DIN, len, 0, rep);
       for timeout_i in 0 to C_WAIT_CYCLES_C loop
         wait until rising_edge(clk_i);
-        if tx_valid_s = '1' and tx_ready_i = '1' then
+        if (tx_valid_s = '1' and tx_ready_i = '1') or
+           (tx_pair_valid_s = '1' and tx_pair_ready_i = '1') then
           fired_v := fired_v + 1;
           exit;
         end if;

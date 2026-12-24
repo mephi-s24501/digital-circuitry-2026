@@ -17,8 +17,9 @@ entity OnfiPhy is
     MAX_READ_BYTES_G    : positive := 4096
   );
   port (
-    clk_logic_i   : in  std_logic;
-    rst_ni        : in  std_logic;
+    clk_logic_i    : in  std_logic;
+    clk_logic_90_i : in  std_logic;
+    rst_ni         : in  std_logic;
 
     -- PHY-side of the external FIFOs (FIFOs are instantiated at top level).
     hdr_in_rd_data_i     : in  std_logic_vector(63 downto 0);
@@ -52,9 +53,6 @@ architecture rtl of OnfiPhy is
   signal core_reset_n_s : std_logic;
 
   signal clk_en_s        : std_logic;
-  signal phase_s         : std_logic_vector(3 downto 0) := (others => '0');
-  signal clk_onfi_ref_s  : std_logic;
-  signal nand_clk_s      : std_logic;
 
   signal hdr_out_wr_data_s : std_logic_vector(63 downto 0) := (others => '0');
   signal hdr_out_wr_en_s   : std_logic;
@@ -63,13 +61,23 @@ architecture rtl of OnfiPhy is
 
   signal payload_start_s : std_logic;
   signal payload_count_s : std_logic_vector(16 downto 0) := (others => '0');
-  signal reader_byte_data_s  : byte_t;
-  signal reader_byte_valid_s : std_logic;
-  signal reader_byte_ready_s : std_logic;
+  signal reader_data0_s         : byte_t;
+  signal reader_data1_s         : byte_t;
+  signal reader_byte_valid_s    : std_logic;
+  signal reader_pair_valid_s    : std_logic;
+  signal reader_byte_ready_s    : std_logic;
+  signal reader_byte_ready_mux_s : std_logic;
+  signal reader_pair_ready_mux_s : std_logic;
+  signal din_byte_ready_s       : std_logic;
+  signal din_pair_ready_s       : std_logic;
+  signal sync_din_active_s      : std_logic;
 
-  signal wr_byte_data_s  : byte_t;
-  signal wr_byte_valid_s : std_logic;
-  signal wr_byte_ready_s : std_logic;
+  signal wr_data0_s       : byte_t;
+  signal wr_data1_s       : byte_t;
+  signal wr_byte_valid_s  : std_logic;
+  signal wr_pair_valid_s  : std_logic;
+  signal wr_byte_ready_s  : std_logic;
+  signal wr_pair_ready_s  : std_logic;
   signal wr_flush_s      : std_logic;
   signal wr_flush_ack_s  : std_logic;
   signal wr_clear_s      : std_logic;
@@ -87,12 +95,15 @@ architecture rtl of OnfiPhy is
   signal cycle_tx_ready_s       : std_logic;
   signal cycle_tx_ready_async_s : std_logic;
   signal cycle_tx_ready_sync_s  : std_logic;
-  signal cycle_rx_data_async_s  : byte_t;
-  signal cycle_rx_data_sync_s   : byte_t;
-  signal cycle_rx_valid_async_s : std_logic;
-  signal cycle_rx_valid_sync_s  : std_logic;
-  signal cycle_rx_ready_async_s : std_logic;
-  signal cycle_rx_ready_sync_s  : std_logic;
+  signal cycle_rx_data_async_s       : byte_t;
+  signal cycle_rx_valid_async_s      : std_logic;
+  signal cycle_rx_ready_async_s      : std_logic;
+  signal cycle_rx_data0_sync_s       : byte_t;
+  signal cycle_rx_data1_sync_s       : byte_t;
+  signal cycle_rx_byte_valid_sync_s  : std_logic;
+  signal cycle_rx_pair_valid_sync_s  : std_logic;
+  signal cycle_rx_byte_ready_sync_s  : std_logic;
+  signal cycle_rx_pair_ready_sync_s  : std_logic;
 
   signal cmd_data_s : byte_t;
   signal cmd_data_valid_s : std_logic;
@@ -116,7 +127,6 @@ architecture rtl of OnfiPhy is
 
   signal dq_in_h_s  : byte_t;
   signal dq_in_l_s  : byte_t;
-  signal dqs_in_s   : std_logic;
 
 begin
 
@@ -132,17 +142,6 @@ begin
     end if;
   end process reset_sync;
   core_reset_n_s <= reset_sync_r(1);
-
-  -- Внутренний 10 МГц опорный такт и фаза NAND CLK формируются из 100 МГц.
-  phase_gen_inst : entity work.OnfiPhaseGen
-    port map (
-      clk_i          => clk_logic_i,
-      rst_ni         => core_reset_n_s,
-      clk_en_i       => clk_en_s,
-      phase_o        => phase_s,
-      clk_onfi_ref_o => clk_onfi_ref_s,
-      nand_clk_o     => nand_clk_s
-    );
 
   hdr_out_wr_data_o <= hdr_out_wr_data_s;
   hdr_out_wr_en_o   <= hdr_out_wr_en_s;
@@ -167,26 +166,39 @@ begin
 
   cycle_rsp_s <= cycle_rsp_async_s when mode_ss_s = '0' else cycle_rsp_sync_s;
 
-  -- TX stream: bytes of CMD and synthetic address come from PhyFsm,
-  -- ADDR/DIN bytes come from PayloadReader.
+  -- TX stream: CMD/ADDR и async идут байтами, sync DIN — парой байт за такт.
   cycle_tx_ready_s <= cycle_tx_ready_async_s when mode_ss_s = '0'
     else cycle_tx_ready_sync_s;
   cycle_tx_data_s <= cmd_data_s when cmd_data_valid_s = '1'
-    else reader_byte_data_s;
+    else reader_data0_s;
   cycle_tx_valid_s <= '1' when cmd_data_valid_s = '1'
     else reader_byte_valid_s when cmd_data_valid_s = '0' and
-      (cycle_req_s.kind = CYCLE_ADDR or cycle_req_s.kind = CYCLE_DIN)
+      (cycle_req_s.kind = CYCLE_ADDR or
+       (cycle_req_s.kind = CYCLE_DIN and mode_ss_s = '0'))
     else '0';
   reader_byte_ready_s <= cycle_tx_ready_s when cmd_data_valid_s = '0' and
-    (cycle_req_s.kind = CYCLE_ADDR or cycle_req_s.kind = CYCLE_DIN) else '0';
+    (cycle_req_s.kind = CYCLE_ADDR or
+     (cycle_req_s.kind = CYCLE_DIN and mode_ss_s = '0')) else '0';
 
-  -- RX stream: active cycle engine -> PayloadWriter.
-  wr_byte_data_s <= cycle_rx_data_async_s when mode_ss_s = '0'
-    else cycle_rx_data_sync_s;
+  sync_din_active_s <= '1' when (mode_ss_s = '1' and
+                                 cycle_req_s.kind = CYCLE_DIN) else '0';
+  reader_byte_ready_mux_s <= din_byte_ready_s when sync_din_active_s = '1'
+    else reader_byte_ready_s;
+  reader_pair_ready_mux_s <= din_pair_ready_s when sync_din_active_s = '1'
+    else '0';
+
+  -- RX stream: async идёт одним байтом, sync DOUT — парой/байтом.
+  wr_data0_s <= cycle_rx_data_async_s when mode_ss_s = '0'
+    else cycle_rx_data0_sync_s;
+  wr_data1_s <= cycle_rx_data_async_s when mode_ss_s = '0'
+    else cycle_rx_data1_sync_s;
   wr_byte_valid_s <= cycle_rx_valid_async_s when mode_ss_s = '0'
-    else cycle_rx_valid_sync_s;
-  cycle_rx_ready_async_s <= wr_byte_ready_s when mode_ss_s = '0' else '0';
-  cycle_rx_ready_sync_s  <= wr_byte_ready_s when mode_ss_s = '1' else '0';
+    else cycle_rx_byte_valid_sync_s;
+  wr_pair_valid_s <= '0' when mode_ss_s = '0'
+    else cycle_rx_pair_valid_sync_s;
+  cycle_rx_ready_async_s     <= wr_byte_ready_s when mode_ss_s = '0' else '0';
+  cycle_rx_byte_ready_sync_s <= wr_byte_ready_s when mode_ss_s = '1' else '0';
+  cycle_rx_pair_ready_sync_s <= wr_pair_ready_s when mode_ss_s = '1' else '0';
 
   reader_inst : entity work.PayloadReader
     generic map (WIDTH_G => 64)
@@ -198,9 +210,12 @@ begin
       fifo_data_i  => payload_in_rd_data_i,
       fifo_empty_i => payload_in_empty_i,
       fifo_rd_en_o => payload_in_rd_en_o,
-      byte_data_o  => reader_byte_data_s,
-      byte_valid_o => reader_byte_valid_s,
-      byte_ready_i => reader_byte_ready_s
+      data0_o       => reader_data0_s,
+      data1_o       => reader_data1_s,
+      byte_valid_o  => reader_byte_valid_s,
+      pair_valid_o  => reader_pair_valid_s,
+      byte_ready_i  => reader_byte_ready_mux_s,
+      pair_ready_i  => reader_pair_ready_mux_s
     );
 
   writer_inst : entity work.PayloadWriter
@@ -208,9 +223,12 @@ begin
     port map (
       clk_i           => clk_logic_i,
       rst_ni          => core_reset_n_s,
-      byte_data_i     => wr_byte_data_s,
+      data0_i         => wr_data0_s,
+      data1_i         => wr_data1_s,
       byte_valid_i    => wr_byte_valid_s,
+      pair_valid_i    => wr_pair_valid_s,
       byte_ready_o    => wr_byte_ready_s,
+      pair_ready_o    => wr_pair_ready_s,
       flush_i         => wr_flush_s,
       flush_ack_o     => wr_flush_ack_s,
       clear_i         => wr_clear_s,
@@ -239,7 +257,6 @@ begin
   cycle_sync_inst : entity work.CycleSync
     port map (
       clk_i      => clk_logic_i,
-      clk_onfi_i => clk_onfi_ref_s,
       rst_ni     => core_reset_n_s,
       req_i      => cycle_req_sync_s,
       rsp_o      => cycle_rsp_sync_s,
@@ -247,12 +264,20 @@ begin
       tx_data_i  => cycle_tx_data_s,
       tx_valid_i => cycle_tx_valid_s,
       tx_ready_o => cycle_tx_ready_sync_s,
-      rx_data_o  => cycle_rx_data_sync_s,
-      rx_valid_o => cycle_rx_valid_sync_s,
-      rx_ready_i => cycle_rx_ready_sync_s,
+      din_data0_i      => reader_data0_s,
+      din_data1_i      => reader_data1_s,
+      din_byte_valid_i => reader_byte_valid_s,
+      din_pair_valid_i => reader_pair_valid_s,
+      din_byte_ready_o => din_byte_ready_s,
+      din_pair_ready_o => din_pair_ready_s,
+      dout_data0_o      => cycle_rx_data0_sync_s,
+      dout_data1_o      => cycle_rx_data1_sync_s,
+      dout_byte_valid_o => cycle_rx_byte_valid_sync_s,
+      dout_pair_valid_o => cycle_rx_pair_valid_sync_s,
+      dout_byte_ready_i => cycle_rx_byte_ready_sync_s,
+      dout_pair_ready_i => cycle_rx_pair_ready_sync_s,
       dq_in_h_i  => dq_in_h_s,
-      dq_in_l_i  => dq_in_l_s,
-      dqs_in_i   => dqs_in_s
+      dq_in_l_i  => dq_in_l_s
     );
 
   mode_ctrl_inst : entity work.ModeCtrl
@@ -325,11 +350,11 @@ begin
 
   onfi_io_inst : entity work.OnfiIo
     port map (
-      clk_logic_i   => clk_logic_i,
-      rst_ni        => core_reset_n_s,
-      phase_i       => phase_s,
-      nand_clk_i    => nand_clk_s,
-      mode_ss_i     => mode_ss_s,
+      clk_logic_i    => clk_logic_i,
+      clk_logic_90_i => clk_logic_90_i,
+      rst_ni         => core_reset_n_s,
+      clk_en_i       => clk_en_s,
+      mode_ss_i      => mode_ss_s,
       ce_n_i        => ce_n_s,
       wp_n_i        => '1',
       bus_async_i   => bus_async_s,
@@ -345,8 +370,7 @@ begin
       rb_n_i        => rb_n_i,
       rb_n_o        => rb_n_buf_s,
       dq_in_h_o     => dq_in_h_s,
-      dq_in_l_o     => dq_in_l_s,
-      dqs_in_o      => dqs_in_s
+      dq_in_l_o     => dq_in_l_s
     );
 
 end architecture;

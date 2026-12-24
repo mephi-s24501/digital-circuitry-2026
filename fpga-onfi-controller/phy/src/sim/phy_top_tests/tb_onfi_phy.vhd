@@ -12,8 +12,9 @@ end entity;
 architecture sim of TbOnfiPhy is
 
   signal clk_50m_s     : std_logic := '0';
-  signal clk_logic_s   : std_logic;
-  signal pll_locked_s  : std_logic;
+  signal clk_logic_s    : std_logic;
+  signal clk_logic_90_s : std_logic;
+  signal pll_locked_s   : std_logic;
   signal rst_n_s       : std_logic := '0';
 
   -- FSM-сторона FIFO.
@@ -61,10 +62,11 @@ begin
 
   clkgen_inst : entity work.OnfiClkgen
     port map (
-      clk_50m_i     => clk_50m_s,
-      areset_i      => not rst_n_s,
-      clk_logic_o   => clk_logic_s,
-      locked_o      => pll_locked_s
+      clk_50m_i      => clk_50m_s,
+      areset_i       => not rst_n_s,
+      clk_logic_o    => clk_logic_s,
+      clk_logic_90_o => clk_logic_90_s,
+      locked_o       => pll_locked_s
     );
 
   reset_process : process
@@ -119,8 +121,9 @@ begin
       RB_TIMEOUT_CYCLES_G => 400000
     )
     port map (
-      clk_logic_i   => clk_logic_s,
-      rst_ni        => rst_n_s,
+      clk_logic_i    => clk_logic_s,
+      clk_logic_90_i => clk_logic_90_s,
+      rst_ni         => rst_n_s,
 
       hdr_in_rd_data_i     => ph_hdr_in_rd_data_s,
       hdr_in_rd_en_o       => ph_hdr_in_rd_en_s,
