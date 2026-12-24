@@ -121,7 +121,6 @@ package Onfi_Pkg is
   function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t;
   function internal_id_to_command(id : command_internal_id_t) return onfi_command_t;
 
-  -- Command cycles emitted by the controller for a project command.
   type nand_opcodes_t is record
     cmd1    : byte_t;
     cmd2    : byte_t;
@@ -459,10 +458,12 @@ package body Onfi_Pkg is
       when ONFI_SET_FEATURES        => return (x"EF", x"00", '0');
       when ONFI_RESET               => return (x"FF", x"00", '0');
 
-      assert false
-        report "Unsupported controller command: " & onfi_command_t'image(cmd)
-        severity error;
       when others =>
+        -- synthesis translate_off
+        assert false
+          report "Unsupported controller command: " & onfi_command_t'image(cmd)
+          severity error;
+        -- synthesis translate_on
         return (x"01", x"00", '0');
     end case;
   end function command_to_opcodes;
