@@ -5,8 +5,9 @@ library ieee;
 
 entity Command_Display is
   generic (
-    INPUT_CLOCK_HZ_G : positive := 50_000_000;
-    I2C_CLOCK_HZ_G   : positive := 300_000
+    INPUT_CLOCK_HZ_G       : positive := 50_000_000;
+    I2C_CLOCK_HZ_G         : positive := 300_000;
+    DEBOUNCE_WAIT_CYCLES_G : natural  := 0 -- leave default for 1 ms
   );
   port (
     ctrl_pgup_ni   : in std_logic;
@@ -27,7 +28,17 @@ entity Command_Display is
 end entity Command_Display;
 
 architecture behavioral of Command_Display is
-  constant DEBOUNCE_WAIT_CYCLES_C : natural := INPUT_CLOCK_HZ_G / 1000; -- 1 ms
+
+  function debounce_period return positive is
+  begin
+
+    if (DEBOUNCE_WAIT_CYCLES_G = 0) then
+      return INPUT_CLOCK_HZ_G / 1000;
+    else
+      return DEBOUNCE_WAIT_CYCLES_G;
+    end if;
+
+  end function debounce_period;
 
   signal load_s : std_logic;
   signal row_s  : std_logic_vector(15 downto 0);
@@ -96,9 +107,9 @@ begin
       framebuf_addr_o => framebuf_addr_s,
       framebuf_data_i => framebuf_data_s,
 
-      pgup_ni   => ctrl_pgup_ni,
-      pgdown_ni => ctrl_pgdown_ni,
-      draw_ni   => ctrl_draw_ni,
+      pgup_ni   => pgup_debounced_s,
+      pgdown_ni => pgdown_debounced_s,
+      draw_ni   => draw_debounced_s,
 
       display_scl_io => display_scl_io,
       display_sda_io => display_sda_io
@@ -106,7 +117,7 @@ begin
 
   pgup_debounce: entity work.debounce
     generic map (
-      WAIT_CYCLES => DEBOUNCE_WAIT_CYCLES_C
+      WAIT_CYCLES => debounce_period
     )
     port map (
       signal_in  => ctrl_pgup_ni,
@@ -115,7 +126,7 @@ begin
     );
   pgdown_debounce: entity work.debounce
     generic map (
-      WAIT_CYCLES => DEBOUNCE_WAIT_CYCLES_C
+      WAIT_CYCLES => debounce_period
     )
     port map (
       signal_in  => ctrl_pgdown_ni,
@@ -124,7 +135,7 @@ begin
     );
   draw_debounce: entity work.debounce
     generic map (
-      WAIT_CYCLES => DEBOUNCE_WAIT_CYCLES_C
+      WAIT_CYCLES => debounce_period
     )
     port map (
       signal_in  => ctrl_draw_ni,
