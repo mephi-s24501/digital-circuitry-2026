@@ -184,6 +184,15 @@ begin
       read_rdata(expected);
     end procedure;
 
+    -- После чтения в FIFO не должно оставаться лишних слов.
+    procedure check_fifos_empty(msg : string) is
+    begin
+      wait for 100 ns;
+      assert hdr_out_empty_i = '1' and rdata_empty_i = '1'
+        report msg & ": unexpected extra words left in HDR_OUT/RDATA"
+        severity failure;
+    end procedure;
+
     procedure check_param_page(id : natural) is
       variable word_v : std_logic_vector(63 downto 0);
       variable byte_v : byte_t;
@@ -220,6 +229,8 @@ begin
 
     variable page_sync_v  : byte_array_t(0 to 17) := pattern(18, 16#20#);
     variable page_async_v : byte_array_t(0 to 17) := pattern(18, 16#40#);
+    variable page_sync_100_v  : byte_array_t(0 to 99) := pattern(100, 16#A0#);
+    variable page_async_100_v : byte_array_t(0 to 99) := pattern(100, 16#60#);
 
   begin
     hdr_in_wr_data_s     <= (others => '0');
@@ -252,6 +263,13 @@ begin
     read_page(6, 0, page_async_v);
     change_read_column(7, 2, pattern(6, 16#42#));
 
+    -- 2a. Async: 100 байт запись/чтение с побайтовой проверкой.
+    -- Блок 1, страница 0: не конфликтует с последовательной записью
+    -- страниц 0 и 1 в блоке 0 в остальной части сценария.
+    program_page(20, 512, page_async_100_v);
+    read_page(21, 512, page_async_100_v);
+    check_fifos_empty("Async 100-byte page");
+
     -- 3. Async -> Sync.
     send_cmd(8, x"EF", x"00", '0', 1, 0, 4, bytes1(x"01"),
              bytes4(x"15", x"00", x"00", x"00"));
@@ -279,6 +297,12 @@ begin
     program_page(15, 1, page_sync_v);
     read_page(16, 1, page_sync_v);
     change_read_column(17, 4, pattern(8, 16#24#));
+
+    -- 5a. Sync: 100 байт запись/чтение с побайтовой проверкой.
+    -- Блок 1, страница 1: следующая страница после async-теста.
+    program_page(22, 513, page_sync_100_v);
+    read_page(23, 513, page_sync_100_v);
+    check_fifos_empty("Sync 100-byte page");
 
     -- 6. Sync -> Async через Reset.
     send_cmd_no_payload(18, x"FF", x"00", '0', 0, 0, 0, bytes1(x"00"));
