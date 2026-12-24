@@ -16,7 +16,7 @@ entity PhyFsm is
     clk_i : in std_logic;
     rst_ni : in std_logic;
     -- чтение заголовка команды из входной очереди
-    hdr_in_data_i : in std_logic_vector(63 downto 0);
+    hdr_in_data_i : in std_logic_vector(127 downto 0);
     hdr_in_empty_i : in std_logic;
     hdr_in_rd_en_o : out std_logic;
 
@@ -25,6 +25,7 @@ entity PhyFsm is
     payload_count_o : out std_logic_vector(16 downto 0);
     cmd_data_o : out byte_t;
     cmd_data_valid_o : out std_logic;
+    cmd_data_ready_i : in std_logic;
 
     -- обмен запросами и ответами с автоматом шинного цикла
     cycle_req_o : out onfi_cycle_req_t;
@@ -58,9 +59,9 @@ end entity;
 architecture rtl of PhyFsm is
 
   -- пределы длины адреса данных и входной полезной нагрузки
-  constant MAX_ADDRESS_BYTES_C : integer := 30;
+  constant MAX_ADDRESS_BYTES_C : integer := 8;
   constant MAX_DATA_BYTES_C    : integer := 65535;
-  constant MAX_PAYLOAD_BYTES_C : integer := MAX_ADDRESS_BYTES_C + MAX_DATA_BYTES_C;
+  constant MAX_PAYLOAD_BYTES_C : integer := MAX_DATA_BYTES_C;
 
   -- нулевые значения полей заголовка при сбросе
   constant EMPTY_HEADER_C : fsm_header_in_t := (
@@ -70,7 +71,8 @@ architecture rtl of PhyFsm is
     cmd2_en  => '0',
     col_cnt  => (others => '0'),
     row_cnt  => (others => '0'),
-    data_len => (others => '0')
+    data_len => (others => '0'),
+    addr     => (others => '0')
   );
 
   -- разрядность счётчиков байтов адреса данных и входного потока
@@ -106,7 +108,7 @@ architecture rtl of PhyFsm is
   signal mode_resume_state_r  : fsm_t;
 
   -- захваченный заголовок и параметры текущей транзакции
-  signal raw_header_r               : std_logic_vector(63 downto 0) := (others => '0');
+  signal raw_header_r               : std_logic_vector(127 downto 0) := (others => '0');
   signal header_r                   : fsm_header_in_t;
   signal command_r                  : onfi_command_t;
   signal read_operation_r           : std_logic;
@@ -124,8 +126,11 @@ architecture rtl of PhyFsm is
   signal cycle_kind_r       : onfi_cycle_t;
   signal cycle_byte_count_r : data_byte_count_t := (others => '0');
   signal cycle_repeat_r     : std_logic;
-  signal command_byte_r     : byte_t;
-  signal command_valid_r    : std_logic;
+  signal cmd_shift_r        : std_logic_vector(63 downto 0) := (others => '0');
+  signal cmd_valid_r        : std_logic;
+  signal cmd_bytes_left_r   : std_logic_vector(3 downto 0) := (others => '0');
+  signal cmd_fire_s         : std_logic;
+  signal address_load_data_s : std_logic_vector(63 downto 0) := (others => '0');
   signal cycle_start_sent_r : std_logic;
 
   -- счётчик межоперационной паузы и запрошенный режим nand
@@ -168,7 +173,7 @@ begin
   decode_header : process (raw_header_r, rst_ni, mode_ss_i) is
     variable header_v                   : fsm_header_in_t;
     variable command_v                  : onfi_command_t;
-    variable header_address_bytes_v     : integer range 0 to MAX_ADDRESS_BYTES_C;
+    variable header_address_bytes_v     : integer range 0 to 30;
     variable cycle_address_bytes_v      : integer range 0 to MAX_ADDRESS_BYTES_C;
     variable data_bytes_v               : integer range 0 to MAX_DATA_BYTES_C;
     variable payload_bytes_v            : integer range 0 to MAX_PAYLOAD_BYTES_C;
@@ -185,22 +190,25 @@ begin
     header_address_bytes_v := conv_integer(header_v.col_cnt) + conv_integer(header_v.row_cnt);
     data_bytes_v := conv_integer(header_v.data_len);
 
-    -- при чтении входная очередь содержит адрес а при записи ещё и данные
+    -- адрес всегда берётся из хедера; в PAYLOAD_IN только данные записи
     if (is_read_command(command_v)) then
       read_operation_v := '1';
-      payload_bytes_v  := header_address_bytes_v;
+      payload_bytes_v  := 0;
     else
       read_operation_v := '0';
-      payload_bytes_v  := header_address_bytes_v + data_bytes_v;
+      payload_bytes_v  := data_bytes_v;
     end if;
 
     -- если адрес страницы параметров отсутствует то передаём нулевой байт адреса
     if (command_v = ONFI_READ_PARAMETER_PAGE and header_address_bytes_v = 0) then
       insert_parameter_address_v := '1';
       cycle_address_bytes_v      := 1;
-    else
+    elsif (header_address_bytes_v <= MAX_ADDRESS_BYTES_C) then
       insert_parameter_address_v := '0';
       cycle_address_bytes_v      := header_address_bytes_v;
+    else
+      insert_parameter_address_v := '0';
+      cycle_address_bytes_v      := 0;
     end if;
 
     decoded_header_s                   <= header_v;
@@ -211,8 +219,9 @@ begin
     decoded_data_byte_count_s          <= conv_std_logic_vector(data_bytes_v, data_byte_count_t'length);
     decoded_payload_byte_count_s       <= conv_std_logic_vector(payload_bytes_v, payload_byte_count_t'length);
 
-    -- отклоняем чтение если запрошено больше байтов чем вмещает очередь результата
-    if (read_operation_v = '1' and data_bytes_v > MAX_READ_BYTES_G) then
+    -- отклоняем чтение/команду с некорректной длиной чтения или адресом
+    if ((read_operation_v = '1' and data_bytes_v > MAX_READ_BYTES_G) or
+        header_address_bytes_v > MAX_ADDRESS_BYTES_C) then
       decoded_header_invalid_s <= '1';
     else
       decoded_header_invalid_s <= '0';
@@ -272,8 +281,11 @@ begin
   hdr_in_rd_en_o  <= '1' when (state_r = ST_IDLE and hdr_in_empty_i = '0') else '0';
   payload_start_o <= '1' when (state_r = ST_START_PAYLOAD) else '0';
   payload_count_o <= payload_byte_count_r;
-  cmd_data_o      <= command_byte_r;
-  cmd_data_valid_o <= command_valid_r;
+  cmd_data_o       <= cmd_shift_r(7 downto 0);
+  cmd_data_valid_o <= cmd_valid_r;
+  cmd_fire_s       <= cmd_valid_r and cmd_data_ready_i;
+  address_load_data_s <= (others => '0') when insert_parameter_address_r = '1'
+                         else header_r.addr;
 
   wr_clear_o <= '1' when (state_r = ST_DECODE_HEADER) else '0';
   wr_flush_o <= '1' when (state_r = ST_FLUSH_PAYLOAD) else '0';
@@ -479,8 +491,6 @@ begin
       cycle_kind_r         <= CYCLE_IDLE;
       cycle_byte_count_r   <= (others => '0');
       cycle_repeat_r       <= '0';
-      command_byte_r       <= (others => '0');
-      command_valid_r      <= '0';
       cycle_resume_state_r <= ST_IDLE;
     elsif (rising_edge(clk_i)) then
       -- выбираем командный адресный или информационный цикл
@@ -510,23 +520,6 @@ begin
         cycle_repeat_r <= '0';
       end if;
 
-      -- выбираем опкод или подставной адрес и отмечаем действительный байт
-      if (state_r = ST_FIRST_COMMAND) then
-        command_byte_r <= header_r.cmd1;
-      elsif (state_r = ST_ADDRESS and insert_parameter_address_r = '1') then
-        command_byte_r <= x"00";
-      elsif (second_command_selected_s = '1') then
-        command_byte_r <= header_r.cmd2;
-      end if;
-
-      if (state_r = ST_FIRST_COMMAND or second_command_selected_s = '1' or
-          (state_r = ST_ADDRESS and insert_parameter_address_r = '1')) then
-        command_valid_r <= '1';
-      elsif (state_r = ST_ADDRESS or state_r = ST_WRITE_DATA or
-             state_r = ST_SECOND_COMMAND or state_r = ST_READ_DATA) then
-        command_valid_r <= '0';
-      end if;
-
       -- запоминаем состояние продолжения после успешного шинного цикла
       if (state_r = ST_FIRST_COMMAND) then
         if (address_byte_count_r /= 0) then
@@ -545,6 +538,43 @@ begin
       end if;
     end if;
   end process cycle_request_clock;
+
+  -- передаём опкод и байты адреса из хедера через поток cmd_data
+  cmd_stream_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      cmd_shift_r      <= (others => '0');
+      cmd_valid_r      <= '0';
+      cmd_bytes_left_r <= (others => '0');
+    elsif rising_edge(clk_i) then
+      if (state_r = ST_DECODE_HEADER or state_r = ST_IDLE or
+          state_r = ST_FLUSH_PAYLOAD or state_r = ST_WRITE_HEADER or
+          state_r = ST_WAIT_MODE) then
+        cmd_valid_r      <= '0';
+        cmd_bytes_left_r <= (others => '0');
+      elsif (state_r = ST_FIRST_COMMAND) then
+        cmd_shift_r      <= x"00000000000000" & header_r.cmd1;
+        cmd_valid_r      <= '1';
+        cmd_bytes_left_r <= conv_std_logic_vector(1, cmd_bytes_left_r'length);
+      elsif (second_command_selected_s = '1') then
+        cmd_shift_r      <= x"00000000000000" & header_r.cmd2;
+        cmd_valid_r      <= '1';
+        cmd_bytes_left_r <= conv_std_logic_vector(1, cmd_bytes_left_r'length);
+      elsif (state_r = ST_ADDRESS) then
+        cmd_shift_r      <= address_load_data_s;
+        cmd_valid_r      <= '1';
+        cmd_bytes_left_r <= address_byte_count_r(3 downto 0);
+      elsif (cmd_fire_s = '1') then
+        if (cmd_bytes_left_r > 1) then
+          cmd_shift_r      <= (7 downto 0 => '0') & cmd_shift_r(63 downto 8);
+          cmd_bytes_left_r <= cmd_bytes_left_r - 1;
+        else
+          cmd_valid_r      <= '0';
+          cmd_bytes_left_r <= (others => '0');
+        end if;
+      end if;
+    end if;
+  end process cmd_stream_clock;
 
   -- загружаем нужную межоперационную паузу и отсчитываем её в тактах
   delay_timer_clock : process (clk_i, rst_ni) is

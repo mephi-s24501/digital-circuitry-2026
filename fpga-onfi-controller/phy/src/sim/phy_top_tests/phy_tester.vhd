@@ -17,7 +17,7 @@ entity PhyTester is
     rst_ni : in std_logic;
 
     -- FSM-сторона HDR_IN.
-    hdr_in_wr_data_o : out std_logic_vector(63 downto 0);
+    hdr_in_wr_data_o : out std_logic_vector(127 downto 0);
     hdr_in_wr_en_o   : out std_logic;
     hdr_in_full_i    : in  std_logic;
 
@@ -46,7 +46,7 @@ architecture sim of PhyTester is
     x"4F", x"4E", x"46", x"49", x"FE", x"03", x"FA", x"4D"
   );
 
-  signal hdr_in_wr_data_s     : std_logic_vector(63 downto 0) := (others => '0');
+  signal hdr_in_wr_data_s     : std_logic_vector(127 downto 0) := (others => '0');
   signal hdr_in_wr_en_s       : std_logic := '0';
   signal payload_in_wr_data_s : std_logic_vector(63 downto 0) := (others => '0');
   signal payload_in_wr_en_s   : std_logic := '0';
@@ -72,6 +72,7 @@ begin
       col_cnt  : natural;
       row_cnt  : natural;
       data_len : natural;
+      addr     : byte_array_t;
       payload  : byte_array_t
     ) is
     begin
@@ -84,7 +85,7 @@ begin
         payload_wr_en_o   => payload_in_wr_en_s,
         payload_full_i    => payload_in_full_i,
         header_i          => make_header(id, cmd1, cmd2, cmd2_en,
-                                         col_cnt, row_cnt, data_len),
+                                         col_cnt, row_cnt, data_len, addr),
         payload_i         => payload
       );
     end procedure;
@@ -96,7 +97,8 @@ begin
       cmd2_en  : std_logic;
       col_cnt  : natural;
       row_cnt  : natural;
-      data_len : natural
+      data_len : natural;
+      addr     : byte_array_t
     ) is
     begin
       send_header_request(
@@ -105,7 +107,7 @@ begin
         hdr_wr_en_o   => hdr_in_wr_en_s,
         hdr_full_i    => hdr_in_full_i,
         header_i      => make_header(id, cmd1, cmd2, cmd2_en,
-                                     col_cnt, row_cnt, data_len)
+                                     col_cnt, row_cnt, data_len, addr)
       );
     end procedure;
 
@@ -150,7 +152,7 @@ begin
 
     procedure read_status(id : natural; expected : byte_t) is
     begin
-      send_cmd_no_payload(id, x"70", x"00", '0', 0, 0, 1);
+      send_cmd_no_payload(id, x"70", x"00", '0', 0, 0, 1, bytes1(x"00"));
       expect_header(id, '0', 1);
       read_rdata(bytes1(expected));
     end procedure;
@@ -158,13 +160,14 @@ begin
     procedure program_page(id : natural; row : natural; data : byte_array_t) is
     begin
       send_cmd(id, x"80", x"10", '1', 2, 3, data'length,
-               join_bytes(addr5(0, row), data));
+               addr5(0, row), data);
       expect_header(id, '0', 0);
     end procedure;
 
     procedure read_page(id : natural; row : natural; expected : byte_array_t) is
     begin
-      send_cmd(id, x"00", x"30", '1', 2, 3, expected'length, addr5(0, row));
+      send_cmd_no_payload(id, x"00", x"30", '1', 2, 3, expected'length,
+                          addr5(0, row));
       expect_header(id, '0', expected'length);
       read_rdata(expected);
     end procedure;
@@ -175,7 +178,8 @@ begin
       expected : byte_array_t
     ) is
     begin
-      send_cmd(id, x"05", x"E0", '1', 2, 0, expected'length, col2(col));
+      send_cmd_no_payload(id, x"05", x"E0", '1', 2, 0, expected'length,
+                          col2(col));
       expect_header(id, '0', expected'length);
       read_rdata(expected);
     end procedure;
@@ -228,18 +232,19 @@ begin
     wait until rst_ni = '1';
 
     -- 1. Сброс и базовая проверка канала HDR_OUT.
-    send_cmd_no_payload(1, x"FF", x"00", '0', 0, 0, 0);
+    send_cmd_no_payload(1, x"FF", x"00", '0', 0, 0, 0, bytes1(x"00"));
     expect_header(1, '0', 0);
 
     read_status(2, x"E0");
 
     -- Read ID: селектор 20h, 4 байта ONFI.
-    send_cmd(3, x"90", x"00", '0', 1, 0, 4, bytes1(x"20"));
+    send_cmd_no_payload(3, x"90", x"00", '0', 1, 0, 4, bytes1(x"20"));
     expect_header(3, '0', 4);
     read_rdata(bytes4(x"4F", x"4E", x"46", x"49"));
 
     -- Read Parameter Page: COL_CNT=ROW_CNT=0, PHY сам добавляет адрес 00h.
-    send_cmd_no_payload(4, x"EC", x"00", '0', 0, 0, C_PARAM_PAGE_LEN_C);
+    send_cmd_no_payload(4, x"EC", x"00", '0', 0, 0, C_PARAM_PAGE_LEN_C,
+                        bytes1(x"00"));
     check_param_page(4);
 
     -- 2. Async: страницы и Change Read Column.
@@ -248,23 +253,23 @@ begin
     change_read_column(7, 2, pattern(6, 16#42#));
 
     -- 3. Async -> Sync.
-    send_cmd(8, x"EF", x"00", '0', 1, 0, 4,
-             bytes5(x"01", x"15", x"00", x"00", x"00"));
+    send_cmd(8, x"EF", x"00", '0', 1, 0, 4, bytes1(x"01"),
+             bytes4(x"15", x"00", x"00", x"00"));
     expect_header(8, '0', 0);
 
     -- 4. Sync: Read Status, Read ID, Get Features, повторный Set Features.
     read_status(9, x"E0");
 
-    send_cmd(10, x"90", x"00", '0', 1, 0, 4, bytes1(x"20"));
+    send_cmd_no_payload(10, x"90", x"00", '0', 1, 0, 4, bytes1(x"20"));
     expect_header(10, '0', 4);
     read_rdata(bytes4(x"4F", x"4E", x"46", x"49"));
 
-    send_cmd(11, x"EE", x"00", '0', 1, 0, 4, bytes1(x"01"));
+    send_cmd_no_payload(11, x"EE", x"00", '0', 1, 0, 4, bytes1(x"01"));
     expect_header(11, '0', 4);
     read_rdata(bytes4(x"15", x"00", x"00", x"00"));
 
-    send_cmd(12, x"EF", x"00", '0', 1, 0, 4,
-             bytes5(x"01", x"15", x"00", x"00", x"00"));
+    send_cmd(12, x"EF", x"00", '0', 1, 0, 4, bytes1(x"01"),
+             bytes4(x"15", x"00", x"00", x"00"));
     expect_header(12, '0', 0);
 
     -- 5. Sync: чтение страницы, записанной в async; Program/Read в sync.
@@ -276,7 +281,7 @@ begin
     change_read_column(17, 4, pattern(8, 16#24#));
 
     -- 6. Sync -> Async через Reset.
-    send_cmd_no_payload(18, x"FF", x"00", '0', 0, 0, 0);
+    send_cmd_no_payload(18, x"FF", x"00", '0', 0, 0, 0, bytes1(x"00"));
     expect_header(18, '0', 0);
     read_status(19, x"E0");
 

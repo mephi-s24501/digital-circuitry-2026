@@ -32,26 +32,26 @@ architecture rtl of AsyncFifo is
 
   -- Сторона записи: wr_clk.
   signal wr_bin_s : pointer_t := (others => '0');
-  signal wr_bin_next_s : pointer_t;
-  signal wr_gray_s : pointer_t;
-  signal wr_gray_next_s : pointer_t;
-  signal rd_gray_wr_sync1_s : pointer_t;
-  signal rd_gray_wr_sync2_s : pointer_t;
-  signal wr_full_s : std_logic;
-  signal wr_accept_s : std_logic;
+  signal wr_bin_next_s : pointer_t := (others => '0');
+  signal wr_gray_s : pointer_t := (others => '0');
+  signal wr_gray_next_s : pointer_t := (others => '0');
+  signal rd_gray_wr_sync1_s : pointer_t := (others => '0');
+  signal rd_gray_wr_sync2_s : pointer_t := (others => '0');
+  signal wr_full_s : std_logic := '1';
+  signal wr_accept_s : std_logic := '0';
 
   -- Сторона чтения: rd_clk.
   signal rd_bin_s : pointer_t := (others => '0');
-  signal rd_bin_next_s : pointer_t;
-  signal rd_gray_s : pointer_t;
-  signal rd_gray_next_s : pointer_t;
-  signal wr_gray_rd_sync1_s : pointer_t;
-  signal wr_gray_rd_sync2_s : pointer_t;
-  signal rd_empty_s : std_logic;
-  signal rd_empty_next_s : std_logic;
-  signal rd_accept_s : std_logic;
-  signal memory_read_s : std_logic_vector(DATA_WIDTH_G - 1 downto 0);
-  signal read_data_valid_s : std_logic;
+  signal rd_bin_next_s : pointer_t := (others => '0');
+  signal rd_gray_s : pointer_t := (others => '0');
+  signal rd_gray_next_s : pointer_t := (others => '0');
+  signal wr_gray_rd_sync1_s : pointer_t := (others => '0');
+  signal wr_gray_rd_sync2_s : pointer_t := (others => '0');
+  signal rd_empty_s : std_logic := '1';
+  signal rd_empty_next_s : std_logic := '1';
+  signal rd_accept_s : std_logic := '0';
+  signal memory_read_s : std_logic_vector(DATA_WIDTH_G - 1 downto 0) := (others => '0');
+  signal read_data_valid_s : std_logic := '0';
 
   -- Вспомогательные функции.
   function gray_to_binary(value : std_logic_vector) return std_logic_vector is

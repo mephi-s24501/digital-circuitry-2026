@@ -22,7 +22,7 @@ entity OnfiPhy is
     rst_ni         : in  std_logic;
 
     -- PHY-side of the external FIFOs (FIFOs are instantiated at top level).
-    hdr_in_rd_data_i     : in  std_logic_vector(63 downto 0);
+    hdr_in_rd_data_i     : in  std_logic_vector(127 downto 0);
     hdr_in_rd_en_o       : out std_logic;
     hdr_in_empty_i       : in  std_logic;
     payload_in_rd_data_i : in  std_logic_vector(63 downto 0);
@@ -166,19 +166,18 @@ begin
 
   cycle_rsp_s <= cycle_rsp_async_s when mode_ss_s = '0' else cycle_rsp_sync_s;
 
-  -- TX stream: CMD/ADDR и async идут байтами, sync DIN — парой байт за такт.
+  -- TX stream: CMD/ADDR идут из хедера через PhyFsm, async DIN — из
+  -- PayloadReader побайтно, sync DIN — парой байт за такт.
   cycle_tx_ready_s <= cycle_tx_ready_async_s when mode_ss_s = '0'
     else cycle_tx_ready_sync_s;
   cycle_tx_data_s <= cmd_data_s when cmd_data_valid_s = '1'
     else reader_data0_s;
   cycle_tx_valid_s <= '1' when cmd_data_valid_s = '1'
     else reader_byte_valid_s when cmd_data_valid_s = '0' and
-      (cycle_req_s.kind = CYCLE_ADDR or
-       (cycle_req_s.kind = CYCLE_DIN and mode_ss_s = '0'))
+      mode_ss_s = '0' and cycle_req_s.kind = CYCLE_DIN
     else '0';
   reader_byte_ready_s <= cycle_tx_ready_s when cmd_data_valid_s = '0' and
-    (cycle_req_s.kind = CYCLE_ADDR or
-     (cycle_req_s.kind = CYCLE_DIN and mode_ss_s = '0')) else '0';
+    mode_ss_s = '0' and cycle_req_s.kind = CYCLE_DIN else '0';
 
   sync_din_active_s <= '1' when (mode_ss_s = '1' and
                                  cycle_req_s.kind = CYCLE_DIN) else '0';
@@ -322,8 +321,9 @@ begin
 
       payload_start_o => payload_start_s,
       payload_count_o => payload_count_s,
-      cmd_data_o      => cmd_data_s,
+      cmd_data_o       => cmd_data_s,
       cmd_data_valid_o => cmd_data_valid_s,
+      cmd_data_ready_i => cycle_tx_ready_s,
 
       cycle_req_o => cycle_req_s,
       cycle_rsp_i => cycle_rsp_s,

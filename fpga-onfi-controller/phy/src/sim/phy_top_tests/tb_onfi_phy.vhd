@@ -18,7 +18,7 @@ architecture sim of TbOnfiPhy is
   signal rst_n_s       : std_logic := '0';
 
   -- FSM-сторона FIFO.
-  signal fs_hdr_in_wr_data_s     : std_logic_vector(63 downto 0);
+  signal fs_hdr_in_wr_data_s     : std_logic_vector(127 downto 0);
   signal fs_hdr_in_wr_en_s       : std_logic;
   signal fs_hdr_in_full_s        : std_logic;
   signal fs_payload_in_wr_data_s : std_logic_vector(63 downto 0);
@@ -32,7 +32,7 @@ architecture sim of TbOnfiPhy is
   signal fs_rdata_empty_s        : std_logic;
 
   -- PHY-сторона FIFO.
-  signal ph_hdr_in_rd_data_s     : std_logic_vector(63 downto 0);
+  signal ph_hdr_in_rd_data_s     : std_logic_vector(127 downto 0);
   signal ph_hdr_in_rd_en_s       : std_logic;
   signal ph_hdr_in_empty_s       : std_logic;
   signal ph_payload_in_rd_data_s : std_logic_vector(63 downto 0);
@@ -79,10 +79,11 @@ begin
 
   fifos_inst : entity work.OnfiFifoIf
     generic map (
-      HDR_WIDTH_G  => 64,
-      HDR_DEPTH_G  => 64,
-      DATA_WIDTH_G => 64,
-      DATA_DEPTH_G => 1024
+      HDR_IN_WIDTH_G  => 128,
+      HDR_OUT_WIDTH_G => 64,
+      HDR_DEPTH_G     => 64,
+      DATA_WIDTH_G    => 64,
+      DATA_DEPTH_G    => 1024
     )
     port map (
       nrst_i      => rst_n_s,
