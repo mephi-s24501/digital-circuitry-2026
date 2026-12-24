@@ -67,6 +67,7 @@ architecture rtl of SyncDinCycleFsm is
 
   signal dq_out_h_r : byte_t;
   signal dq_out_l_r : byte_t;
+  signal bus_r      : onfi_bus_sync_t;
 
   signal bytes_left_r       : std_logic_vector(15 downto 0) := (others => '0');
   signal last_cycle_r       : std_logic;
@@ -123,6 +124,7 @@ begin
   pair_ready_o <= pair_ready_s;
   done_o       <= done_r;
   error_o      <= error_r;
+  bus_o        <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
@@ -254,50 +256,48 @@ begin
   end process status_clock;
 
   -- Процесс 5. Формирование шины.
-  bus_comb : process (state_r, dq_out_h_r, dq_out_l_r)
+  bus_clock : process (clk_i, rst_ni) is
   begin
-    bus_o.wr <= '1';
-
-    if (state_r = WAIT_STATE or state_r = POST_STATE) then
-      -- Преамбула/постамбула: DQS низкий, DQ не управляется.
-      bus_o.cle       <= '0';
-      bus_o.ale       <= '0';
-      bus_o.dq_out_h  <= x"FF";
-      bus_o.dq_out_l  <= x"FF";
-      bus_o.dq_oe     <= '0';
-      bus_o.dqs_out_h <= '0';
-      bus_o.dqs_out_l <= '0';
-      bus_o.dqs_oe    <= '1';
-    elsif (state_r = START_STATE) then
-      -- Опережающий такт: CLE/ALE раньше данных на один NAND-период,
-      -- чтобы первый фронт DQS пришёлся на tDQSS.
-      bus_o.cle       <= '1';
-      bus_o.ale       <= '1';
-      bus_o.dq_out_h  <= x"FF";
-      bus_o.dq_out_l  <= x"FF";
-      bus_o.dq_oe     <= '0';
-      bus_o.dqs_out_h <= '0';
-      bus_o.dqs_out_l <= '0';
-      bus_o.dqs_oe    <= '1';
-    elsif (state_r = DATA_STATE) then
-      bus_o.cle       <= '1';
-      bus_o.ale       <= '1';
-      bus_o.dq_out_h  <= dq_out_h_r;
-      bus_o.dq_out_l  <= dq_out_l_r;
-      bus_o.dq_oe     <= '1';
-      bus_o.dqs_out_h <= '1';
-      bus_o.dqs_out_l <= '0';
-      bus_o.dqs_oe    <= '1';
-    else
-      bus_o.cle       <= '0';
-      bus_o.ale       <= '0';
-      bus_o.dq_out_h  <= x"FF";
-      bus_o.dq_out_l  <= x"FF";
-      bus_o.dq_oe     <= '0';
-      bus_o.dqs_out_h <= '0';
-      bus_o.dqs_out_l <= '0';
-      bus_o.dqs_oe    <= '0';
+    if (rst_ni = '0') then
+      bus_r <= C_BUS_IDLE_C;
+    elsif rising_edge(clk_i) then
+      if (state_r = WAIT_STATE or state_r = POST_STATE) then
+        -- Преамбула/постамбула: DQS низкий, DQ не управляется.
+        bus_r.cle       <= '0';
+        bus_r.ale       <= '0';
+        bus_r.wr        <= '1';
+        bus_r.dq_out_h  <= x"FF";
+        bus_r.dq_out_l  <= x"FF";
+        bus_r.dq_oe     <= '0';
+        bus_r.dqs_out_h <= '0';
+        bus_r.dqs_out_l <= '0';
+        bus_r.dqs_oe    <= '1';
+      elsif (state_r = START_STATE) then
+        -- Опережающий такт: CLE/ALE раньше данных на один NAND-период,
+        -- чтобы первый фронт DQS пришёлся на tDQSS.
+        bus_r.cle       <= '1';
+        bus_r.ale       <= '1';
+        bus_r.wr        <= '1';
+        bus_r.dq_out_h  <= x"FF";
+        bus_r.dq_out_l  <= x"FF";
+        bus_r.dq_oe     <= '0';
+        bus_r.dqs_out_h <= '0';
+        bus_r.dqs_out_l <= '0';
+        bus_r.dqs_oe    <= '1';
+      elsif (state_r = DATA_STATE) then
+        bus_r.cle       <= '1';
+        bus_r.ale       <= '1';
+        bus_r.wr        <= '1';
+        bus_r.dq_out_h  <= dq_out_h_r;
+        bus_r.dq_out_l  <= dq_out_l_r;
+        bus_r.dq_oe     <= '1';
+        bus_r.dqs_out_h <= '1';
+        bus_r.dqs_out_l <= '0';
+        bus_r.dqs_oe    <= '1';
+      else
+        bus_r <= C_BUS_IDLE_C;
+      end if;
     end if;
-  end process bus_comb;
+  end process bus_clock;
 
 end architecture;

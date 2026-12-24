@@ -130,6 +130,7 @@ architecture rtl of PhyFsm is
   signal cmd_valid_r        : std_logic;
   signal cmd_bytes_left_r   : std_logic_vector(3 downto 0) := (others => '0');
   signal cmd_fire_s         : std_logic;
+  signal cmd_clear_s        : std_logic;
   signal address_load_data_s : std_logic_vector(63 downto 0) := (others => '0');
   signal cycle_start_sent_r : std_logic;
 
@@ -284,6 +285,11 @@ begin
   cmd_data_o       <= cmd_shift_r(7 downto 0);
   cmd_data_valid_o <= cmd_valid_r;
   cmd_fire_s       <= cmd_valid_r and cmd_data_ready_i;
+  cmd_clear_s      <= '1' when (state_r = ST_DECODE_HEADER or
+                                state_r = ST_IDLE or
+                                state_r = ST_FLUSH_PAYLOAD or
+                                state_r = ST_WRITE_HEADER or
+                                state_r = ST_WAIT_MODE) else '0';
   address_load_data_s <= (others => '0') when insert_parameter_address_r = '1'
                          else header_r.addr;
 
@@ -547,29 +553,39 @@ begin
       cmd_valid_r      <= '0';
       cmd_bytes_left_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_r = ST_DECODE_HEADER or state_r = ST_IDLE or
-          state_r = ST_FLUSH_PAYLOAD or state_r = ST_WRITE_HEADER or
-          state_r = ST_WAIT_MODE) then
-        cmd_valid_r      <= '0';
+      if (cmd_clear_s = '0') then
+        if (state_r = ST_FIRST_COMMAND) then
+          cmd_shift_r <= x"00000000000000" & header_r.cmd1;
+        elsif (second_command_selected_s = '1') then
+          cmd_shift_r <= x"00000000000000" & header_r.cmd2;
+        elsif (state_r = ST_ADDRESS) then
+          cmd_shift_r <= address_load_data_s;
+        elsif (cmd_fire_s = '1' and cmd_bytes_left_r > 1) then
+          cmd_shift_r <= (7 downto 0 => '0') & cmd_shift_r(63 downto 8);
+        end if;
+      end if;
+
+      if (cmd_clear_s = '1') then
+        cmd_valid_r <= '0';
+      elsif (state_r = ST_FIRST_COMMAND or
+             second_command_selected_s = '1' or
+             state_r = ST_ADDRESS) then
+        cmd_valid_r <= '1';
+      elsif (cmd_fire_s = '1' and cmd_bytes_left_r <= 1) then
+        cmd_valid_r <= '0';
+      end if;
+
+      if (cmd_clear_s = '1') then
         cmd_bytes_left_r <= (others => '0');
-      elsif (state_r = ST_FIRST_COMMAND) then
-        cmd_shift_r      <= x"00000000000000" & header_r.cmd1;
-        cmd_valid_r      <= '1';
-        cmd_bytes_left_r <= conv_std_logic_vector(1, cmd_bytes_left_r'length);
-      elsif (second_command_selected_s = '1') then
-        cmd_shift_r      <= x"00000000000000" & header_r.cmd2;
-        cmd_valid_r      <= '1';
+      elsif (state_r = ST_FIRST_COMMAND or
+             second_command_selected_s = '1') then
         cmd_bytes_left_r <= conv_std_logic_vector(1, cmd_bytes_left_r'length);
       elsif (state_r = ST_ADDRESS) then
-        cmd_shift_r      <= address_load_data_s;
-        cmd_valid_r      <= '1';
         cmd_bytes_left_r <= address_byte_count_r(3 downto 0);
       elsif (cmd_fire_s = '1') then
         if (cmd_bytes_left_r > 1) then
-          cmd_shift_r      <= (7 downto 0 => '0') & cmd_shift_r(63 downto 8);
           cmd_bytes_left_r <= cmd_bytes_left_r - 1;
         else
-          cmd_valid_r      <= '0';
           cmd_bytes_left_r <= (others => '0');
         end if;
       end if;
@@ -685,10 +701,14 @@ begin
       mode_resume_state_r <= ST_IDLE;
     elsif (rising_edge(clk_i)) then
       if (state_r = ST_DECODE_HEADER and reset_to_async_s = '1') then
-        mode_request_r      <= MODE_ASYNC;
+        mode_request_r <= MODE_ASYNC;
+      elsif (state_r = ST_AFTER_COMMAND and command_r = ONFI_SET_FEATURES) then
+        mode_request_r <= MODE_SYNC;
+      end if;
+
+      if (state_r = ST_DECODE_HEADER and reset_to_async_s = '1') then
         mode_resume_state_r <= ST_START_PAYLOAD;
       elsif (state_r = ST_AFTER_COMMAND and command_r = ONFI_SET_FEATURES) then
-        mode_request_r      <= MODE_SYNC;
         mode_resume_state_r <= ST_FLUSH_PAYLOAD;
       end if;
     end if;
