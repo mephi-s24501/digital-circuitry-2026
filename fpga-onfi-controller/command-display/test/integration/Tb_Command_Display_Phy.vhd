@@ -201,8 +201,9 @@ begin
 
   u_display : entity work.Command_Display
     generic map (
-      INPUT_CLOCK_HZ_G => INPUT_CLOCK_HZ_C,
-      I2C_CLOCK_HZ_G   => I2C_CLOCK_HZ_C
+      INPUT_CLOCK_HZ_G       => INPUT_CLOCK_HZ_C,
+      I2C_CLOCK_HZ_G         => I2C_CLOCK_HZ_C,
+      DEBOUNCE_WAIT_CYCLES_G => 1
     )
     port map (
       ctrl_pgup_ni   => pgup_n_s,
