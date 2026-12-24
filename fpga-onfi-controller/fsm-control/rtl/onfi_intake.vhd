@@ -42,31 +42,6 @@ entity onfi_intake is
 end entity onfi_intake;
 
 architecture rtl of onfi_intake is
-  -- record объединяет два возможных командных байта одной операции NAND.
-  type nand_opcodes_t is record
-    cmd1 : byte_t;
-    cmd2 : byte_t;
-  end record nand_opcodes_t;
-
-  -- Slave передаёт коды операций проекта. Здесь переводим их в командные байты NAND.
-  function nand_opcodes(project_opcode : byte_t) return nand_opcodes_t is
-  begin
-    case project_opcode is
-      when x"00" => return (cmd1 => x"00", cmd2 => x"30");
-      when x"80" => return (cmd1 => x"80", cmd2 => x"10");
-      when x"90" => return (cmd1 => x"90", cmd2 => x"00");
-      when x"EC" => return (cmd1 => x"EC", cmd2 => x"00");
-      when x"60" => return (cmd1 => x"60", cmd2 => x"D0");
-      when x"FF" => return (cmd1 => x"FF", cmd2 => x"00");
-      when x"70" => return (cmd1 => x"70", cmd2 => x"00");
-      when x"05" => return (cmd1 => x"05", cmd2 => x"E0");
-      when x"85" => return (cmd1 => x"85", cmd2 => x"00");
-      when x"EF" => return (cmd1 => x"EF", cmd2 => x"00");
-      when x"EE" => return (cmd1 => x"EE", cmd2 => x"00");
-      when others => return (cmd1 => x"01", cmd2 => x"00"); -- op_to_command возвращает ONFI_ERROR.
-    end case;
-  end function nand_opcodes;
-
   -- Константы описывают размеры буферов и положение поля длины.
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   constant REQ_WORDS_C      : positive := words(request_length_t'high);
@@ -167,7 +142,6 @@ architecture rtl of onfi_intake is
   signal page_shift_s : std_logic_vector(4 downto 0);
   signal lun_pages_s : std_logic_vector(63 downto 0);
   signal block_mask_s : std_logic_vector(47 downto 0);
-  signal opcodes_s : nand_opcodes_t;
   signal col_count_s : std_logic_vector(1 downto 0);
   signal row_count_s : std_logic_vector(2 downto 0);
   signal next_intake_index_s : std_logic_vector(counter_width(DATA_WORDS_C - 1) downto 0);
@@ -182,10 +156,6 @@ architecture rtl of onfi_intake is
   signal intake_state_nr : intake_state_t;
   signal intake_request_r : request_t;
   signal intake_request_nr : request_t;
-  signal intake_opcodes_r : nand_opcodes_t;
-  signal intake_opcodes_nr : nand_opcodes_t;
-  signal intake_cmd2_en_r : std_logic;
-  signal intake_cmd2_en_nr : std_logic;
   signal intake_header_r : header_vector_t;
   signal intake_header_nr : header_vector_t;
   signal payload_words_r : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
@@ -211,8 +181,7 @@ begin
                                (intake_state_r = read_write_data or intake_state_r = discard_write_data) else '0';
   payload_wr_en_o <= '1' when rst_ni = '1' and intake_state_r = capture_write_data else '0';
 
-  -- Выбор командных байтов и числа адресных циклов зависит от операции.
-  opcodes_s <= nand_opcodes(req_hdr_data_i(7 downto 0));
+  -- Геометрия и тип операции определяют адресные циклы.
   page_shift_s <= page_shift(geometry_page_i);
   lun_pages_s <= geometry_pages_i * geometry_blocks_i;
   block_mask_s <= (x"0000" & geometry_pages_i) - 1;
@@ -256,8 +225,6 @@ begin
     if rst_ni = '0' then
       intake_state_r <= wait_word_0;
       intake_request_r <= EMPTY_REQUEST_C;
-      intake_opcodes_r <= (cmd1 => x"00", cmd2 => x"00");
-      intake_cmd2_en_r <= '0';
       intake_header_r <= (others => '0');
       payload_words_r <= (others => '0');
       intake_index_r <= (others => '0');
@@ -272,8 +239,6 @@ begin
       end if;
       intake_state_r <= intake_state_nr;
       intake_request_r <= intake_request_nr;
-      intake_opcodes_r <= intake_opcodes_nr;
-      intake_cmd2_en_r <= intake_cmd2_en_nr;
       intake_header_r <= intake_header_nr;
       payload_words_r <= payload_words_nr;
       intake_index_r <= intake_index_nr;
@@ -291,8 +256,6 @@ begin
     -- По умолчанию сохраняем все значения; ветки ниже меняют нужные из них.
     intake_state_nr <= intake_state_r;
     intake_request_nr <= intake_request_r;
-    intake_opcodes_nr <= intake_opcodes_r;
-    intake_cmd2_en_nr <= intake_cmd2_en_r;
     intake_header_nr <= intake_header_r;
     payload_words_nr <= payload_words_r;
     intake_index_nr <= intake_index_r;
@@ -319,15 +282,8 @@ begin
         else
           intake_request_nr.validation_error <= SUCCESS_C;
         end if;
-        intake_opcodes_nr <= opcodes_s;
-        -- В таблице команд проекта 00h в CMD2 обозначает отсутствие второго цикла.
-        if opcodes_s.cmd2 /= x"00" then
-          intake_cmd2_en_nr <= '1';
-          intake_request_nr.command <= op_pair_to_command(opcodes_s.cmd1, opcodes_s.cmd2);
-        else
-          intake_cmd2_en_nr <= '0';
-          intake_request_nr.command <= op_to_command(opcodes_s.cmd1);
-        end if;
+        -- Передаём неподдерживаемый ID в штатную проверку запроса FSM.
+        intake_request_nr.command <= internal_id_to_command(req_hdr_data_i(7 downto 0), report_unknown => false);
         intake_state_nr <= wait_word_1;
 
       when wait_word_1 =>
@@ -387,7 +343,7 @@ begin
           when others => null;
         end case;
         intake_header_nr <= phy_header(
-          intake_request_r.id, intake_opcodes_r.cmd1, intake_opcodes_r.cmd2, intake_cmd2_en_r,
+          intake_request_r.id, intake_request_r.command,
           col_count_s, row_count_s, intake_request_r.length, phy_address_v
         );
         intake_index_nr <= (others => '0');

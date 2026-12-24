@@ -63,8 +63,9 @@ architecture rtl of onfi_exchange is
   constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G);
   constant PHY_WORDS_C      : positive := words(65535);
   -- После общего сброса первым отправляется внутренний Reset без данных.
-  constant STARTUP_RESET_HEADER_C : header_vector_t := phy_header(EMPTY_REQUEST_C.id, x"FF", x"00", '0', 0, 0, 0);
-  constant STARTUP_PARAMETER_HEADER_C : header_vector_t := phy_header(EMPTY_REQUEST_C.id, x"EC", x"00", '0', 0, 0, 768);
+  constant STARTUP_RESET_HEADER_C : header_vector_t := phy_header(EMPTY_REQUEST_C.id, ONFI_RESET, 0, 0, 0);
+  constant STARTUP_PARAMETER_HEADER_C : header_vector_t :=
+    phy_header(EMPTY_REQUEST_C.id, ONFI_READ_PARAMETER_PAGE, 0, 0, 768);
   type exchange_state_t is (
     wait_request, send_payload, send_header, wait_completion, capture_completion,
     read_result_data, capture_result_data, finish_command, result_ready,
@@ -401,7 +402,7 @@ begin
         elsif active_request_r.command = ONFI_PAGE_PROGRAM or active_request_r.command = ONFI_BLOCK_ERASE then
           -- Внутренний Read Status сохраняет ID исходного запроса и возвращает один байт.
           page_open_nr <= '0';
-          active_header_nr <= phy_header(active_request_r.id, x"70", x"00", '0', 0, 0, 1);
+          active_header_nr <= phy_header(active_request_r.id, ONFI_READ_STATUS, 0, 0, 1);
           expected_bytes_nr <= conv_std_logic_vector(1, expected_bytes_nr'length);
           status_phase_nr <= '1';
           exchange_state_nr <= send_header;
