@@ -84,7 +84,7 @@ architecture rtl of onfi_fsm_control is
   signal payload_wr_addr_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal payload_wr_data_s : word_t;
   signal payload_rd_addr_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
-  signal payload_rd_data_s : word_t;
+  signal payload_rd_data_r : word_t;
   -- Сигналы результата от exchange к publish и доступ к буферам результата.
   signal result_valid_s : std_logic;
   signal result_ready_s : std_logic;
@@ -98,7 +98,7 @@ architecture rtl of onfi_fsm_control is
   signal result_wr_addr_s : std_logic_vector(counter_width(2 * words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
   signal result_wr_data_s : word_t;
   signal result_rd_addr_s : std_logic_vector(counter_width(2 * words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
-  signal result_rd_data_s : word_t;
+  signal result_rd_data_r : word_t;
 begin
   -- Этап передаёт работу на фронте, когда valid и ready одновременно равны единице.
   u_intake : entity work.onfi_intake
@@ -168,7 +168,7 @@ begin
       payload_start_o => payload_start_s,
       payload_done_o => payload_done_s,
       payload_rd_addr_o => payload_rd_addr_s,
-      payload_rd_data_i => payload_rd_data_s,
+      payload_rd_data_i => payload_rd_data_r,
       result_valid_o => result_valid_s,
       result_ready_i => result_ready_s,
       result_request_o => result_request_s,
@@ -208,7 +208,7 @@ begin
       status_phase_i => status_phase_s,
       result_bank_i => result_bank_s,
       result_rd_addr_o => result_rd_addr_s,
-      result_rd_data_i => result_rd_data_s
+      result_rd_data_i => result_rd_data_r
     );
 
   -- Буферы не сбрасываются: читаются только записанные данные.
@@ -224,7 +224,7 @@ begin
       end if;
 
       -- Прочитать слово из write_buffer_r.
-      payload_rd_data_s <= write_buffer_r(conv_integer(payload_rd_addr_s));
+      payload_rd_data_r <= write_buffer_r(conv_integer(payload_rd_addr_s));
 
       -- Второй буфер: результаты чтения
       if result_wr_en_s = '1' then
@@ -232,7 +232,7 @@ begin
       end if;
 
       -- Прочитать слово из result_buffers_r.
-      result_rd_data_s <= result_buffers_r(conv_integer(result_rd_addr_s));
+      result_rd_data_r <= result_buffers_r(conv_integer(result_rd_addr_s));
     end if;
   end process buffers;
 end architecture rtl;
