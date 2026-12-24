@@ -167,7 +167,7 @@ begin
             publish_error_nr <= '1';
             response_word_1_nr <= x"00000000FFFF" & nand_status_i & RESULT_FSM_ERROR_C;
           else
-            response_word_1_nr <= x"00000000FFFF" & nand_status_i & RESULT_SUCCESS_C;
+            response_word_1_nr <= x"00000000FFFF" & nand_status_i & RESULT_FSM_SUCCESS_C;
           end if;
           -- Запоминаем банк и размер нагрузки; начинаем с нулевого индекса.
           publish_bank_nr <= result_bank_i;
