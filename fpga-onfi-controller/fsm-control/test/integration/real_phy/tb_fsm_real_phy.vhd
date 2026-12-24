@@ -2,7 +2,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
-use work.Onfi_Pkg.header_vector_t;
+use work.Onfi_Pkg.header_in_vector_t;
 
 -- Стенд: подключите модель NAND к этим выводам во внешней обёртке.
 entity tb_fsm_real_phy is
@@ -66,7 +66,7 @@ architecture sim of tb_fsm_real_phy is
   signal fifo_counts_s : counts_t(0 to 5);
   signal fifo_write_counts_s : counts_t(0 to 5);
 
-  signal hdr_in_s : header_vector_t;
+  signal hdr_in_s : header_in_vector_t;
   signal hdr_in_wr_s : std_logic;
   signal payload_s : word_t;
   signal payload_wr_s : std_logic;
@@ -74,7 +74,7 @@ architecture sim of tb_fsm_real_phy is
   signal hdr_out_empty_s : std_logic := '1';
   signal hdr_out_rd_s : std_logic;
   signal phy_data_q_s : word_t := (others => '0');
-  signal phy_header_s : header_vector_t;
+  signal phy_header_s : header_in_vector_t;
   signal phy_clk_90_s : std_logic := '0';
   signal phy_fifo_in_s : words_t(1 to 3);
   signal phy_fifo_out_s : words_t(1 to 3);
@@ -157,7 +157,7 @@ begin
 
   dut : entity work.onfi_fsm_control
     generic map (
-      READ_PARAMETER_PAGE_G => false,
+      ENABLE_READ_PARAM_PAGE_G => false,
       PAGE_DATA_BYTES_G => 16384,
       PAGES_PER_BLOCK_G => 512,
       BLOCKS_PER_LUN_G => 2192,
@@ -233,7 +233,7 @@ begin
   -- Очередь 128-битных дескрипторов FSM.
   phy_headers : entity work.async_fifo
     generic map (
-      DATA_WIDTH_G => header_vector_t'length,
+      DATA_WIDTH_G => header_in_vector_t'length,
       ADDRESS_WIDTH_G => 3
     )
     port map (

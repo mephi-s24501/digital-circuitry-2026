@@ -2,7 +2,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
-use work.Onfi_Pkg.header_vector_t;
+use work.Onfi_Pkg.header_in_vector_t;
 use work.onfi_test_pages.all;
 
 entity tb_onfi_slave_fsm is
@@ -58,7 +58,7 @@ architecture sim of tb_onfi_slave_fsm is
   signal fifo_counts_s : counts_t(0 to 5);
   signal fifo_write_counts_s : counts_t(0 to 5);
 
-  signal hdr_in_s : header_vector_t;
+  signal hdr_in_s : header_in_vector_t;
   signal hdr_in_wr_s : std_logic;
   signal payload_s : word_t;
   signal payload_wr_s : std_logic;
@@ -135,7 +135,12 @@ begin
 
   dut : entity work.onfi_fsm_control
     generic map (
-      READ_PARAMETER_PAGE_G => true,
+      ENABLE_READ_PARAM_PAGE_G => true,
+      PAGE_DATA_BYTES_G => 16384,
+      PAGES_PER_BLOCK_G => 512,
+      BLOCKS_PER_LUN_G => 2192,
+      COL_CYCLES_G => 2,
+      ROW_CYCLES_G => 3,
       MAX_DATA_BYTES_G => 768,
       HDR_OUT_WAIT_CYCLES_G => 10000,
       RDATA_WAIT_CYCLES_G => 8

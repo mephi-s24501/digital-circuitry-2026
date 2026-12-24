@@ -36,7 +36,7 @@ architecture sim of tb_onfi_fsm_large_geometry is
   signal completion_rd_s : std_logic;
   signal rdata_rd_s : std_logic;
   signal payload_s : word_t;
-  signal hdr_s : header_vector_t;
+  signal hdr_s : header_in_vector_t;
   signal resp_s : word_t;
   signal resp_data_s : word_t;
   signal err_s : word_t;
@@ -72,7 +72,12 @@ begin
 
   dut : entity work.onfi_fsm_control
     generic map (
-      READ_PARAMETER_PAGE_G => READ_PARAMETER_PAGE_G,
+      ENABLE_READ_PARAM_PAGE_G => READ_PARAMETER_PAGE_G,
+      PAGE_DATA_BYTES_G => 16384,
+      PAGES_PER_BLOCK_G => 512,
+      BLOCKS_PER_LUN_G => 2192,
+      COL_CYCLES_G => 2,
+      ROW_CYCLES_G => 3,
       MAX_DATA_BYTES_G => 1023,
       HDR_OUT_WAIT_CYCLES_G => 32,
       RDATA_WAIT_CYCLES_G => 4

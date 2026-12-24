@@ -30,7 +30,7 @@ entity onfi_intake is
     geometry_col_i       : in std_logic_vector(3 downto 0);
     geometry_row_i       : in std_logic_vector(3 downto 0);
     request_o           : out request_t;
-    header_o            : out header_vector_t;
+    header_o            : out header_in_vector_t;
     payload_words_o     : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
     -- Exchange сообщает о начале и завершении использования буфера нагрузки.
     payload_start_i     : in  std_logic;
@@ -156,8 +156,8 @@ architecture rtl of onfi_intake is
   signal intake_state_nr : intake_state_t;
   signal intake_request_r : request_t;
   signal intake_request_nr : request_t;
-  signal intake_header_r : header_vector_t;
-  signal intake_header_nr : header_vector_t;
+  signal intake_header_r : header_in_vector_t;
+  signal intake_header_nr : header_in_vector_t;
   signal payload_words_r : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
   signal payload_words_nr : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
   signal intake_index_r : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
@@ -283,7 +283,7 @@ begin
           intake_request_nr.validation_error <= SUCCESS_C;
         end if;
         -- Передаём неподдерживаемый ID в штатную проверку запроса FSM.
-        intake_request_nr.command <= internal_id_to_command(req_hdr_data_i(7 downto 0), report_unknown => false);
+        intake_request_nr.command <= internal_id_to_command(req_hdr_data_i(7 downto 0));
         intake_state_nr <= wait_word_1;
 
       when wait_word_1 =>

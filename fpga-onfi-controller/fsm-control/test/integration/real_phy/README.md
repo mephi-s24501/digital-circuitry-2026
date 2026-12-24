@@ -37,7 +37,7 @@ bash fpga-onfi-controller/fsm-control/test/integration/real_phy/run_questa.sh
 ## Параметры и ограничения
 
 - Стенд подаёт такт PHY 100 МГц и второй такт той же частоты со сдвигом на 2,5 нс.
-- Стенд запускает FSM с `READ_PARAMETER_PAGE_G = false`. После успешного Reset
+- Стенд запускает FSM с `ENABLE_READ_PARAM_PAGE_G = false`. После успешного Reset
   используется профиль модели из `integration/team`: 16384 байта на страницу,
   512 страниц на блок, 2192 блока на LUN, 2 байта COLUMN и 3 байта ROW.
 - Заголовочные FIFO вмещают по 8 слов, FIFO данных — по 1024 слова.

@@ -61,7 +61,7 @@ package onfi_fsm_pkg is
     row_count : natural;
     data_len : natural;
     address : word_t := (others => '0')
-  ) return header_vector_t;
+  ) return header_in_vector_t;
   function phy_header(
     id : id_t;
     command : onfi_command_t;
@@ -69,7 +69,7 @@ package onfi_fsm_pkg is
     row_count : std_logic_vector;
     data_len : std_logic_vector;
     address : word_t := (others => '0')
-  ) return header_vector_t;
+  ) return header_in_vector_t;
   function valid_bytes(data : word_t; byte_count : std_logic_vector) return word_t;
 end package onfi_fsm_pkg;
 
@@ -110,7 +110,7 @@ package body onfi_fsm_pkg is
     row_count : natural;
     data_len : natural;
     address : word_t := (others => '0')
-  ) return header_vector_t is
+  ) return header_in_vector_t is
   begin
     return phy_header(id, command, conv_std_logic_vector(col_count, 4),
       conv_std_logic_vector(row_count, 4), conv_std_logic_vector(data_len, 16), address);
@@ -123,8 +123,8 @@ package body onfi_fsm_pkg is
     row_count : std_logic_vector;
     data_len : std_logic_vector;
     address : word_t := (others => '0')
-  ) return header_vector_t is
-    constant OPCODES_C : nand_opcodes_t := nand_opcodes(command);
+  ) return header_in_vector_t is
+    constant OPCODES_C : nand_opcodes_t := command_to_opcodes(command);
   begin
     -- Создаём запись с именованными полями и упаковываем её в слово PHY.
     return fsm_header_to_vector(fsm_header_in_t'(

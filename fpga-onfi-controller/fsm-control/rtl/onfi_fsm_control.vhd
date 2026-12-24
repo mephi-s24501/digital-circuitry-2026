@@ -32,7 +32,7 @@ entity onfi_fsm_control is
     req_wdata_rd_en_o   : out std_logic;
 
     -- Исходящие команды и входящие результаты PHY.
-    hdr_in_data_o       : out header_vector_t;
+    hdr_in_data_o       : out header_in_vector_t;
     hdr_in_full_i       : in  std_logic;
     hdr_in_wr_en_o      : out std_logic;
     payload_in_data_o   : out std_logic_vector(63 downto 0);
@@ -76,7 +76,7 @@ architecture rtl of onfi_fsm_control is
   signal geometry_col_s : std_logic_vector(3 downto 0);
   signal geometry_row_s : std_logic_vector(3 downto 0);
   signal request_s : request_t;
-  signal header_s : header_vector_t;
+  signal header_s : header_in_vector_t;
   signal payload_words_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
   signal payload_start_s : std_logic;
   signal payload_done_s : std_logic;
