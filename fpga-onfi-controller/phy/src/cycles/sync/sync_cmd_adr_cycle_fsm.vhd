@@ -24,9 +24,9 @@ entity SyncCmdAdrCycleFsm is
     len_i   : in  std_logic_vector(15 downto 0);
     done_o  : out std_logic;
 
-    tx_data_i  : in  byte_t;
-    tx_valid_i : in  std_logic;
-    tx_ready_o : out std_logic;
+    wr_byte_data_i  : in  byte_t;
+    wr_byte_valid_i : in  std_logic;
+    wr_byte_ready_o : out std_logic;
 
     bus_o : out onfi_bus_sync_t
   );
@@ -56,22 +56,22 @@ architecture rtl of SyncCmdAdrCycleFsm is
   signal state_r : fsm_t;
 
   signal byte_r       : byte_t;
-  signal bytes_left_r : std_logic_vector(15 downto 0) := (others => '0');
-  signal tx_ready_s   : std_logic;
-  signal done_r       : std_logic;
+  signal bytes_left_count_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal wr_byte_ready_s   : std_logic;
+  signal done_flag_r       : std_logic;
   signal bus_r        : onfi_bus_sync_t;
 
-  signal tx_fire_cmb_s  : std_logic;
+  signal wr_byte_fire_cmb_s  : std_logic;
   signal zero_len_cmb_s : std_logic;
 
 begin
 
-  tx_ready_s        <= '1' when (state_r = LOAD_STATE) else '0';
-  tx_fire_cmb_s     <= tx_valid_i and tx_ready_s;
+  wr_byte_ready_s        <= '1' when (state_r = LOAD_STATE) else '0';
+  wr_byte_fire_cmb_s     <= wr_byte_valid_i and wr_byte_ready_s;
   zero_len_cmb_s    <= '1' when (len_i = 0) else '0';
 
-  tx_ready_o <= tx_ready_s;
-  done_o     <= done_r;
+  wr_byte_ready_o <= wr_byte_ready_s;
+  done_o     <= done_flag_r;
   bus_o      <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
@@ -91,7 +91,7 @@ begin
           end if;
 
         when LOAD_STATE =>
-          if (tx_fire_cmb_s = '1') then
+          if (wr_byte_fire_cmb_s = '1') then
             state_r <= DRIVE_STATE;
           end if;
 
@@ -99,7 +99,7 @@ begin
           state_r <= GAP_STATE;
 
         when GAP_STATE =>
-          if (bytes_left_r = 0) then
+          if (bytes_left_count_r = 0) then
             state_r <= DONE_STATE;
           else
             state_r <= LOAD_STATE;
@@ -117,8 +117,8 @@ begin
     if (rst_ni = '0') then
       byte_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_r = LOAD_STATE and tx_fire_cmb_s = '1') then
-        byte_r <= tx_data_i;
+      if (state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') then
+        byte_r <= wr_byte_data_i;
       end if;
     end if;
   end process byte_clock;
@@ -127,13 +127,13 @@ begin
   bytes_left_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_left_r <= (others => '0');
+      bytes_left_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        bytes_left_r <= len_i;
-      elsif (state_r = LOAD_STATE and tx_fire_cmb_s = '1' and
-             bytes_left_r /= 0) then
-        bytes_left_r <= bytes_left_r - x"0001";
+        bytes_left_count_r <= len_i;
+      elsif (state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1' and
+             bytes_left_count_r /= 0) then
+        bytes_left_count_r <= bytes_left_count_r - x"0001";
       end if;
     end if;
   end process bytes_left_clock;
@@ -142,15 +142,15 @@ begin
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_r <= '0';
+      done_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1' and
           zero_len_cmb_s = '1') then
-        done_r <= '1';
-      elsif (state_r = GAP_STATE and bytes_left_r = 0) then
-        done_r <= '1';
+        done_flag_r <= '1';
+      elsif (state_r = GAP_STATE and bytes_left_count_r = 0) then
+        done_flag_r <= '1';
       else
-        done_r <= '0';
+        done_flag_r <= '0';
       end if;
     end if;
   end process done_clock;

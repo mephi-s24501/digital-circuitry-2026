@@ -18,13 +18,13 @@ use work.onfi_phy_pkg.all;
 --   3. переход в sync
 --   4. sync: Read Status, Read ID, Read Parameter Page, zero-length,
 --      Set Features, Program/Read Page
---   5. sync Read Page с периодическими паузами rx_ready (backpressure)
---   6. sync DIN с задержкой tx_valid и чтение записанной страницы
---   7. негативные сценарии: пропажа tx_valid в середине DATA (обычный и
+--   5. sync Read Page с периодическими паузами rd_byte_ready (backpressure)
+--   6. sync DIN с задержкой wr_byte_valid и чтение записанной страницы
+--   7. негативные сценарии: пропажа wr_byte_valid в середине DATA (обычный и
 --      Repeat Bytes) и переполнение skid-буфера Sync DOUT
 --
 -- Тестер не знает про пины: он общается только с cycle_async/cycle_sync
--- через req/rsp и tx/rx.
+-- через req/rsp и wr_byte/rd_byte.
 entity CycleTester is
   generic (
     -- ONFI 2.0, §2.15.1: после подачи питания R/B# не определён первые 50 мкс,
@@ -45,19 +45,19 @@ entity CycleTester is
     req_sync_o  : out onfi_cycle_req_t;
     rsp_sync_i  : in  onfi_cycle_rsp_t;
 
-    tx_data_o      : out byte_t;
-    tx_valid_o     : out std_logic;
-    tx_ready_i     : in  std_logic;
-    tx_pair_data_o : out std_logic_vector(15 downto 0);
-    tx_pair_valid_o : out std_logic;
-    tx_pair_ready_i : in  std_logic;
+    wr_byte_data_o      : out byte_t;
+    wr_byte_valid_o     : out std_logic;
+    wr_byte_ready_i     : in  std_logic;
+    wr_byte_pair_data_o : out std_logic_vector(15 downto 0);
+    wr_byte_pair_valid_o : out std_logic;
+    wr_byte_pair_ready_i : in  std_logic;
 
-    rx_data_i      : in  byte_t;
-    rx_valid_i     : in  std_logic;
-    rx_ready_o     : out std_logic;
-    rx_pair_data_i : in  std_logic_vector(15 downto 0);
-    rx_pair_valid_i : in  std_logic;
-    rx_pair_ready_o : out std_logic
+    rd_byte_data_i      : in  byte_t;
+    rd_byte_valid_i     : in  std_logic;
+    rd_byte_ready_o     : out std_logic;
+    rd_byte_pair_data_i : in  std_logic_vector(15 downto 0);
+    rd_byte_pair_valid_i : in  std_logic;
+    rd_byte_pair_ready_o : out std_logic
   );
 end entity;
 
@@ -85,68 +85,68 @@ architecture sim of CycleTester is
 
   signal mode_ss_s : std_logic := '0';
 
-  signal tx_queue_s : byte_array_t(0 to 255) := (others => (others => '0'));
-  signal tx_len_s   : natural range 0 to 256 := 0;
-  signal tx_index_s : natural range 0 to 256 := 0;
-  signal tx_active_s : std_logic := '0';
-  signal tx_new_s    : std_logic := '0';
-  signal tx_valid_s      : std_logic;
-  signal tx_pair_valid_s : std_logic;
-  signal tx_gate_s       : std_logic := '1';
+  signal wr_byte_queue_s : byte_array_t(0 to 255) := (others => (others => '0'));
+  signal wr_byte_len_s   : natural range 0 to 256 := 0;
+  signal wr_byte_index_s : natural range 0 to 256 := 0;
+  signal wr_byte_active_s : std_logic := '0';
+  signal wr_byte_new_s    : std_logic := '0';
+  signal wr_byte_valid_s      : std_logic;
+  signal wr_byte_pair_valid_s : std_logic;
+  signal wr_byte_gate_s       : std_logic := '1';
 
-  signal rx_buffer_s : byte_array_t(0 to 255) := (others => (others => '0'));
-  signal rx_count_s  : natural range 0 to 256 := 0;
-  signal rx_clear_s  : std_logic := '0';
-  signal rx_ready_s  : std_logic := '1';
-  signal rx_backpressure_s : std_logic := '0';
-  signal rx_stall_s  : std_logic := '0';
+  signal rd_byte_buffer_s : byte_array_t(0 to 255) := (others => (others => '0'));
+  signal rd_byte_count_s  : natural range 0 to 256 := 0;
+  signal rd_byte_clear_s  : std_logic := '0';
+  signal rd_byte_ready_s  : std_logic := '1';
+  signal rd_byte_backpressure_s : std_logic := '0';
+  signal rd_byte_stall_s  : std_logic := '0';
   signal bp_count_s  : natural range 0 to 6 := 0;
 
 begin
 
   mode_ss_o           <= mode_ss_s;
-  rx_ready_o          <= rx_ready_s;
-  rx_pair_ready_o     <= rx_ready_s;
-  tx_data_o           <= tx_queue_s(tx_index_s);
-  tx_valid_s          <= tx_active_s and tx_gate_s;
-  tx_valid_o          <= tx_valid_s;
-  tx_pair_data_o      <= tx_queue_s(tx_index_s + 1) & tx_queue_s(tx_index_s);
-  tx_pair_valid_s     <= '1' when (tx_active_s = '1' and tx_gate_s = '1' and
-                                   tx_index_s + 1 < tx_len_s) else '0';
-  tx_pair_valid_o     <= tx_pair_valid_s;
+  rd_byte_ready_o          <= rd_byte_ready_s;
+  rd_byte_pair_ready_o     <= rd_byte_ready_s;
+  wr_byte_data_o           <= wr_byte_queue_s(wr_byte_index_s);
+  wr_byte_valid_s          <= wr_byte_active_s and wr_byte_gate_s;
+  wr_byte_valid_o          <= wr_byte_valid_s;
+  wr_byte_pair_data_o      <= wr_byte_queue_s(wr_byte_index_s + 1) & wr_byte_queue_s(wr_byte_index_s);
+  wr_byte_pair_valid_s     <= '1' when (wr_byte_active_s = '1' and wr_byte_gate_s = '1' and
+                                   wr_byte_index_s + 1 < wr_byte_len_s) else '0';
+  wr_byte_pair_valid_o     <= wr_byte_pair_valid_s;
 
   -- Передача байт в cycle-движки.
-  tx_process : process (clk_i, rst_ni)
+  wr_byte_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      tx_index_s <= 0;
+      wr_byte_index_s <= 0;
     elsif rising_edge(clk_i) then
-      if tx_new_s = '1' then
-        tx_index_s <= 0;
-      elsif tx_pair_valid_s = '1' and tx_pair_ready_i = '1' then
-        if tx_index_s + 2 < tx_len_s then
-          tx_index_s <= tx_index_s + 2;
+      if wr_byte_new_s = '1' then
+        wr_byte_index_s <= 0;
+      elsif wr_byte_pair_valid_s = '1' and wr_byte_pair_ready_i = '1' then
+        if wr_byte_index_s + 2 < wr_byte_len_s then
+          wr_byte_index_s <= wr_byte_index_s + 2;
         else
-          tx_index_s <= tx_len_s - 1;
+          wr_byte_index_s <= wr_byte_len_s - 1;
         end if;
-      elsif tx_valid_s = '1' and tx_ready_i = '1' then
-        if tx_index_s + 1 < tx_len_s then
-          tx_index_s <= tx_index_s + 1;
+      elsif wr_byte_valid_s = '1' and wr_byte_ready_i = '1' then
+        if wr_byte_index_s + 1 < wr_byte_len_s then
+          wr_byte_index_s <= wr_byte_index_s + 1;
         end if;
       end if;
     end if;
-  end process tx_process;
+  end process wr_byte_process;
 
-  -- Управляемые паузы rx_ready для проверки backpressure Sync DOUT.
-  rx_backpressure_clock : process (clk_i, rst_ni)
+  -- Управляемые паузы rd_byte_ready для проверки backpressure Sync DOUT.
+  rd_byte_backpressure_clock : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
       bp_count_s <= 0;
-      rx_ready_s <= '1';
+      rd_byte_ready_s <= '1';
     elsif rising_edge(clk_i) then
-      if rx_stall_s = '1' then
-        rx_ready_s <= '0';
-      elsif rx_backpressure_s = '1' then
+      if rd_byte_stall_s = '1' then
+        rd_byte_ready_s <= '0';
+      elsif rd_byte_backpressure_s = '1' then
         -- Период 4 такта: 1 такт паузы, 3 такта готовности (skid на beat).
         if bp_count_s = 3 then
           bp_count_s <= 0;
@@ -154,98 +154,98 @@ begin
           bp_count_s <= bp_count_s + 1;
         end if;
         if bp_count_s = 0 then
-          rx_ready_s <= '0';
+          rd_byte_ready_s <= '0';
         else
-          rx_ready_s <= '1';
+          rd_byte_ready_s <= '1';
         end if;
       else
         bp_count_s <= 0;
-        rx_ready_s <= '1';
+        rd_byte_ready_s <= '1';
       end if;
     end if;
-  end process rx_backpressure_clock;
+  end process rd_byte_backpressure_clock;
 
   -- Приём байт от DOUT.
-  rx_process : process (clk_i, rst_ni)
+  rd_byte_process : process (clk_i, rst_ni)
   begin
     if rst_ni = '0' then
-      rx_count_s <= 0;
+      rd_byte_count_s <= 0;
     elsif rising_edge(clk_i) then
-      if rx_clear_s = '1' then
-        rx_count_s <= 0;
-      elsif rx_pair_valid_i = '1' and rx_ready_s = '1' then
-        if rx_count_s + 1 < 256 then
-          rx_buffer_s(rx_count_s) <= rx_pair_data_i(7 downto 0);
-          rx_buffer_s(rx_count_s + 1) <= rx_pair_data_i(15 downto 8);
-          rx_count_s <= rx_count_s + 2;
+      if rd_byte_clear_s = '1' then
+        rd_byte_count_s <= 0;
+      elsif rd_byte_pair_valid_i = '1' and rd_byte_ready_s = '1' then
+        if rd_byte_count_s + 1 < 256 then
+          rd_byte_buffer_s(rd_byte_count_s) <= rd_byte_pair_data_i(7 downto 0);
+          rd_byte_buffer_s(rd_byte_count_s + 1) <= rd_byte_pair_data_i(15 downto 8);
+          rd_byte_count_s <= rd_byte_count_s + 2;
         end if;
-      elsif rx_valid_i = '1' and rx_ready_s = '1' then
-        if rx_count_s < 256 then
-          rx_buffer_s(rx_count_s) <= rx_data_i;
-          rx_count_s <= rx_count_s + 1;
+      elsif rd_byte_valid_i = '1' and rd_byte_ready_s = '1' then
+        if rd_byte_count_s < 256 then
+          rd_byte_buffer_s(rd_byte_count_s) <= rd_byte_data_i;
+          rd_byte_count_s <= rd_byte_count_s + 1;
         end if;
       end if;
     end if;
-  end process rx_process;
+  end process rd_byte_process;
 
   -- Сценарий.
   test_process : process
 
     procedure start_tx(len : natural) is
     begin
-      tx_len_s    <= len;
-      tx_active_s <= '1';
-      tx_new_s    <= '1';
+      wr_byte_len_s    <= len;
+      wr_byte_active_s <= '1';
+      wr_byte_new_s    <= '1';
       wait until rising_edge(clk_i);
-      tx_new_s <= '0';
+      wr_byte_new_s <= '0';
     end procedure;
 
-    procedure set_tx_1(b : byte_t) is
+    procedure set_wr_byte_1(b : byte_t) is
     begin
-      tx_queue_s(0) <= b;
+      wr_byte_queue_s(0) <= b;
       start_tx(1);
     end procedure;
 
-    procedure set_tx_4(b0, b1, b2, b3 : byte_t) is
+    procedure set_wr_byte_4(b0, b1, b2, b3 : byte_t) is
     begin
-      tx_queue_s(0) <= b0;
-      tx_queue_s(1) <= b1;
-      tx_queue_s(2) <= b2;
-      tx_queue_s(3) <= b3;
+      wr_byte_queue_s(0) <= b0;
+      wr_byte_queue_s(1) <= b1;
+      wr_byte_queue_s(2) <= b2;
+      wr_byte_queue_s(3) <= b3;
       start_tx(4);
     end procedure;
 
-    procedure set_tx_const(len : natural; b : byte_t) is
+    procedure set_wr_byte_const(len : natural; b : byte_t) is
     begin
       for i in 0 to len - 1 loop
-        tx_queue_s(i) <= b;
+        wr_byte_queue_s(i) <= b;
       end loop;
       start_tx(len);
     end procedure;
 
-    procedure set_tx_5(b0, b1, b2, b3, b4 : byte_t) is
+    procedure set_wr_byte_5(b0, b1, b2, b3, b4 : byte_t) is
     begin
-      tx_queue_s(0) <= b0;
-      tx_queue_s(1) <= b1;
-      tx_queue_s(2) <= b2;
-      tx_queue_s(3) <= b3;
-      tx_queue_s(4) <= b4;
+      wr_byte_queue_s(0) <= b0;
+      wr_byte_queue_s(1) <= b1;
+      wr_byte_queue_s(2) <= b2;
+      wr_byte_queue_s(3) <= b3;
+      wr_byte_queue_s(4) <= b4;
       start_tx(5);
     end procedure;
 
-    procedure set_tx_pattern(len : natural; first : byte_t) is
+    procedure set_wr_byte_pattern(len : natural; first : byte_t) is
     begin
       for i in 0 to len - 1 loop
-        tx_queue_s(i) <= conv_std_logic_vector(conv_integer(first) + i, 8);
+        wr_byte_queue_s(i) <= conv_std_logic_vector(conv_integer(first) + i, 8);
       end loop;
       start_tx(len);
     end procedure;
 
     procedure clear_rx is
     begin
-      rx_clear_s <= '1';
+      rd_byte_clear_s <= '1';
       wait until rising_edge(clk_i);
-      rx_clear_s <= '0';
+      rd_byte_clear_s <= '0';
     end procedure;
 
     -- Хост обязан выдавать команды только при R/B# = 1 (ONFI 2.0, §2.15).
@@ -375,37 +375,37 @@ begin
     -- Обёртки над отдельными циклами.
     procedure async_cmd(b : byte_t) is
     begin
-      set_tx_1(b);
+      set_wr_byte_1(b);
       async_cycle(CYCLE_CMD, 1, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure async_addr(b : byte_t) is
     begin
-      set_tx_1(b);
+      set_wr_byte_1(b);
       async_cycle(CYCLE_ADDR, 1, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure async_addr_5(b0, b1, b2, b3, b4 : byte_t) is
     begin
-      set_tx_5(b0, b1, b2, b3, b4);
+      set_wr_byte_5(b0, b1, b2, b3, b4);
       async_cycle(CYCLE_ADDR, 5, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure async_din_4(b0, b1, b2, b3 : byte_t) is
     begin
-      set_tx_4(b0, b1, b2, b3);
+      set_wr_byte_4(b0, b1, b2, b3);
       async_cycle(CYCLE_DIN, 4, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure async_din_pattern(len : natural; first : byte_t) is
     begin
-      set_tx_pattern(len, first);
+      set_wr_byte_pattern(len, first);
       async_cycle(CYCLE_DIN, len, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure async_dout(len : natural) is
@@ -428,37 +428,37 @@ begin
 
     procedure sync_cmd(b : byte_t) is
     begin
-      set_tx_1(b);
+      set_wr_byte_1(b);
       sync_cycle(CYCLE_CMD, 1, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure sync_addr(b : byte_t) is
     begin
-      set_tx_1(b);
+      set_wr_byte_1(b);
       sync_cycle(CYCLE_ADDR, 1, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure sync_addr_5(b0, b1, b2, b3, b4 : byte_t) is
     begin
-      set_tx_5(b0, b1, b2, b3, b4);
+      set_wr_byte_5(b0, b1, b2, b3, b4);
       sync_cycle(CYCLE_ADDR, 5, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure sync_din_4(b0, b1, b2, b3 : byte_t) is
     begin
-      set_tx_4(b0, b1, b2, b3);
+      set_wr_byte_4(b0, b1, b2, b3);
       sync_cycle(CYCLE_DIN, 4, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure sync_din_pattern(len : natural; first : byte_t) is
     begin
-      set_tx_pattern(len, first);
+      set_wr_byte_pattern(len, first);
       sync_cycle(CYCLE_DIN, len, 0, '0');
-      tx_active_s <= '0';
+      wr_byte_active_s <= '0';
     end procedure;
 
     procedure sync_dout(len : natural; rep : std_logic) is
@@ -511,9 +511,9 @@ begin
       async_cmd(x"70");
       async_idle(120);
       async_dout(1);
-      assert rx_count_s >= 1 and rx_buffer_s(0) = C_STATUS_READY_C
+      assert rd_byte_count_s >= 1 and rd_byte_buffer_s(0) = C_STATUS_READY_C
         report "Async Read Status: expected E0, got " &
-               to_hstring(rx_buffer_s(0))
+               to_hstring(rd_byte_buffer_s(0))
         severity failure;
     end procedure;
 
@@ -522,9 +522,9 @@ begin
       sync_cmd(x"70");
       sync_idle(120);
       sync_dout(1, '1');
-      assert rx_count_s >= 1 and rx_buffer_s(0) = C_STATUS_READY_C
+      assert rd_byte_count_s >= 1 and rd_byte_buffer_s(0) = C_STATUS_READY_C
         report "Sync Read Status: expected E0, got " &
-               to_hstring(rx_buffer_s(0))
+               to_hstring(rd_byte_buffer_s(0))
         severity failure;
     end procedure;
 
@@ -534,14 +534,14 @@ begin
       async_addr(x"20");
       async_idle(120);
       async_dout(4);
-      assert rx_count_s >= 4 and
-             rx_buffer_s(0) = C_ONFI_O_C and
-             rx_buffer_s(1) = C_ONFI_N_C and
-             rx_buffer_s(2) = C_ONFI_F_C and
-             rx_buffer_s(3) = C_ONFI_I_C
+      assert rd_byte_count_s >= 4 and
+             rd_byte_buffer_s(0) = C_ONFI_O_C and
+             rd_byte_buffer_s(1) = C_ONFI_N_C and
+             rd_byte_buffer_s(2) = C_ONFI_F_C and
+             rd_byte_buffer_s(3) = C_ONFI_I_C
         report "Async Read ID: expected ONFI signature, got " &
-               to_hstring(rx_buffer_s(0)) & to_hstring(rx_buffer_s(1)) &
-               to_hstring(rx_buffer_s(2)) & to_hstring(rx_buffer_s(3))
+               to_hstring(rd_byte_buffer_s(0)) & to_hstring(rd_byte_buffer_s(1)) &
+               to_hstring(rd_byte_buffer_s(2)) & to_hstring(rd_byte_buffer_s(3))
         severity failure;
     end procedure;
 
@@ -551,14 +551,14 @@ begin
       sync_addr(x"20");
       sync_idle(120);
       sync_dout(4, '1');
-      assert rx_count_s >= 4 and
-             rx_buffer_s(0) = C_ONFI_O_C and
-             rx_buffer_s(1) = C_ONFI_N_C and
-             rx_buffer_s(2) = C_ONFI_F_C and
-             rx_buffer_s(3) = C_ONFI_I_C
+      assert rd_byte_count_s >= 4 and
+             rd_byte_buffer_s(0) = C_ONFI_O_C and
+             rd_byte_buffer_s(1) = C_ONFI_N_C and
+             rd_byte_buffer_s(2) = C_ONFI_F_C and
+             rd_byte_buffer_s(3) = C_ONFI_I_C
         report "Sync Read ID: expected ONFI signature, got " &
-               to_hstring(rx_buffer_s(0)) & to_hstring(rx_buffer_s(1)) &
-               to_hstring(rx_buffer_s(2)) & to_hstring(rx_buffer_s(3))
+               to_hstring(rd_byte_buffer_s(0)) & to_hstring(rd_byte_buffer_s(1)) &
+               to_hstring(rd_byte_buffer_s(2)) & to_hstring(rd_byte_buffer_s(3))
         severity failure;
     end procedure;
 
@@ -569,14 +569,14 @@ begin
       wait_rb_ready;
       async_idle(300);
       async_dout(4);
-      assert rx_count_s >= 4 and
-             rx_buffer_s(0) = C_ONFI_O_C and
-             rx_buffer_s(1) = C_ONFI_N_C and
-             rx_buffer_s(2) = C_ONFI_F_C and
-             rx_buffer_s(3) = C_ONFI_I_C
+      assert rd_byte_count_s >= 4 and
+             rd_byte_buffer_s(0) = C_ONFI_O_C and
+             rd_byte_buffer_s(1) = C_ONFI_N_C and
+             rd_byte_buffer_s(2) = C_ONFI_F_C and
+             rd_byte_buffer_s(3) = C_ONFI_I_C
         report "Async Read Parameter Page: expected ONFI signature, got " &
-               to_hstring(rx_buffer_s(0)) & to_hstring(rx_buffer_s(1)) &
-               to_hstring(rx_buffer_s(2)) & to_hstring(rx_buffer_s(3))
+               to_hstring(rd_byte_buffer_s(0)) & to_hstring(rd_byte_buffer_s(1)) &
+               to_hstring(rd_byte_buffer_s(2)) & to_hstring(rd_byte_buffer_s(3))
         severity failure;
     end procedure;
 
@@ -590,15 +590,15 @@ begin
       wait_rb_ready;
       sync_idle(200);
       sync_dout(8, '0');
-      assert rx_count_s >= 8 and
-             rx_buffer_s(0) = C_ONFI_O_C and
-             rx_buffer_s(1) = C_ONFI_N_C and
-             rx_buffer_s(2) = C_ONFI_F_C and
-             rx_buffer_s(3) = C_ONFI_I_C
+      assert rd_byte_count_s >= 8 and
+             rd_byte_buffer_s(0) = C_ONFI_O_C and
+             rd_byte_buffer_s(1) = C_ONFI_N_C and
+             rd_byte_buffer_s(2) = C_ONFI_F_C and
+             rd_byte_buffer_s(3) = C_ONFI_I_C
         report "Sync Read Parameter Page: expected 8 bytes and ONFI signature, got " &
-               integer'image(rx_count_s) & " bytes: " &
-               to_hstring(rx_buffer_s(0)) & to_hstring(rx_buffer_s(1)) &
-               to_hstring(rx_buffer_s(2)) & to_hstring(rx_buffer_s(3))
+               integer'image(rd_byte_count_s) & " bytes: " &
+               to_hstring(rd_byte_buffer_s(0)) & to_hstring(rd_byte_buffer_s(1)) &
+               to_hstring(rd_byte_buffer_s(2)) & to_hstring(rd_byte_buffer_s(3))
         severity failure;
     end procedure;
 
@@ -624,15 +624,15 @@ begin
       wait_rb_ready;
       async_idle(300);
       async_dout(8);
-      assert rx_count_s >= 8
+      assert rd_byte_count_s >= 8
         report "Async Page Read: expected 8 bytes, got " &
-               integer'image(rx_count_s)
+               integer'image(rd_byte_count_s)
         severity failure;
       for i in 0 to 7 loop
-        assert rx_buffer_s(i) =
+        assert rd_byte_buffer_s(i) =
                conv_std_logic_vector(conv_integer(C_ASYNC_PAGE_START_C) + i, 8)
           report "Async Page Read: byte " & integer'image(i) &
-                 " mismatch, got " & to_hstring(rx_buffer_s(i))
+                 " mismatch, got " & to_hstring(rd_byte_buffer_s(i))
           severity failure;
       end loop;
     end procedure;
@@ -650,24 +650,24 @@ begin
       wait_rb_ready;
     end procedure;
 
-    -- Программирование страницы с задержкой tx_valid на старте DIN:
+    -- Программирование страницы с задержкой wr_byte_valid на старте DIN:
     -- SyncDinCycleFsm должен ждать в ALIGN2, не запускать DATA/DQS и затем
-    -- корректно передать весь payload, когда tx_valid появится.
+    -- корректно передать весь payload, когда wr_byte_valid появится.
     procedure program_page_sync_delayed_tx is
     begin
       sync_cmd(x"80");
       sync_addr_5(x"00", x"00", x"02", x"00", x"00");
       sync_idle(200);
-      set_tx_pattern(8, C_SYNC_DELAYED_START_C);
-      tx_gate_s <= '0';
+      set_wr_byte_pattern(8, C_SYNC_DELAYED_START_C);
+      wr_byte_gate_s <= '0';
       sync_cycle_begin(CYCLE_DIN, 8, 0, '0');
       wait for C_DELAYED_TX_WAIT_C;
       assert rsp_sync_i.done = '0'
-        report "Sync DIN: cycle must not finish without tx_valid"
+        report "Sync DIN: cycle must not finish without wr_byte_valid"
         severity failure;
-      tx_gate_s <= '1';
-      sync_cycle_wait(false, "Sync DIN delayed tx_valid");
-      tx_active_s <= '0';
+      wr_byte_gate_s <= '1';
+      sync_cycle_wait(false, "Sync DIN delayed wr_byte_valid");
+      wr_byte_active_s <= '0';
       sync_cmd(x"10");
       wait for C_RB_BUSY_GUARD_C;
       wait_rb_ready;
@@ -683,25 +683,25 @@ begin
       wait_rb_ready;
       sync_idle(300);
       sync_dout(8, '0');
-      assert rx_count_s >= 8
+      assert rd_byte_count_s >= 8
         report "Sync Page Read: expected 8 bytes, got " &
-               integer'image(rx_count_s)
+               integer'image(rd_byte_count_s)
         severity failure;
       report "Sync Page Read bytes: " &
-             to_hstring(rx_buffer_s(0)) & " " & to_hstring(rx_buffer_s(1)) & " " &
-             to_hstring(rx_buffer_s(2)) & " " & to_hstring(rx_buffer_s(3)) & " " &
-             to_hstring(rx_buffer_s(4)) & " " & to_hstring(rx_buffer_s(5)) & " " &
-             to_hstring(rx_buffer_s(6)) & " " & to_hstring(rx_buffer_s(7));
+             to_hstring(rd_byte_buffer_s(0)) & " " & to_hstring(rd_byte_buffer_s(1)) & " " &
+             to_hstring(rd_byte_buffer_s(2)) & " " & to_hstring(rd_byte_buffer_s(3)) & " " &
+             to_hstring(rd_byte_buffer_s(4)) & " " & to_hstring(rd_byte_buffer_s(5)) & " " &
+             to_hstring(rd_byte_buffer_s(6)) & " " & to_hstring(rd_byte_buffer_s(7));
       for i in 0 to 7 loop
-        assert rx_buffer_s(i) =
+        assert rd_byte_buffer_s(i) =
                conv_std_logic_vector(conv_integer(first) + i, 8)
           report "Sync Page Read: byte " & integer'image(i) &
-                 " mismatch, got " & to_hstring(rx_buffer_s(i))
+                 " mismatch, got " & to_hstring(rd_byte_buffer_s(i))
           severity failure;
       end loop;
     end procedure;
 
-    -- Пропажа tx_valid уже в DATA (в т.ч. Repeat Bytes): цикл должен
+    -- Пропажа wr_byte_valid уже в DATA (в т.ч. Repeat Bytes): цикл должен
     -- завершиться с error=1, не передавая stale repeat_hold.
     procedure test_sync_din_missing_mid(
       rep : std_logic;
@@ -710,31 +710,31 @@ begin
       variable fired_v : natural := 0;
     begin
       if rep = '1' then
-        set_tx_const(len, x"A5");
+        set_wr_byte_const(len, x"A5");
       else
-        set_tx_const(len, x"5A");
+        set_wr_byte_const(len, x"5A");
       end if;
-      tx_gate_s <= '1';
+      wr_byte_gate_s <= '1';
       sync_cycle_begin(CYCLE_DIN, len, 0, rep);
       for timeout_i in 0 to C_WAIT_CYCLES_C loop
         wait until rising_edge(clk_i);
-        if (tx_valid_s = '1' and tx_ready_i = '1') or
-           (tx_pair_valid_s = '1' and tx_pair_ready_i = '1') then
+        if (wr_byte_valid_s = '1' and wr_byte_ready_i = '1') or
+           (wr_byte_pair_valid_s = '1' and wr_byte_pair_ready_i = '1') then
           fired_v := fired_v + 1;
           exit;
         end if;
       end loop;
       assert fired_v > 0
-        report "Sync DIN missing-mid test: tx handshake did not happen"
+        report "Sync DIN missing-mid test: write-byte handshake did not happen"
         severity failure;
-      tx_gate_s <= '0';
-      sync_cycle_wait(true, "Sync DIN missing tx_valid mid-DATA");
-      tx_gate_s <= '1';
-      tx_active_s <= '0';
+      wr_byte_gate_s <= '0';
+      sync_cycle_wait(true, "Sync DIN missing wr_byte_valid mid-DATA");
+      wr_byte_gate_s <= '1';
+      wr_byte_active_s <= '0';
       wait until rising_edge(clk_i);
     end procedure;
 
-    -- Переполнение skid-буфера Sync DOUT при длительной паузе rx_ready:
+    -- Переполнение skid-буфера Sync DOUT при длительной паузе rd_byte_ready:
     -- должен появиться error=1, а не потеря байта.
     procedure test_sync_dout_overflow is
     begin
@@ -743,11 +743,11 @@ begin
       wait_rb_ready;
       sync_idle(200);
       clear_rx;
-      rx_stall_s <= '1';
+      rd_byte_stall_s <= '1';
       wait until rising_edge(clk_i);
       sync_cycle_begin(CYCLE_DOUT, 8, 0, '0');
       sync_cycle_wait(true, "Sync DOUT skid buffer overflow");
-      rx_stall_s <= '0';
+      rd_byte_stall_s <= '0';
       wait until rising_edge(clk_i);
       wait for C_SYNC_CYCLE_GAP_C;
     end procedure;
@@ -812,17 +812,17 @@ begin
     program_page_sync;
     read_page_sync(x"01", C_SYNC_PAGE_START_C);
 
-    -- Sync DOUT с периодическими паузами rx_ready (skid-буфер).
-    rx_backpressure_s <= '1';
+    -- Sync DOUT с периодическими паузами rd_byte_ready (skid-буфер).
+    rd_byte_backpressure_s <= '1';
     read_page_sync(x"01", C_SYNC_PAGE_START_C);
-    rx_backpressure_s <= '0';
+    rd_byte_backpressure_s <= '0';
     wait until rising_edge(clk_i);
 
-    -- Sync DIN с пропажей tx_valid на старте ALIGN2/ALIGN1.
+    -- Sync DIN с пропажей wr_byte_valid на старте ALIGN2/ALIGN1.
     program_page_sync_delayed_tx;
     read_page_sync(x"02", C_SYNC_DELAYED_START_C);
 
-    -- Нарушение контракта tx_valid в середине DATA и переполнение DOUT.
+    -- Нарушение контракта wr_byte_valid в середине DATA и переполнение DOUT.
     test_sync_din_missing_mid('0', 6);
     test_sync_din_missing_mid('1', 4);
     test_sync_dout_overflow;
