@@ -119,9 +119,7 @@ package Onfi_Pkg is
 
   subtype command_internal_id_t is byte_t;
   function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t;
-  function internal_id_to_command(
-    id : command_internal_id_t
-  ) return onfi_command_t;
+  function internal_id_to_command(id : command_internal_id_t) return onfi_command_t;
 
   -- Command cycles emitted by the controller for a project command.
   type nand_opcodes_t is record
@@ -421,9 +419,7 @@ package body Onfi_Pkg is
     end case;
   end function command_to_internal_id;
 
-  function internal_id_to_command(
-    id : command_internal_id_t
-  ) return onfi_command_t is
+  function internal_id_to_command(id : command_internal_id_t) return onfi_command_t is
   begin
     case id is
       when x"00" => return ONFI_READ;
@@ -463,6 +459,9 @@ package body Onfi_Pkg is
       when ONFI_SET_FEATURES        => return (x"EF", x"00", '0');
       when ONFI_RESET               => return (x"FF", x"00", '0');
 
+      assert false
+        report "Unsupported controller command: " & onfi_command_t'image(cmd)
+        severity error;
       when others =>
         return (x"01", x"00", '0');
     end case;
