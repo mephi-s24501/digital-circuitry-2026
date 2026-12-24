@@ -45,7 +45,8 @@ architecture rtl of SyncDoutCycleFsm is
   -- Задержка от появления DATA на пинах до первой выборки DQ:
   -- NAND выдаёт данные через tDQSCK (20 нс), DDR-регистр на clk_logic_90
   -- защёлкивает их ещё через полтакта, а FSM читает регистр на clk_logic.
-  constant DATA_LEAD_CYCLES_C : positive := 5;
+  -- Один такт добавлен на регистрацию шины в bus_clock.
+  constant DATA_LEAD_CYCLES_C : positive := 6;
 
   constant C_BUS_IDLE_C : onfi_bus_sync_t := (
     cle       => '0',
@@ -84,6 +85,7 @@ architecture rtl of SyncDoutCycleFsm is
   signal bytes_done_r  : std_logic_vector(15 downto 0) := (others => '0');
   signal bytes_left_r  : std_logic_vector(15 downto 0) := (others => '0');
   signal bytes_captured_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal bus_r         : onfi_bus_sync_t;
 
   -- Выходной регистр и skid-буфер на один beat (пару или байт).
   signal out_valid_r  : std_logic;
@@ -166,6 +168,7 @@ begin
   data1_o      <= out_data1_r;
   byte_valid_o <= out_valid_r and not out_pair_r;
   pair_valid_o <= out_valid_r and out_pair_r;
+  bus_o        <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
@@ -415,29 +418,33 @@ begin
   end process done_clock;
 
   -- Процесс 8. Формирование шины.
-  bus_comb : process (state_r)
+  bus_clock : process (clk_i, rst_ni) is
   begin
-    bus_o.dq_out_h  <= x"FF";
-    bus_o.dq_out_l  <= x"FF";
-    bus_o.dq_oe     <= '0';
-    bus_o.dqs_out_h <= '0';
-    bus_o.dqs_out_l <= '0';
-    bus_o.dqs_oe    <= '0';
+    if (rst_ni = '0') then
+      bus_r <= C_BUS_IDLE_C;
+    elsif rising_edge(clk_i) then
+      if (state_r = DATA_DRIVE_STATE) then
+        bus_r.cle <= '1';
+        bus_r.ale <= '1';
+      else
+        bus_r.cle <= '0';
+        bus_r.ale <= '0';
+      end if;
 
-    if (state_r = DATA_DRIVE_STATE) then
-      bus_o.cle <= '1';
-      bus_o.ale <= '1';
-    else
-      bus_o.cle <= '0';
-      bus_o.ale <= '0';
-    end if;
+      if (state_r = TURN_STATE or state_r = DATA_DRIVE_STATE or
+          state_r = DATA_TAIL_STATE or state_r = END_STATE) then
+        bus_r.wr <= '0';
+      else
+        bus_r.wr <= '1';
+      end if;
 
-    if (state_r = TURN_STATE or state_r = DATA_DRIVE_STATE or
-        state_r = DATA_TAIL_STATE or state_r = END_STATE) then
-      bus_o.wr <= '0';
-    else
-      bus_o.wr <= '1';
+      bus_r.dq_out_h  <= x"FF";
+      bus_r.dq_out_l  <= x"FF";
+      bus_r.dq_oe     <= '0';
+      bus_r.dqs_out_h <= '0';
+      bus_r.dqs_out_l <= '0';
+      bus_r.dqs_oe    <= '0';
     end if;
-  end process bus_comb;
+  end process bus_clock;
 
 end architecture;

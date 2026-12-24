@@ -59,6 +59,7 @@ architecture rtl of SyncCmdAdrCycleFsm is
   signal bytes_left_r : std_logic_vector(15 downto 0) := (others => '0');
   signal tx_ready_s   : std_logic;
   signal done_r       : std_logic;
+  signal bus_r        : onfi_bus_sync_t;
 
   signal tx_fire_cmb_s  : std_logic;
   signal zero_len_cmb_s : std_logic;
@@ -71,6 +72,7 @@ begin
 
   tx_ready_o <= tx_ready_s;
   done_o     <= done_r;
+  bus_o      <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
@@ -154,27 +156,26 @@ begin
   end process done_clock;
 
   -- Процесс 5. Формирование шины.
-  bus_comb : process (state_r, cle_i, ale_i, byte_r)
+  bus_clock : process (clk_i, rst_ni) is
   begin
-    bus_o.wr        <= '1';
-    -- DQS не используется в командных/адресных циклах (ONFI §4.1.1).
-    bus_o.dqs_out_h <= '0';
-    bus_o.dqs_out_l <= '0';
-    bus_o.dqs_oe    <= '0';
-
-    if (state_r = DRIVE_STATE) then
-      bus_o.cle      <= cle_i;
-      bus_o.ale      <= ale_i;
-      bus_o.dq_out_h <= byte_r;
-      bus_o.dq_out_l <= byte_r;
-      bus_o.dq_oe    <= '1';
-    else
-      bus_o.cle      <= '0';
-      bus_o.ale      <= '0';
-      bus_o.dq_out_h <= x"FF";
-      bus_o.dq_out_l <= x"FF";
-      bus_o.dq_oe    <= '0';
+    if (rst_ni = '0') then
+      bus_r <= C_BUS_IDLE_C;
+    elsif rising_edge(clk_i) then
+      if (state_r = DRIVE_STATE) then
+        bus_r.cle       <= cle_i;
+        bus_r.ale       <= ale_i;
+        bus_r.wr        <= '1';
+        -- DQS не используется в командных/адресных циклах (ONFI §4.1.1).
+        bus_r.dqs_out_h <= '0';
+        bus_r.dqs_out_l <= '0';
+        bus_r.dqs_oe    <= '0';
+        bus_r.dq_out_h  <= byte_r;
+        bus_r.dq_out_l  <= byte_r;
+        bus_r.dq_oe     <= '1';
+      else
+        bus_r <= C_BUS_IDLE_C;
+      end if;
     end if;
-  end process bus_comb;
+  end process bus_clock;
 
 end architecture;
