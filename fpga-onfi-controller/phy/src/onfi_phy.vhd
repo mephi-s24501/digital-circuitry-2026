@@ -49,7 +49,7 @@ end entity;
 
 architecture rtl of OnfiPhy is
 
-  signal reset_sync_r   : std_logic_vector(1 downto 0) := (others => '0');
+  signal reset_sync_sr_r   : std_logic_vector(1 downto 0) := (others => '0');
   signal core_reset_n_s : std_logic;
 
   signal clk_en_s        : std_logic;
@@ -90,20 +90,20 @@ architecture rtl of OnfiPhy is
   signal cycle_rsp_async_s : onfi_cycle_rsp_t;
   signal cycle_rsp_sync_s  : onfi_cycle_rsp_t;
 
-  signal cycle_tx_data_s        : byte_t;
-  signal cycle_tx_valid_s       : std_logic;
-  signal cycle_tx_ready_s       : std_logic;
-  signal cycle_tx_ready_async_s : std_logic;
-  signal cycle_tx_ready_sync_s  : std_logic;
-  signal cycle_rx_data_async_s       : byte_t;
-  signal cycle_rx_valid_async_s      : std_logic;
-  signal cycle_rx_ready_async_s      : std_logic;
-  signal cycle_rx_data0_sync_s       : byte_t;
-  signal cycle_rx_data1_sync_s       : byte_t;
-  signal cycle_rx_byte_valid_sync_s  : std_logic;
-  signal cycle_rx_pair_valid_sync_s  : std_logic;
-  signal cycle_rx_byte_ready_sync_s  : std_logic;
-  signal cycle_rx_pair_ready_sync_s  : std_logic;
+  signal cycle_wr_data_s        : byte_t;
+  signal cycle_wr_valid_s       : std_logic;
+  signal cycle_wr_ready_s       : std_logic;
+  signal cycle_wr_ready_async_s : std_logic;
+  signal cycle_wr_ready_sync_s  : std_logic;
+  signal cycle_rd_data_async_s       : byte_t;
+  signal cycle_rd_valid_async_s      : std_logic;
+  signal cycle_rd_ready_async_s      : std_logic;
+  signal cycle_rd_data0_sync_s       : byte_t;
+  signal cycle_rd_data1_sync_s       : byte_t;
+  signal cycle_rd_byte_valid_sync_s  : std_logic;
+  signal cycle_rd_pair_valid_sync_s  : std_logic;
+  signal cycle_rd_byte_ready_sync_s  : std_logic;
+  signal cycle_rd_pair_ready_sync_s  : std_logic;
 
   signal cmd_data_s : byte_t;
   signal cmd_data_valid_s : std_logic;
@@ -136,12 +136,12 @@ begin
   reset_sync : process (clk_logic_i, rst_ni)
   begin
     if rst_ni = '0' then
-      reset_sync_r <= (others => '0');
+      reset_sync_sr_r <= (others => '0');
     elsif rising_edge(clk_logic_i) then
-      reset_sync_r <= reset_sync_r(0) & '1';
+      reset_sync_sr_r <= reset_sync_sr_r(0) & '1';
     end if;
   end process reset_sync;
-  core_reset_n_s <= reset_sync_r(1);
+  core_reset_n_s <= reset_sync_sr_r(1);
 
   hdr_out_wr_data_o <= hdr_out_wr_data_s;
   hdr_out_wr_en_o   <= hdr_out_wr_en_s;
@@ -168,15 +168,15 @@ begin
 
   -- TX stream: CMD/ADDR идут из хедера через PhyFsm, async DIN — из
   -- PayloadReader побайтно, sync DIN — парой байт за такт.
-  cycle_tx_ready_s <= cycle_tx_ready_async_s when mode_ss_s = '0'
-    else cycle_tx_ready_sync_s;
-  cycle_tx_data_s <= cmd_data_s when cmd_data_valid_s = '1'
+  cycle_wr_ready_s <= cycle_wr_ready_async_s when mode_ss_s = '0'
+    else cycle_wr_ready_sync_s;
+  cycle_wr_data_s <= cmd_data_s when cmd_data_valid_s = '1'
     else reader_data0_s;
-  cycle_tx_valid_s <= '1' when cmd_data_valid_s = '1'
+  cycle_wr_valid_s <= '1' when cmd_data_valid_s = '1'
     else reader_byte_valid_s when cmd_data_valid_s = '0' and
       mode_ss_s = '0' and cycle_req_s.kind = CYCLE_DIN
     else '0';
-  reader_byte_ready_s <= cycle_tx_ready_s when cmd_data_valid_s = '0' and
+  reader_byte_ready_s <= cycle_wr_ready_s when cmd_data_valid_s = '0' and
     mode_ss_s = '0' and cycle_req_s.kind = CYCLE_DIN else '0';
 
   sync_din_active_s <= '1' when (mode_ss_s = '1' and
@@ -187,17 +187,17 @@ begin
     else '0';
 
   -- RX stream: async идёт одним байтом, sync DOUT — парой/байтом.
-  wr_data0_s <= cycle_rx_data_async_s when mode_ss_s = '0'
-    else cycle_rx_data0_sync_s;
-  wr_data1_s <= cycle_rx_data_async_s when mode_ss_s = '0'
-    else cycle_rx_data1_sync_s;
-  wr_byte_valid_s <= cycle_rx_valid_async_s when mode_ss_s = '0'
-    else cycle_rx_byte_valid_sync_s;
+  wr_data0_s <= cycle_rd_data_async_s when mode_ss_s = '0'
+    else cycle_rd_data0_sync_s;
+  wr_data1_s <= cycle_rd_data_async_s when mode_ss_s = '0'
+    else cycle_rd_data1_sync_s;
+  wr_byte_valid_s <= cycle_rd_valid_async_s when mode_ss_s = '0'
+    else cycle_rd_byte_valid_sync_s;
   wr_pair_valid_s <= '0' when mode_ss_s = '0'
-    else cycle_rx_pair_valid_sync_s;
-  cycle_rx_ready_async_s     <= wr_byte_ready_s when mode_ss_s = '0' else '0';
-  cycle_rx_byte_ready_sync_s <= wr_byte_ready_s when mode_ss_s = '1' else '0';
-  cycle_rx_pair_ready_sync_s <= wr_pair_ready_s when mode_ss_s = '1' else '0';
+    else cycle_rd_pair_valid_sync_s;
+  cycle_rd_ready_async_s     <= wr_byte_ready_s when mode_ss_s = '0' else '0';
+  cycle_rd_byte_ready_sync_s <= wr_byte_ready_s when mode_ss_s = '1' else '0';
+  cycle_rd_pair_ready_sync_s <= wr_pair_ready_s when mode_ss_s = '1' else '0';
 
   reader_inst : entity work.PayloadReader
     generic map (WIDTH_G => 64)
@@ -244,12 +244,12 @@ begin
       req_i      => cycle_req_async_s,
       rsp_o      => cycle_rsp_async_s,
       bus_o      => bus_async_s,
-      tx_data_i  => cycle_tx_data_s,
-      tx_valid_i => cycle_tx_valid_s,
-      tx_ready_o => cycle_tx_ready_async_s,
-      rx_data_o  => cycle_rx_data_async_s,
-      rx_valid_o => cycle_rx_valid_async_s,
-      rx_ready_i => cycle_rx_ready_async_s,
+      wr_byte_data_i  => cycle_wr_data_s,
+      wr_byte_valid_i => cycle_wr_valid_s,
+      wr_byte_ready_o => cycle_wr_ready_async_s,
+      rd_byte_data_o  => cycle_rd_data_async_s,
+      rd_byte_valid_o => cycle_rd_valid_async_s,
+      rd_byte_ready_i => cycle_rd_ready_async_s,
       dq_in_i    => dq_in_h_s
     );
 
@@ -260,21 +260,21 @@ begin
       req_i      => cycle_req_sync_s,
       rsp_o      => cycle_rsp_sync_s,
       bus_o      => bus_sync_s,
-      tx_data_i  => cycle_tx_data_s,
-      tx_valid_i => cycle_tx_valid_s,
-      tx_ready_o => cycle_tx_ready_sync_s,
+      wr_byte_data_i  => cycle_wr_data_s,
+      wr_byte_valid_i => cycle_wr_valid_s,
+      wr_byte_ready_o => cycle_wr_ready_sync_s,
       din_data0_i      => reader_data0_s,
       din_data1_i      => reader_data1_s,
       din_byte_valid_i => reader_byte_valid_s,
       din_pair_valid_i => reader_pair_valid_s,
       din_byte_ready_o => din_byte_ready_s,
       din_pair_ready_o => din_pair_ready_s,
-      dout_data0_o      => cycle_rx_data0_sync_s,
-      dout_data1_o      => cycle_rx_data1_sync_s,
-      dout_byte_valid_o => cycle_rx_byte_valid_sync_s,
-      dout_pair_valid_o => cycle_rx_pair_valid_sync_s,
-      dout_byte_ready_i => cycle_rx_byte_ready_sync_s,
-      dout_pair_ready_i => cycle_rx_pair_ready_sync_s,
+      dout_data0_o      => cycle_rd_data0_sync_s,
+      dout_data1_o      => cycle_rd_data1_sync_s,
+      dout_byte_valid_o => cycle_rd_byte_valid_sync_s,
+      dout_pair_valid_o => cycle_rd_pair_valid_sync_s,
+      dout_byte_ready_i => cycle_rd_byte_ready_sync_s,
+      dout_pair_ready_i => cycle_rd_pair_ready_sync_s,
       dq_in_h_i  => dq_in_h_s,
       dq_in_l_i  => dq_in_l_s
     );
@@ -323,7 +323,7 @@ begin
       payload_count_o => payload_count_s,
       cmd_data_o       => cmd_data_s,
       cmd_data_valid_o => cmd_data_valid_s,
-      cmd_data_ready_i => cycle_tx_ready_s,
+      cmd_data_ready_i => cycle_wr_ready_s,
 
       cycle_req_o => cycle_req_s,
       cycle_rsp_i => cycle_rsp_s,

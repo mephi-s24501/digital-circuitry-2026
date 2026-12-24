@@ -29,9 +29,9 @@ architecture rtl of RbWait is
 
   signal rb_meta_r : std_logic;
   signal rb_sync_r : std_logic;
-  signal armed_r   : std_logic;
-  signal saw_busy_r : std_logic;
-  signal count_r   : std_logic_vector(21 downto 0) := (others => '0');
+  signal armed_flag_r   : std_logic;
+  signal saw_busy_flag_r : std_logic;
+  signal wait_count_r   : std_logic_vector(21 downto 0) := (others => '0');
   signal ready_pulse_cmb_s   : std_logic;
   signal timeout_pulse_cmb_s : std_logic;
 
@@ -43,10 +43,10 @@ begin
                                  rb_sync_r = '1') else '0';
   timeout_pulse_cmb_s <= '1' when
       (state_r = ST_WAIT_BUSY and rb_sync_r /= '0' and
-       (count_r = RB_BUSY_START_CYCLES_C - 1 or
-        count_r = TIMEOUT_CYCLES_G - 1)) or
+       (wait_count_r = RB_BUSY_START_CYCLES_C - 1 or
+        wait_count_r = TIMEOUT_CYCLES_G - 1)) or
       (state_r = ST_WAIT_READY and rb_sync_r /= '1' and
-       count_r = TIMEOUT_CYCLES_G - 1)
+       wait_count_r = TIMEOUT_CYCLES_G - 1)
     else '0';
 
   -- Процесс 1. Регистр состояния автомата.
@@ -58,7 +58,7 @@ begin
       case state_r is
         when ST_IDLE =>
           if (start_i = '1') then
-            if (saw_busy_r = '1' or rb_sync_r = '0') then
+            if (saw_busy_flag_r = '1' or rb_sync_r = '0') then
               state_r <= ST_WAIT_READY;
             else
               state_r <= ST_WAIT_BUSY;
@@ -68,15 +68,15 @@ begin
         when ST_WAIT_BUSY =>
           if (rb_sync_r = '0') then
             state_r <= ST_WAIT_READY;
-          elsif (count_r = RB_BUSY_START_CYCLES_C - 1 or
-                 count_r = TIMEOUT_CYCLES_G - 1) then
+          elsif (wait_count_r = RB_BUSY_START_CYCLES_C - 1 or
+                 wait_count_r = TIMEOUT_CYCLES_G - 1) then
             state_r <= ST_IDLE;
           end if;
 
         when ST_WAIT_READY =>
           if (rb_sync_r = '1') then
             state_r <= ST_IDLE;
-          elsif (count_r = TIMEOUT_CYCLES_G - 1) then
+          elsif (wait_count_r = TIMEOUT_CYCLES_G - 1) then
             state_r <= ST_IDLE;
           end if;
       end case;
@@ -89,9 +89,9 @@ begin
     if (rst_ni = '0') then
       rb_meta_r  <= '1';
       rb_sync_r  <= '1';
-      armed_r    <= '0';
-      saw_busy_r <= '0';
-      count_r    <= (others => '0');
+      armed_flag_r    <= '0';
+      saw_busy_flag_r <= '0';
+      wait_count_r    <= (others => '0');
       ready_o    <= '0';
       timeout_o  <= '0';
     elsif rising_edge(clk_i) then
@@ -102,33 +102,33 @@ begin
       timeout_o <= timeout_pulse_cmb_s;
 
       if ((state_r = ST_WAIT_BUSY and rb_sync_r /= '0' and
-           (count_r = RB_BUSY_START_CYCLES_C - 1 or
-            count_r = TIMEOUT_CYCLES_G - 1)) or
+           (wait_count_r = RB_BUSY_START_CYCLES_C - 1 or
+            wait_count_r = TIMEOUT_CYCLES_G - 1)) or
           (state_r = ST_WAIT_READY and
-           (rb_sync_r = '1' or count_r = TIMEOUT_CYCLES_G - 1))) then
-        armed_r <= '0';
+           (rb_sync_r = '1' or wait_count_r = TIMEOUT_CYCLES_G - 1))) then
+        armed_flag_r <= '0';
       elsif (arm_i = '1') then
-        armed_r <= '1';
+        armed_flag_r <= '1';
       end if;
 
       if (arm_i = '1') then
-        saw_busy_r <= '0';
-      elsif (armed_r = '1' and rb_sync_r = '0') then
-        saw_busy_r <= '1';
+        saw_busy_flag_r <= '0';
+      elsif (armed_flag_r = '1' and rb_sync_r = '0') then
+        saw_busy_flag_r <= '1';
       end if;
 
       if (state_r = ST_IDLE and start_i = '1') then
-        count_r <= (others => '0');
+        wait_count_r <= (others => '0');
       elsif (state_r = ST_WAIT_BUSY) then
         if (rb_sync_r = '0') then
-          count_r <= (others => '0');
-        elsif (count_r /= RB_BUSY_START_CYCLES_C - 1 and
-               count_r /= TIMEOUT_CYCLES_G - 1) then
-          count_r <= count_r + 1;
+          wait_count_r <= (others => '0');
+        elsif (wait_count_r /= RB_BUSY_START_CYCLES_C - 1 and
+               wait_count_r /= TIMEOUT_CYCLES_G - 1) then
+          wait_count_r <= wait_count_r + 1;
         end if;
       elsif (state_r = ST_WAIT_READY) then
-        if (rb_sync_r /= '1' and count_r /= TIMEOUT_CYCLES_G - 1) then
-          count_r <= count_r + 1;
+        if (rb_sync_r /= '1' and wait_count_r /= TIMEOUT_CYCLES_G - 1) then
+          wait_count_r <= wait_count_r + 1;
         end if;
       end if;
     end if;

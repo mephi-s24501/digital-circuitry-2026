@@ -80,20 +80,20 @@ architecture rtl of SyncDoutCycleFsm is
   signal drive_count_value_r : std_logic_vector(15 downto 0) := (others => '0');
   signal drive_cycles_cmb_s  : std_logic_vector(15 downto 0) := (others => '0');
 
-  signal done_r        : std_logic;
-  signal error_r       : std_logic;
-  signal bytes_done_r  : std_logic_vector(15 downto 0) := (others => '0');
-  signal bytes_left_r  : std_logic_vector(15 downto 0) := (others => '0');
-  signal bytes_captured_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal done_flag_r        : std_logic;
+  signal error_flag_r       : std_logic;
+  signal bytes_done_count_r  : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_left_count_r  : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_captured_count_r : std_logic_vector(15 downto 0) := (others => '0');
   signal bus_r         : onfi_bus_sync_t;
 
   -- Выходной регистр и skid-буфер на один beat (пару или байт).
-  signal out_valid_r  : std_logic;
-  signal out_pair_r   : std_logic;
+  signal out_valid_flag_r  : std_logic;
+  signal out_pair_flag_r   : std_logic;
   signal out_data0_r  : byte_t;
   signal out_data1_r  : byte_t;
-  signal skid_valid_r : std_logic;
-  signal skid_pair_r  : std_logic;
+  signal skid_valid_flag_r : std_logic;
+  signal skid_pair_flag_r  : std_logic;
   signal skid_data0_r : byte_t;
   signal skid_data1_r : byte_t;
 
@@ -131,43 +131,43 @@ begin
       (state_r = END_STATE and timer_done_s = '1')
     else '0';
 
-  receiver_done_cmb_s <= '1' when (bytes_captured_r = len_i and
-                                   bytes_done_r = len_i and
-                                   out_valid_r = '0' and
-                                   skid_valid_r = '0') else '0';
+  receiver_done_cmb_s <= '1' when (bytes_captured_count_r = len_i and
+                                   bytes_done_count_r = len_i and
+                                   out_valid_flag_r = '0' and
+                                   skid_valid_flag_r = '0') else '0';
   data_finish_s <= '1' when (state_r = DATA_TAIL_STATE and
                              (receiver_done_cmb_s = '1' or
-                              error_r = '1' or overflow_cmb_s = '1')) else '0';
+                              error_flag_r = '1' or overflow_cmb_s = '1')) else '0';
 
   -- Захват очередного beat после окончания стартовой задержки.
   capture_enable_s <= '1' when ((state_r = DATA_DRIVE_STATE or
                                  state_r = DATA_TAIL_STATE) and
                                 timer_done_s = '1' and
-                                bytes_left_r /= 0) else '0';
+                                bytes_left_count_r /= 0) else '0';
   capture_two_s    <= '1' when (capture_enable_s = '1' and
-                                repeat_i = '0' and bytes_left_r >= 2) else '0';
+                                repeat_i = '0' and bytes_left_count_r >= 2) else '0';
   new_valid_s      <= capture_enable_s;
   new_pair_s       <= capture_two_s;
   new_data0_s      <= dq_in_l_i;
   new_data1_s      <= dq_in_h_i;
 
   -- Приём выходного beat: пара забирается pair_ready, байт — byte_ready.
-  out_taken_s <= '1' when (out_valid_r = '1' and
-                           ((out_pair_r = '1' and pair_ready_i = '1') or
-                            (out_pair_r = '0' and byte_ready_i = '1'))) else '0';
+  out_taken_s <= '1' when (out_valid_flag_r = '1' and
+                           ((out_pair_flag_r = '1' and pair_ready_i = '1') or
+                            (out_pair_flag_r = '0' and byte_ready_i = '1'))) else '0';
 
   -- Переполнение, если новый beat пришёл, а выход занят и skid уже полон.
-  overflow_cmb_s <= '1' when (new_valid_s = '1' and out_valid_r = '1' and
-                              out_taken_s = '0' and skid_valid_r = '1') else '0';
+  overflow_cmb_s <= '1' when (new_valid_s = '1' and out_valid_flag_r = '1' and
+                              out_taken_s = '0' and skid_valid_flag_r = '1') else '0';
 
-  done_o       <= done_r;
-  error_o      <= error_r;
-  bytes_done_o <= bytes_done_r;
+  done_o       <= done_flag_r;
+  error_o      <= error_flag_r;
+  bytes_done_o <= bytes_done_count_r;
 
   data0_o      <= out_data0_r;
   data1_o      <= out_data1_r;
-  byte_valid_o <= out_valid_r and not out_pair_r;
-  pair_valid_o <= out_valid_r and out_pair_r;
+  byte_valid_o <= out_valid_flag_r and not out_pair_flag_r;
+  pair_valid_o <= out_valid_flag_r and out_pair_flag_r;
   bus_o        <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
@@ -274,26 +274,26 @@ begin
   bytes_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_left_r     <= (others => '0');
-      bytes_captured_r <= (others => '0');
+      bytes_left_count_r     <= (others => '0');
+      bytes_captured_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        bytes_left_r     <= len_i;
-        bytes_captured_r <= (others => '0');
+        bytes_left_count_r     <= len_i;
+        bytes_captured_count_r <= (others => '0');
       elsif (capture_enable_s = '1') then
         if (capture_two_s = '1') then
-          bytes_left_r     <= bytes_left_r - 2;
-          bytes_captured_r <= bytes_captured_r + 2;
+          bytes_left_count_r     <= bytes_left_count_r - 2;
+          bytes_captured_count_r <= bytes_captured_count_r + 2;
         else
-          bytes_left_r     <= bytes_left_r - 1;
-          bytes_captured_r <= bytes_captured_r + 1;
+          bytes_left_count_r     <= bytes_left_count_r - 1;
+          bytes_captured_count_r <= bytes_captured_count_r + 1;
         end if;
       end if;
     end if;
   end process bytes_clock;
 
   -- Процесс 4. Выходной регистр и skid-буфер на один beat.
-  rx_buffer_clock : process (clk_i, rst_ni) is
+  rd_byte_buffer_clock : process (clk_i, rst_ni) is
     variable out_valid_v  : std_logic;
     variable out_pair_v   : std_logic;
     variable out_data0_v  : byte_t;
@@ -304,21 +304,21 @@ begin
     variable skid_data1_v : byte_t;
   begin
     if (rst_ni = '0') then
-      out_valid_r  <= '0';
-      out_pair_r   <= '0';
+      out_valid_flag_r  <= '0';
+      out_pair_flag_r   <= '0';
       out_data0_r  <= (others => '0');
       out_data1_r  <= (others => '0');
-      skid_valid_r <= '0';
-      skid_pair_r  <= '0';
+      skid_valid_flag_r <= '0';
+      skid_pair_flag_r  <= '0';
       skid_data0_r <= (others => '0');
       skid_data1_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      out_valid_v  := out_valid_r;
-      out_pair_v   := out_pair_r;
+      out_valid_v  := out_valid_flag_r;
+      out_pair_v   := out_pair_flag_r;
       out_data0_v  := out_data0_r;
       out_data1_v  := out_data1_r;
-      skid_valid_v := skid_valid_r;
-      skid_pair_v  := skid_pair_r;
+      skid_valid_v := skid_valid_flag_r;
+      skid_pair_v  := skid_pair_flag_r;
       skid_data0_v := skid_data0_r;
       skid_data1_v := skid_data1_r;
 
@@ -359,30 +359,30 @@ begin
         end if;
       end if;
 
-      out_valid_r  <= out_valid_v;
-      out_pair_r   <= out_pair_v;
+      out_valid_flag_r  <= out_valid_v;
+      out_pair_flag_r   <= out_pair_v;
       out_data0_r  <= out_data0_v;
       out_data1_r  <= out_data1_v;
-      skid_valid_r <= skid_valid_v;
-      skid_pair_r  <= skid_pair_v;
+      skid_valid_flag_r <= skid_valid_v;
+      skid_pair_flag_r  <= skid_pair_v;
       skid_data0_r <= skid_data0_v;
       skid_data1_r <= skid_data1_v;
     end if;
-  end process rx_buffer_clock;
+  end process rd_byte_buffer_clock;
 
   -- Процесс 5. Счётчик байт, реально переданных downstream.
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_done_r <= (others => '0');
+      bytes_done_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        bytes_done_r <= (others => '0');
+        bytes_done_count_r <= (others => '0');
       elsif (out_taken_s = '1') then
-        if (out_pair_r = '1') then
-          bytes_done_r <= bytes_done_r + 2;
+        if (out_pair_flag_r = '1') then
+          bytes_done_count_r <= bytes_done_count_r + 2;
         else
-          bytes_done_r <= bytes_done_r + 1;
+          bytes_done_count_r <= bytes_done_count_r + 1;
         end if;
       end if;
     end if;
@@ -392,12 +392,12 @@ begin
   error_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      error_r <= '0';
+      error_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        error_r <= '0';
+        error_flag_r <= '0';
       elsif (overflow_cmb_s = '1') then
-        error_r <= '1';
+        error_flag_r <= '1';
       end if;
     end if;
   end process error_clock;
@@ -406,13 +406,13 @@ begin
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_r <= '0';
+      done_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if ((state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
           (state_r = RELEASE_STATE and timer_done_s = '1')) then
-        done_r <= '1';
+        done_flag_r <= '1';
       else
-        done_r <= '0';
+        done_flag_r <= '0';
       end if;
     end if;
   end process done_clock;

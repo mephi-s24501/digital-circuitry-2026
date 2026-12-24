@@ -41,7 +41,7 @@ architecture rtl of ModeCtrl is
   signal target_r     : onfi_mode_t;
   signal ce_n_r       : std_logic;
   signal clk_en_r     : std_logic;
-  signal left_count_r : std_logic_vector(6 downto 0) := (others => '0');
+  signal settle_count_r : std_logic_vector(6 downto 0) := (others => '0');
 
 begin
 
@@ -59,13 +59,13 @@ begin
     elsif rising_edge(clk_i) then
       case state_r is
         when ST_POWER_UP =>
-          if (left_count_r = 1) then
+          if (settle_count_r = 1) then
             state_r <= ST_WAIT_STARTUP_CE;
           end if;
 
         -- CE# должен быть активен до разрешения первой команды после сброса.
         when ST_WAIT_STARTUP_CE =>
-          if (left_count_r = 1) then
+          if (settle_count_r = 1) then
             state_r <= ST_IDLE;
           end if;
 
@@ -81,7 +81,7 @@ begin
           end if;
 
         when ST_WAIT_SAME_MODE =>
-          if (left_count_r = 1) then
+          if (settle_count_r = 1) then
             state_r <= ST_FINISH;
           end if;
 
@@ -89,7 +89,7 @@ begin
           state_r <= ST_PARK_CLK;
 
         when ST_PARK_CLK =>
-          if (left_count_r = 1) then
+          if (settle_count_r = 1) then
             state_r <= ST_SELECT_CLOCK;
           end if;
 
@@ -97,12 +97,12 @@ begin
           state_r <= ST_WAIT_INTERFACE;
 
         when ST_WAIT_INTERFACE =>
-          if (left_count_r = 1) then
+          if (settle_count_r = 1) then
             state_r <= ST_SELECT_NAND;
           end if;
 
         when ST_SELECT_NAND =>
-          if (left_count_r = 1) then
+          if (settle_count_r = 1) then
             state_r <= ST_FINISH;
           end if;
 
@@ -121,7 +121,7 @@ begin
       ce_n_r   <= '1';
       clk_en_r <= '0';
     elsif rising_edge(clk_i) then
-      if (state_r = ST_PARK_CLK and left_count_r = 1) then
+      if (state_r = ST_PARK_CLK and settle_count_r = 1) then
         mode_r <= target_r;
       end if;
 
@@ -130,9 +130,9 @@ begin
         target_r <= mode_req_i;
       end if;
 
-      if (state_r = ST_POWER_UP and left_count_r = 1) then
+      if (state_r = ST_POWER_UP and settle_count_r = 1) then
         ce_n_r <= '0';
-      elsif (state_r = ST_WAIT_INTERFACE and left_count_r = 1) then
+      elsif (state_r = ST_WAIT_INTERFACE and settle_count_r = 1) then
         ce_n_r <= '0';
       elsif (state_r = ST_IDLE and mode_req_valid_i = '1' and
              mode_r /= mode_req_i) then
@@ -151,53 +151,53 @@ begin
   left_count_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      left_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
-                                            left_count_r'length);
+      settle_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
+                                            settle_count_r'length);
     elsif rising_edge(clk_i) then
       if (state_r = ST_POWER_UP) then
-        if (left_count_r = 1) then
-          left_count_r <= conv_std_logic_vector(T_CS_CYCLES_C,
-                                                left_count_r'length);
+        if (settle_count_r = 1) then
+          settle_count_r <= conv_std_logic_vector(T_CS_CYCLES_C,
+                                                settle_count_r'length);
         else
-          left_count_r <= left_count_r - "0000001";
+          settle_count_r <= settle_count_r - "0000001";
         end if;
       elsif (state_r = ST_WAIT_STARTUP_CE) then
-        if (left_count_r /= 1) then
-          left_count_r <= left_count_r - "0000001";
+        if (settle_count_r /= 1) then
+          settle_count_r <= settle_count_r - "0000001";
         end if;
       elsif (state_r = ST_IDLE) then
         if (mode_req_valid_i = '1' and mode_r = mode_req_i) then
-          left_count_r <= conv_std_logic_vector(
+          settle_count_r <= conv_std_logic_vector(
             T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C,
-            left_count_r'length
+            settle_count_r'length
           );
         end if;
       elsif (state_r = ST_WAIT_SAME_MODE) then
-        if (left_count_r /= 1) then
-          left_count_r <= left_count_r - "0000001";
+        if (settle_count_r /= 1) then
+          settle_count_r <= settle_count_r - "0000001";
         end if;
       elsif (state_r = ST_DESELECT) then
-        left_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
-                                              left_count_r'length);
+        settle_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
+                                              settle_count_r'length);
       elsif (state_r = ST_PARK_CLK) then
-        if (left_count_r /= 1) then
-          left_count_r <= left_count_r - "0000001";
+        if (settle_count_r /= 1) then
+          settle_count_r <= settle_count_r - "0000001";
         end if;
       elsif (state_r = ST_SELECT_CLOCK) then
-        left_count_r <= conv_std_logic_vector(
+        settle_count_r <= conv_std_logic_vector(
           T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C,
-          left_count_r'length
+          settle_count_r'length
         );
       elsif (state_r = ST_WAIT_INTERFACE) then
-        if (left_count_r = 1) then
-          left_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
-                                                left_count_r'length);
+        if (settle_count_r = 1) then
+          settle_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
+                                                settle_count_r'length);
         else
-          left_count_r <= left_count_r - "0000001";
+          settle_count_r <= settle_count_r - "0000001";
         end if;
       elsif (state_r = ST_SELECT_NAND) then
-        if (left_count_r /= 1) then
-          left_count_r <= left_count_r - "0000001";
+        if (settle_count_r /= 1) then
+          settle_count_r <= settle_count_r - "0000001";
         end if;
       end if;
     end if;

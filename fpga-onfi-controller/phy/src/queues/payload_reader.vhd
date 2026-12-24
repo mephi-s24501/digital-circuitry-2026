@@ -43,11 +43,11 @@ architecture rtl of PayloadReader is
   signal state_r : reader_state_t;
 
   -- рабочее слово следующее слово и остатки действительных байтов
-  signal word_shift_r                  : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal word_bytes_remaining_r        : word_byte_count_t := (others => '0');
+  signal word_shift_sr_r                  : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
+  signal word_bytes_remaining_count_r        : word_byte_count_t := (others => '0');
   signal prefetched_word_r             : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
   signal prefetched_word_byte_count_r  : word_byte_count_t := (others => '0');
-  signal transaction_bytes_remaining_r : std_logic_vector(16 downto 0) := (others => '0');
+  signal transaction_bytes_remaining_count_r : std_logic_vector(16 downto 0) := (others => '0');
 
   -- условия чтения очереди и передачи очередного байта/пары
   signal unbuffered_bytes_s : std_logic_vector(16 downto 0) := (others => '0');
@@ -71,8 +71,8 @@ begin
     severity failure;
 
   -- при передаче байт оба остатка уменьшаются вместе и их разность сохраняется
-  unbuffered_bytes_s <= transaction_bytes_remaining_r -
-                        ("0000000000000" & word_bytes_remaining_r);
+  unbuffered_bytes_s <= transaction_bytes_remaining_count_r -
+                        ("0000000000000" & word_bytes_remaining_count_r);
   -- ограничиваем число действительных байтов следующего слова его ёмкостью
   fifo_word_bytes_s  <= unbuffered_bytes_s(3 downto 0)
                         when (unbuffered_bytes_s < BYTES_PER_WORD_C)
@@ -85,12 +85,12 @@ begin
 
   -- первый байт берём из текущего слова
   byte_valid_s <= '1' when (rst_ni = '1' and start_i = '0' and
-                            word_bytes_remaining_r /= 0) else '0';
+                            word_bytes_remaining_count_r /= 0) else '0';
 
   -- второй байт берём из текущего слова либо из начала prefetch-слова,
   -- если пара пересекает границу 64-битного слова
-  pair_high_ready_s <= '1' when (word_bytes_remaining_r > 1 or
-                                 (word_bytes_remaining_r = 1 and
+  pair_high_ready_s <= '1' when (word_bytes_remaining_count_r > 1 or
+                                 (word_bytes_remaining_count_r = 1 and
                                   prefetched_word_byte_count_r /= 0)) else '0';
   pair_valid_s      <= byte_valid_s and pair_high_ready_s;
 
@@ -100,15 +100,15 @@ begin
   accept_any_s  <= pair_accept_s or byte_accept_s;
 
   -- текущее слово можно заменить следующим после исчерпания байтов
-  word_slot_free_s <= '1' when (word_bytes_remaining_r = 0) or
-                      (byte_accept_s = '1' and word_bytes_remaining_r = 1) or
+  word_slot_free_s <= '1' when (word_bytes_remaining_count_r = 0) or
+                      (byte_accept_s = '1' and word_bytes_remaining_count_r = 1) or
                       (pair_accept_s = '1' and
-                       (word_bytes_remaining_r = 1 or word_bytes_remaining_r = 2))
+                       (word_bytes_remaining_count_r = 1 or word_bytes_remaining_count_r = 2))
                       else '0';
 
-  data0_s <= word_shift_r(BYTE_BITS_C - 1 downto 0);
-  data1_s <= word_shift_r(2 * BYTE_BITS_C - 1 downto BYTE_BITS_C)
-             when (word_bytes_remaining_r > 1)
+  data0_s <= word_shift_sr_r(BYTE_BITS_C - 1 downto 0);
+  data1_s <= word_shift_sr_r(2 * BYTE_BITS_C - 1 downto BYTE_BITS_C)
+             when (word_bytes_remaining_count_r > 1)
              else prefetched_word_r(BYTE_BITS_C - 1 downto 0);
 
   -- выдаём запрос чтения байты и пару
@@ -149,34 +149,34 @@ begin
   reader_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      word_shift_r                 <= (others => '0');
-      word_bytes_remaining_r       <= (others => '0');
+      word_shift_sr_r                 <= (others => '0');
+      word_bytes_remaining_count_r       <= (others => '0');
       prefetched_word_r            <= (others => '0');
       prefetched_word_byte_count_r <= (others => '0');
     elsif (rising_edge(clk_i)) then
       -- рабочее слово
       if (start_i = '1') then
-        word_shift_r           <= (others => '0');
-        word_bytes_remaining_r <= (others => '0');
+        word_shift_sr_r           <= (others => '0');
+        word_bytes_remaining_count_r <= (others => '0');
       elsif (state_r = ST_CAPTURE_WORD and word_slot_free_s = '1') then
-        word_shift_r           <= fifo_data_i;
-        word_bytes_remaining_r <= fifo_word_bytes_s;
-      elsif (pair_accept_s = '1' and word_bytes_remaining_r = 1) then
+        word_shift_sr_r           <= fifo_data_i;
+        word_bytes_remaining_count_r <= fifo_word_bytes_s;
+      elsif (pair_accept_s = '1' and word_bytes_remaining_count_r = 1) then
         -- пара забрала последний байт текущего слова и первый байт prefetch
-        word_shift_r           <= (BYTE_BITS_C - 1 downto 0 => '0') &
+        word_shift_sr_r           <= (BYTE_BITS_C - 1 downto 0 => '0') &
                                   prefetched_word_r(WIDTH_G - 1 downto BYTE_BITS_C);
-        word_bytes_remaining_r <= prefetched_word_byte_count_r - 1;
+        word_bytes_remaining_count_r <= prefetched_word_byte_count_r - 1;
       elsif (state_r = ST_PREFETCHED and word_slot_free_s = '1') then
-        word_shift_r           <= prefetched_word_r;
-        word_bytes_remaining_r <= prefetched_word_byte_count_r;
+        word_shift_sr_r           <= prefetched_word_r;
+        word_bytes_remaining_count_r <= prefetched_word_byte_count_r;
       elsif (pair_accept_s = '1') then
-        word_shift_r           <= (2 * BYTE_BITS_C - 1 downto 0 => '0') &
-                                  word_shift_r(WIDTH_G - 1 downto 2 * BYTE_BITS_C);
-        word_bytes_remaining_r <= word_bytes_remaining_r - 2;
+        word_shift_sr_r           <= (2 * BYTE_BITS_C - 1 downto 0 => '0') &
+                                  word_shift_sr_r(WIDTH_G - 1 downto 2 * BYTE_BITS_C);
+        word_bytes_remaining_count_r <= word_bytes_remaining_count_r - 2;
       elsif (byte_accept_s = '1') then
-        word_shift_r           <= (BYTE_BITS_C - 1 downto 0 => '0') &
-                                  word_shift_r(WIDTH_G - 1 downto BYTE_BITS_C);
-        word_bytes_remaining_r <= word_bytes_remaining_r - 1;
+        word_shift_sr_r           <= (BYTE_BITS_C - 1 downto 0 => '0') &
+                                  word_shift_sr_r(WIDTH_G - 1 downto BYTE_BITS_C);
+        word_bytes_remaining_count_r <= word_bytes_remaining_count_r - 1;
       end if;
 
       -- prefetch-слово
@@ -197,14 +197,14 @@ begin
   bytes_remaining_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      transaction_bytes_remaining_r <= (others => '0');
+      transaction_bytes_remaining_count_r <= (others => '0');
     elsif (rising_edge(clk_i)) then
       if (start_i = '1') then
-        transaction_bytes_remaining_r <= byte_count_i;
+        transaction_bytes_remaining_count_r <= byte_count_i;
       elsif (pair_accept_s = '1') then
-        transaction_bytes_remaining_r <= transaction_bytes_remaining_r - 2;
+        transaction_bytes_remaining_count_r <= transaction_bytes_remaining_count_r - 2;
       elsif (byte_accept_s = '1') then
-        transaction_bytes_remaining_r <= transaction_bytes_remaining_r - 1;
+        transaction_bytes_remaining_count_r <= transaction_bytes_remaining_count_r - 1;
       end if;
     end if;
   end process bytes_remaining_clock;
