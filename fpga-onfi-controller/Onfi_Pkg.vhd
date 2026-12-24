@@ -37,6 +37,8 @@
 --   - header_in_vector_t расширен до 128 бит, для выходного хедера введён
 --     header_out_vector_t (64 бита).
 --   - Изменение не обладает обратной совместимостью с v7.
+--  v9 :
+--   - Добавлены константы значений поля RESULT для ответов FSM.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -171,6 +173,10 @@ package Onfi_Pkg is
 
   -- Response WORD0: OPCODE[7:0], ID[23:8], LENGTH[33:24], ERROR_CODE[41:34], RSV[63:42].
   -- Response WORD1 (normal/FSM): RESULT[7:0], NAND_SR[15:8], FIRST_MASK[23:16], LAST_MASK[31:24], RSV[63:32].
+  --
+  -- Values of RESULT in normal and FSM error responses; distinct from ERROR_CODE.
+  constant RESULT_FSM_SUCCESS_C   : byte_t := x"00";
+  constant RESULT_FSM_ERROR_C : byte_t := x"03";
   --
   -- For Slave errors, WORD1 is passed through unchanged.
   -- Decoded WORD1 fields are not meaningful in this case;
