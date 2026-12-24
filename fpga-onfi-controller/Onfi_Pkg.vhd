@@ -31,6 +31,7 @@
 --   - Добавлена функция применения побитовой маски на выбранный байт в avlst_word_t.
 --   - Добавлены типы заголовков Avalon-ST, упаковка запроса и распаковка ответа.
 --  v7 :
+--   - Входной дескриптор PHY расширен до 128 бит и содержит адрес NAND.
 --   - Добавлена функция получения командных циклов NAND для команды контроллера.
 --  v8 : BREAKING CHANGE
 --   - Входной хедер из FSM в PHY расширен до 128 бит: добавлено поле ADDR[63:0].
@@ -94,6 +95,7 @@ package Onfi_Pkg is
     col_cnt  : std_logic_vector(3 downto 0);
     row_cnt  : std_logic_vector(3 downto 0);
     data_len : std_logic_vector(15 downto 0);
+    -- До 8 байт адреса: байты COL, затем ROW, младший байт первым.
     addr     : std_logic_vector(63 downto 0);
   end record;
 
@@ -356,13 +358,13 @@ package body Onfi_Pkg is
   function fsm_header_to_vector(h : fsm_header_in_t) return header_in_vector_t is
     variable vector_v : header_in_vector_t := (others => '0');
   begin
-    vector_v(15 downto 0)  := h.id;
-    vector_v(23 downto 16) := h.cmd1;
-    vector_v(31 downto 24) := h.cmd2;
-    vector_v(32)           := h.cmd2_en;
-    vector_v(36 downto 33) := h.col_cnt;
-    vector_v(40 downto 37) := h.row_cnt;
-    vector_v(56 downto 41) := h.data_len;
+    vector_v(15 downto 0)   := h.id;
+    vector_v(23 downto 16)  := h.cmd1;
+    vector_v(31 downto 24)  := h.cmd2;
+    vector_v(32)            := h.cmd2_en;
+    vector_v(36 downto 33)  := h.col_cnt;
+    vector_v(40 downto 37)  := h.row_cnt;
+    vector_v(56 downto 41)  := h.data_len;
     vector_v(120 downto 57) := h.addr;
     return vector_v;
   end function;

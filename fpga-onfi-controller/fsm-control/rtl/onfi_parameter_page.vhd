@@ -65,7 +65,7 @@ architecture rtl of onfi_parameter_page is
   begin
     if page < 512 or page > 65536 or (page and (page - 1)) /= 0 or
        pages < 32 or (pages and (pages - 1)) /= 0 or blocks = 0 or luns = 0 or
-       col < 1 or col > 2 or row < 1 or row > 4 then
+       col < 1 or col > 4 or row < 1 or row > 4 then
       return false;
     end if;
     for i in 0 to 16 loop

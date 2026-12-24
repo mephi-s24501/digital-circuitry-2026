@@ -2,9 +2,9 @@
 set -euo pipefail
 
 test_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-slave="$test_dir/model/AvalonStreamInput.vhd"
 project_dir="$(cd -- "$test_dir/../../.." && pwd)"
 fsm_dir="$project_dir/fsm-control"
+slave_ref="${SLAVE_REF:-origin/avalonst-slave/team}"
 master_ref="${MASTER_REF:-origin/avalonst-master/team}"
 fifo_ref="${FIFO_REF:-origin/buffering/team}"
 if (($# == 0)); then
@@ -15,11 +15,13 @@ build_dir="$(mktemp -d)"
 trap 'rm -rf -- "$build_dir"' EXIT
 printf 'Master: %s (%s)\n' "$master_ref" "$(git -C "$project_dir" rev-parse --verify "$master_ref^{commit}")"
 printf 'FIFO: %s (%s)\n' "$fifo_ref" "$(git -C "$project_dir" rev-parse --verify "$fifo_ref^{commit}")"
+printf 'Slave: %s (%s)\n' "$slave_ref" "$(git -C "$project_dir" rev-parse --verify "$slave_ref^{commit}")"
 git -C "$project_dir" show "$master_ref:fpga-onfi-controller/avalonst-master/avalon_stream_master.vhd" \
   >"$build_dir/avalon_stream_master.vhd"
 git -C "$project_dir" show "$fifo_ref:fpga-onfi-controller/buffering/async_fifo.vhd" \
   >"$build_dir/async_fifo.vhd"
-cp -- "$slave" "$build_dir/AvalonStreamInput.vhd"
+git -C "$project_dir" show "$slave_ref:fpga-onfi-controller/avalonst-slave/AvalonStreamInput.vhd" \
+  >"$build_dir/AvalonStreamInput.vhd"
 
 cd -- "$build_dir"
 ghdl -a --std=08 -fsynopsys async_fifo.vhd AvalonStreamInput.vhd avalon_stream_master.vhd

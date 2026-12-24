@@ -1,16 +1,16 @@
 # Сквозной тест FSM и Avalon-ST Master
 
-Стенд запускает предоставленный `AvalonStreamInput.vhd` → FIFO → ONFI FSM →
-Avalon-ST Master. PHY моделируется. Предоставленный Slave сохранён без изменений.
-Число свободных мест для пары заголовков вычисляется по счётчику стороны записи FIFO.
+Стенд запускает Avalon-ST Slave → FIFO → ONFI FSM → Avalon-ST Master.
+Модель PHY проверяет 128-битные дескрипторы с адресами и отдельный поток данных записи.
+Slave получает счётчики заполнения на стороне записи FIFO и резервирует два места под заголовок.
 
 Slave проверяет маски записи и отклоняет недопустимые значения с ошибкой `05`.
 FSM получает запросы с уже проверенными масками; её отдельные тесты также проверяют
 побитовое применение масок на интерфейсе FIFO.
 
-Нужны GHDL и локальные ссылки `origin/avalonst-master/team` и `origin/buffering/team`.
-Скрипт использует эти версии Master и FIFO и выводит их хеши. Перед запуском проверьте
-актуальность ссылок. Другие версии можно указать через `MASTER_REF` и `FIFO_REF`.
+Нужны GHDL и локальные ссылки `origin/avalonst-slave/team`, `origin/avalonst-master/team`
+и `origin/buffering/team`. Скрипт использует RTL из этих веток и выводит их хеши.
+Другие версии можно указать через `SLAVE_REF`, `MASTER_REF` и `FIFO_REF`.
 
 ```bash
 bash fpga-onfi-controller/fsm-control/test/integration/run.sh

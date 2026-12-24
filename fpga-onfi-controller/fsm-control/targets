@@ -14,7 +14,6 @@ rtl=(
 
 tester=(
   test/onfi_test_pages.vhd
-  test/integration/model/AvalonStreamInput.vhd
   test/integration/real_phy/fsm_phy_tester.vhd
 )
 
@@ -24,5 +23,5 @@ bench=(
   test/tb_onfi_fsm_large_geometry.vhd
   test/integration/tb_onfi_slave_fsm.vhd
   test/integration/real_phy/tb_fsm_real_phy.vhd
-  test/integration/real_phy/tb_fsm_phy_nand.vhd
+  test/integration/real_phy/tb_fsm_phy_pins.vhd
 )

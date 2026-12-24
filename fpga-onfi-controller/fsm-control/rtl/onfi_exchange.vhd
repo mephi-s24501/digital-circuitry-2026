@@ -9,15 +9,21 @@ use work.onfi_fsm_pkg.all;
 -- Порты _i — входы, _o — выходы; rst_ni активен при нуле.
 entity onfi_exchange is
   generic (
-    MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023;
+    ENABLE_READ_PARAM_PAGE_G : boolean;
+    PAGE_DATA_BYTES_G     : positive;
+    PAGES_PER_BLOCK_G     : positive;
+    BLOCKS_PER_LUN_G      : positive;
+    COL_CYCLES_G          : positive range 1 to 4;
+    ROW_CYCLES_G          : positive range 1 to 4;
+    MAX_DATA_BYTES_G      : positive range 768 to 1023 := 1023;
     HDR_OUT_WAIT_CYCLES_G : positive;
-    RDATA_WAIT_CYCLES_G  : positive
+    RDATA_WAIT_CYCLES_G   : positive
   );
   port (
     clk_i               : in  std_logic;
     rst_ni              : in  std_logic;
     -- Исходящие команды и входящие результаты PHY.
-    hdr_in_data_o       : out std_logic_vector(63 downto 0);
+    hdr_in_data_o       : out header_in_vector_t;
     hdr_in_full_i       : in  std_logic;
     hdr_in_wr_en_o      : out std_logic;
     payload_in_data_o   : out std_logic_vector(63 downto 0);
@@ -38,10 +44,8 @@ entity onfi_exchange is
     geometry_col_o      : out std_logic_vector(3 downto 0);
     geometry_row_o      : out std_logic_vector(3 downto 0);
     request_i           : in  request_t;
-    header_i            : in  word_t;
-    payload_words_i     : in  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G + 6)) - 1 downto 0);
-    buffered_words_i    : in  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
-    carry_i             : in  word_t;
+    header_i            : in  header_in_vector_t;
+    payload_words_i     : in  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
     payload_start_o     : out std_logic;
     payload_done_o      : out std_logic;
     payload_rd_addr_o   : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
@@ -62,11 +66,12 @@ end entity onfi_exchange;
 
 architecture rtl of onfi_exchange is
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
-  constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + 6);
+  constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G);
   constant PHY_WORDS_C      : positive := words(65535);
   -- После общего сброса первым отправляется внутренний Reset без данных.
-  constant STARTUP_RESET_HEADER_C : word_t := phy_header(EMPTY_REQUEST_C.id, x"FF", x"00", '0', 0, 0, 0);
-  constant STARTUP_PARAMETER_HEADER_C : word_t := phy_header(EMPTY_REQUEST_C.id, x"EC", x"00", '0', 0, 0, 768);
+  constant STARTUP_RESET_HEADER_C : header_in_vector_t := phy_header(EMPTY_REQUEST_C.id, ONFI_RESET, 0, 0, 0);
+  constant STARTUP_PARAMETER_HEADER_C : header_in_vector_t :=
+    phy_header(EMPTY_REQUEST_C.id, ONFI_READ_PARAMETER_PAGE, 0, 0, 768);
   type exchange_state_t is (
     wait_request, send_payload, send_header, wait_completion, capture_completion,
     read_result_data, capture_result_data, finish_command, result_ready,
@@ -82,15 +87,13 @@ architecture rtl of onfi_exchange is
   signal exchange_state_nr : exchange_state_t;
   signal parameter_phase_r : std_logic;
   signal parameter_phase_nr : std_logic;
-  signal parameter_start_s : std_logic;
   signal parameter_valid_s : std_logic;
-  signal parameter_word_valid_s : std_logic;
   signal startup_done_r : std_logic;
   signal startup_done_nr : std_logic;
   signal active_request_r : request_t;
   signal active_request_nr : request_t;
-  signal active_header_r : word_t;
-  signal active_header_nr : word_t;
+  signal active_header_r : header_in_vector_t;
+  signal active_header_nr : header_in_vector_t;
   signal payload_index_r : std_logic_vector(counter_width(PAYLOAD_WORDS_C - 1) - 1 downto 0);
   -- Дополнительный бит сохраняет перенос при переходе через степень двойки.
   signal next_payload_index_s : std_logic_vector(counter_width(PAYLOAD_WORDS_C - 1) downto 0);
@@ -126,26 +129,58 @@ begin
   -- Соседние этапы передают данные на фронте при одновременных valid и ready.
   request_ready_o <= '1' when exchange_state_r = wait_request else '0';
   startup_done_o <= startup_done_r;
-  parameter_start_s <= '1' when exchange_state_r = finish_command and startup_done_r = '0' and
-                                parameter_phase_r = '0' and error_code_r = SUCCESS_C else '0';
-  parameter_word_valid_s <= '1' when exchange_state_r = capture_result_data and
-                                      startup_done_r = '0' and parameter_phase_r = '1' and
-                                      error_code_r = SUCCESS_C else '0';
-  parameter_page : entity work.onfi_parameter_page
-    port map (
-      clk_i => clk_i,
-      rst_ni => rst_ni,
-      start_i => parameter_start_s,
-      word_valid_i => parameter_word_valid_s,
-      word_i => rdata_data_i,
-      done_o => open,
-      valid_o => parameter_valid_s,
-      page_bytes_o => geometry_page_o,
-      pages_per_block_o => geometry_pages_o,
-      blocks_per_lun_o => geometry_blocks_o,
-      column_cycles_o => geometry_col_o,
-      row_cycles_o => geometry_row_o
-    );
+  read_geometry : if ENABLE_READ_PARAM_PAGE_G generate
+    signal parameter_start_s : std_logic;
+    signal parameter_word_valid_s : std_logic;
+  begin
+    parameter_start_s <= '1' when exchange_state_r = finish_command and startup_done_r = '0' and
+                                  parameter_phase_r = '0' and error_code_r = SUCCESS_C else '0';
+    parameter_word_valid_s <= '1' when exchange_state_r = capture_result_data and
+                                        startup_done_r = '0' and parameter_phase_r = '1' and
+                                        error_code_r = SUCCESS_C else '0';
+    parameter_page : entity work.onfi_parameter_page
+      port map (
+        clk_i => clk_i,
+        rst_ni => rst_ni,
+        start_i => parameter_start_s,
+        word_valid_i => parameter_word_valid_s,
+        word_i => rdata_data_i,
+        done_o => open,
+        valid_o => parameter_valid_s,
+        page_bytes_o => geometry_page_o,
+        pages_per_block_o => geometry_pages_o,
+        blocks_per_lun_o => geometry_blocks_o,
+        column_cycles_o => geometry_col_o,
+        row_cycles_o => geometry_row_o
+      );
+  end generate read_geometry;
+
+  fixed_geometry : if not ENABLE_READ_PARAM_PAGE_G generate
+    constant FIXED_PAGE_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(PAGE_DATA_BYTES_G, 32);
+    constant FIXED_PAGES_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(PAGES_PER_BLOCK_G, 32);
+    constant FIXED_BLOCKS_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(BLOCKS_PER_LUN_G, 32);
+    constant FIXED_LUN_PAGES_C : std_logic_vector(63 downto 0) := FIXED_PAGES_C * FIXED_BLOCKS_C;
+    constant FIXED_ROW_LIMIT_C : std_logic_vector(63 downto 0) :=
+      shl(conv_std_logic_vector(1, 64), conv_std_logic_vector(8 * ROW_CYCLES_G, 8));
+    constant FIXED_LUN_BYTES_C : std_logic_vector(95 downto 0) := FIXED_LUN_PAGES_C * FIXED_PAGE_C;
+    constant LINEAR_LIMIT_C : std_logic_vector(95 downto 0) := (48 => '1', others => '0');
+  begin
+    assert PAGE_DATA_BYTES_G >= 512 and PAGE_DATA_BYTES_G <= 65536 and
+           (FIXED_PAGE_C and (FIXED_PAGE_C - 1)) = 0
+      report "Fixed geometry: page size must be a power of two in 512..65536" severity failure;
+    assert COL_CYCLES_G > 1
+      report "Fixed geometry: one column cycle cannot address a page of at least 512 bytes" severity failure;
+    assert PAGES_PER_BLOCK_G >= 32 and (FIXED_PAGES_C and (FIXED_PAGES_C - 1)) = 0
+      report "Fixed geometry: pages per block must be a power of two and at least 32" severity failure;
+    assert FIXED_LUN_PAGES_C <= FIXED_ROW_LIMIT_C and FIXED_LUN_BYTES_C <= LINEAR_LIMIT_C
+      report "Fixed geometry does not fit the row cycles or 48-bit address" severity failure;
+    parameter_valid_s <= '0';
+    geometry_page_o <= conv_std_logic_vector(PAGE_DATA_BYTES_G, geometry_page_o'length);
+    geometry_pages_o <= conv_std_logic_vector(PAGES_PER_BLOCK_G, geometry_pages_o'length);
+    geometry_blocks_o <= conv_std_logic_vector(BLOCKS_PER_LUN_G, geometry_blocks_o'length);
+    geometry_col_o <= conv_std_logic_vector(COL_CYCLES_G, geometry_col_o'length);
+    geometry_row_o <= conv_std_logic_vector(ROW_CYCLES_G, geometry_row_o'length);
+  end generate fixed_geometry;
   result_valid_o <= '1' when exchange_state_r = result_ready else '0';
   -- Запись разрешена только в нужном состоянии и при незаполненной FIFO.
   hdr_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_header and hdr_in_full_i = '0' else '0';
@@ -153,8 +188,7 @@ begin
   payload_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_payload and
                                  payload_in_full_i = '0' else '0';
   next_payload_index_s <= ('0' & payload_index_r) + 1;
-  payload_in_data_o <= carry_i when payload_index_r = buffered_words_i
-    else payload_rd_data_i;
+  payload_in_data_o <= payload_rd_data_i;
   -- Чтение разрешено только при наличии слова: empty = '0'.
   hdr_out_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = wait_completion and
                               hdr_out_empty_i = '0' else '0';
@@ -263,9 +297,9 @@ begin
 
     -- Синхронная RAM: при остановке оставляем адрес текущего слова.
     payload_rd_addr_o <= (others => '0');
-    if exchange_state_r = send_payload and payload_index_r < buffered_words_i then
+    if exchange_state_r = send_payload and payload_index_r < payload_words_i then
       payload_rd_addr_o <= payload_index_r(payload_rd_addr_o'range);
-      if payload_in_wr_en_o = '1' and next_payload_index_s < buffered_words_i then
+      if payload_in_wr_en_o = '1' and next_payload_index_s < payload_words_i then
         payload_rd_addr_o <= next_payload_index_s(payload_rd_addr_o'range);
       end if;
     end if;
@@ -374,12 +408,12 @@ begin
         if startup_done_r = '0' then
           if error_code_r /= SUCCESS_C then
             exchange_state_nr <= startup_failed;
-          elsif parameter_phase_r = '0' then
+          elsif ENABLE_READ_PARAM_PAGE_G and parameter_phase_r = '0' then
             parameter_phase_nr <= '1';
             active_header_nr <= STARTUP_PARAMETER_HEADER_C;
             expected_bytes_nr <= conv_std_logic_vector(768, expected_bytes_nr'length);
             exchange_state_nr <= send_header;
-          elsif parameter_valid_s = '1' then
+          elsif not ENABLE_READ_PARAM_PAGE_G or parameter_valid_s = '1' then
             startup_done_nr <= '1';
             exchange_state_nr <= wait_request;
           else
@@ -404,7 +438,7 @@ begin
         elsif active_request_r.command = ONFI_PAGE_PROGRAM or active_request_r.command = ONFI_BLOCK_ERASE then
           -- Внутренний Read Status сохраняет ID исходного запроса и возвращает один байт.
           page_open_nr <= '0';
-          active_header_nr <= phy_header(active_request_r.id, x"70", x"00", '0', 0, 0, 1);
+          active_header_nr <= phy_header(active_request_r.id, ONFI_READ_STATUS, 0, 0, 1);
           expected_bytes_nr <= conv_std_logic_vector(1, expected_bytes_nr'length);
           status_phase_nr <= '1';
           exchange_state_nr <= send_header;
