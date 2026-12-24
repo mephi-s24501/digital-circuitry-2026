@@ -19,19 +19,8 @@ architecture behavioral of onfi_controller_tb is
   signal clk_onfi_90_s : std_logic;
   signal rst_core_ns   : std_logic;
 
-  -- Avalon-ST: Requests.
-  signal req_data_s  : avlst_word_t;
-  signal req_valid_s : std_logic;
-  signal req_ready_s : std_logic;
-  signal req_sop_s   : std_logic;
-  signal req_eop_s   : std_logic;
-
-  -- Avalon-ST: Responses.
-  signal rsp_data_s  : avlst_word_t;
-  signal rsp_valid_s : std_logic;
-  signal rsp_ready_s : std_logic;
-  signal rsp_sop_s   : std_logic;
-  signal rsp_eop_s   : std_logic;
+  signal req_s : avlst_bus_t;
+  signal rsp_s : avlst_bus_t;
 
   -- ONFI NAND.
   signal nand_ce_n_s : std_logic;
@@ -72,18 +61,18 @@ begin
       clk_onfi_90_i => clk_onfi_90_s,
 
       -- Avalon-ST Slave: Requests.
-      avlsts_din_i   => req_data_s,
-      avlsts_valid_i => req_valid_s,
-      avlsts_ready_o => req_ready_s,
-      avlsts_sop_i   => req_sop_s,
-      avlsts_eop_i   => req_eop_s,
+      avlsts_din_i   => req_s.data,
+      avlsts_valid_i => req_s.valid,
+      avlsts_ready_o => req_s.ready,
+      avlsts_sop_i   => req_s.sop,
+      avlsts_eop_i   => req_s.eop,
 
       -- Avalon-ST Master: Responses.
-      avlstm_dout_o  => rsp_data_s,
-      avlstm_valid_o => rsp_valid_s,
-      avlstm_ready_i => rsp_ready_s,
-      avlstm_sop_o   => rsp_sop_s,
-      avlstm_eop_o   => rsp_eop_s,
+      avlstm_dout_o  => rsp_s.data,
+      avlstm_valid_o => rsp_s.valid,
+      avlstm_ready_i => rsp_s.ready,
+      avlstm_sop_o   => rsp_s.sop,
+      avlstm_eop_o   => rsp_s.eop,
 
       -- ONFI NAND.
       nand_ce_no  => nand_ce_n_s,
@@ -104,26 +93,12 @@ begin
       display_sda_io => open
     );
 
-  -- TODO: WIP
-  u_tester : entity work.tester
+  u_tester : entity work.onfi_controller_tester
     port map (
-      -- Clock and reset.
-      clk_i  => clk_avalon_s,
-      rst_ni => rst_core_ns,
-
-      -- Avalon-ST Slave: Requests.
-      avlsts_dout_o  => req_data_s,
-      avlsts_valid_o => req_valid_s,
-      avlsts_ready_i => req_ready_s,
-      avlsts_sop_o   => req_sop_s,
-      avlsts_eop_o   => req_eop_s,
-
-      -- Avalon-ST Master: Responses.
-      avlstm_din_i   => rsp_data_s,
-      avlstm_valid_i => rsp_valid_s,
-      avlstm_ready_o => rsp_ready_s,
-      avlstm_sop_i   => rsp_sop_s,
-      avlstm_eop_i   => rsp_eop_s
+      clk_i        => clk_avalon_s,
+      rst_ni       => rst_core_ns,
+      avlst_req_io => req_s,
+      avlst_rsp_io => rsp_s
     );
 
   u_nand_model : entity nand_sim.nand_model
