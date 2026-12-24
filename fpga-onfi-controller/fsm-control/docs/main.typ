@@ -18,77 +18,23 @@
 #pagebreak()
 = ONFI FSM and Control
 
-== Разделение ответственности
+== Проект FPGA ONFI Controller
 
-#set par(first-line-indent: 0pt)
-#text(size: 9pt)[
-#table(columns: (1fr, 1fr,), inset: 4pt,
-[Блок],
-[Что делает],
-[Хост],
-[Формирует пакет Avalon-ST с известным кодом операции, двумя словами заголовка и точным числом слов нагрузки для указанной команды и длины. Неизвестный код операции от хоста невозможен по контракту.],
-[Avalon-ST Slave],
-[Публикует данные и заголовок во входных FIFO FSM.],
-[ONFI FSM and Control],
-[Проверяет поля, параметры и содержимое запроса с учётом геометрии NAND и состояния контроллера. Для принятого запроса собирает дескриптор и поток байтов для PHY. Формирует ответ для Master. После Page Program и Block Erase отдельно запрашивает регистр статуса NAND.],
-[ONFI PHY],
-[Выполняет циклы NAND, управляет режимом интерфейса и контролирует время ожидания #text(font: "Consolas", size: 0.85em)[R/B\#]. Возвращает данные и результат транзакции.],
-[Avalon-ST Master],
-[Передаёт два слова заголовка ответа, затем полезную нагрузку успешного чтения. Формирует #text(font: "Consolas", size: 0.85em)[sop] и #text(font: "Consolas", size: 0.85em)[eop] и применяет маски к крайним байтам нагрузки.],
-)
-]
-#set par(first-line-indent: (amount: 1.5cm, all: true))
+Цель курсового проекта «Схемотехника цифровых устройств» — создать контроллер флеш-памяти NAND на программируемой логической интегральной схеме (ПЛИС). Хост, то есть внешняя система, отправляет запросы на чтение, программирование и стирание, а контроллер выполняет операции по протоколу ONFI и возвращает данные или результат. Программирование записывает данные в страницу, стирание освобождает целый блок страниц.
 
-FSM может одновременно готовить следующий запрос, обслуживать текущую операцию PHY и публиковать предыдущий ответ. Master независимо выбирает очередь в порядке #text(font: "Consolas", size: 0.85em)[hdr\_fifo], #text(font: "Consolas", size: 0.85em)[err\_fifo], #text(font: "Consolas", size: 0.85em)[fsm\_err\_fifo]. Получатель сопоставляет ответы по идентификатору, поскольку ответы из разных очередей могут выйти в другом порядке.
+#dozen_image("controller-architecture.svg", width: 100%, caption: [Архитектура контроллера ONFI])
 
-== Профиль NAND
+Хост обменивается данными с контроллером по потоковому интерфейсу Avalon-ST. Его входной блок Avalon-ST Slave принимает запросы. ONFI FSM and Control проверяет запрос, рассчитывает адрес NAND и определяет последовательность команд. ONFI PHY передаёт команды и данные по линиям NAND. Avalon-ST Master отправляет хосту данные и результаты. Схема основана на архитектуре из #link("https://github.com/mephi-s24501/digital-circuitry-2026/blob/develop/fpga-onfi-controller/README.md")[README проекта].
 
-Raw NAND предоставляет доступ к страницам и блокам через команды чтения, программирования и стирания. Обозначение x8 задаёт ширину физической шины NAND #text(font: "Consolas", size: 0.85em)[DQ\[7:0\]]. Один цикл передачи данных переносит один байт. Ширина слов внутренних очередей приведена ниже.
+== Зона ответственности и интерфейсы FSM
 
-== Физический интерфейс
+ONFI FSM and Control — модуль управления на основе конечных автоматов (FSM). Например, для записи пяти байтов FSM проверяет адрес, готовит команду Page Program и передаёт её вместе с данными в PHY. Затем FSM запрашивает статус программирования и формирует один ответ для Master.
 
-Все операции FSM на сторонах FIFO выполняются по нарастающему фронту #text(font: "Consolas", size: 0.85em)[clk\_i] в домене управления. Интеграция задаёт частоту этого домена и соединяет раздельные домены через FIFO. #text(font: "Consolas", size: 0.85em)[rst\_ni] — асинхронный сброс с активным нулём. Слово #text(font: "Consolas", size: 0.85em)[HDR\_IN] занимает 128 бит. В остальных очередях слово занимает 64 бита.
+#dozen_image("fsm-interfaces.svg", width: 100%, caption: [Этапы FSM и обмен со Slave, PHY и Master])
 
-#set par(first-line-indent: 0pt)
-#text(size: 9pt)[
-#table(columns: (1fr, 1fr, 1fr,), inset: 4pt,
-[FIFO],
-[Направление относительно FSM],
-[Содержимое],
-[#text(font: "Consolas", size: 0.85em)[REQ\_HDR]],
-[Вход от Slave],
-[#text(font: "Consolas", size: 0.85em)[WORD\_0], #text(font: "Consolas", size: 0.85em)[WORD\_1]],
-[#text(font: "Consolas", size: 0.85em)[REQ\_WDATA]],
-[Вход от Slave],
-[Данные операций записи],
-[#text(font: "Consolas", size: 0.85em)[HDR\_IN]],
-[Выход к PHY],
-[Дескриптор транзакции с адресом],
-[#text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN]],
-[Выход к PHY],
-[Данные записи],
-[#text(font: "Consolas", size: 0.85em)[HDR\_OUT]],
-[Вход от PHY],
-[Завершение транзакции],
-[#text(font: "Consolas", size: 0.85em)[RDATA]],
-[Вход от PHY],
-[Данные чтения и байт статуса],
-[#text(font: "Consolas", size: 0.85em)[RESP\_HDR]],
-[Выход к Master, #text(font: "Consolas", size: 0.85em)[hdr\_fifo]],
-[#text(font: "Consolas", size: 0.85em)[WORD\_0], #text(font: "Consolas", size: 0.85em)[WORD\_1] успешного ответа],
-[#text(font: "Consolas", size: 0.85em)[RESP\_RDATA]],
-[Выход к Master, #text(font: "Consolas", size: 0.85em)[data\_fifo]],
-[Данные успешных ответов],
-[#text(font: "Consolas", size: 0.85em)[RESP\_ERR]],
-[Выход к Master, #text(font: "Consolas", size: 0.85em)[fsm\_err\_fifo]],
-[#text(font: "Consolas", size: 0.85em)[WORD\_0], #text(font: "Consolas", size: 0.85em)[WORD\_1] ошибки FSM],
-)
-]
-#set par(first-line-indent: (amount: 1.5cm, all: true))
+Slave передаёт FSM заголовок запроса и данные записи. FSM передаёт PHY 128-битный дескриптор с адресом и, при записи, данные. От PHY FSM получает заголовок завершения и данные чтения или байт статуса. Для Master FSM формирует заголовок успешного ответа, данные чтения либо заголовок ошибки. Все слова, кроме #text(font: "Consolas", size: 0.85em)[HDR\_IN], имеют ширину 64 бита.
 
-Входная сторона каждой FIFO предоставляет #text(font: "Consolas", size: 0.85em)[data\[63:0\]] и #text(font: "Consolas", size: 0.85em)[empty], FSM управляет #text(font: "Consolas", size: 0.85em)[rd\_en]. FIFO принимает чтение на фронте с #text(font: "Consolas", size: 0.85em)[rd\_en = 1] и #text(font: "Consolas", size: 0.85em)[empty = 0], после этого фронта обновляет регистр выхода. FSM захватывает слово на следующем фронте; новое значение #text(font: "Consolas", size: 0.85em)[empty] при этом не влияет на уже принятое чтение. Это относится к #text(font: "Consolas", size: 0.85em)[REQ\_HDR], #text(font: "Consolas", size: 0.85em)[REQ\_WDATA], #text(font: "Consolas", size: 0.85em)[HDR\_OUT] и #text(font: "Consolas", size: 0.85em)[RDATA]. На выходной стороне FSM выставляет слово #text(font: "Consolas", size: 0.85em)[data] соответствующей ширины и #text(font: "Consolas", size: 0.85em)[wr\_en], запись происходит на фронте с #text(font: "Consolas", size: 0.85em)[wr\_en = 1] и #text(font: "Consolas", size: 0.85em)[full = 0]. При заполненной выходной FIFO FSM сохраняет текущее слово и ждёт места. Счётчики доступных слов для Master формируются на стороне чтения FIFO. Slave получает счётчики заполнения на стороне записи и публикует пару слов заголовка или ошибки, когда в соответствующей FIFO есть два свободных места.
-
-Обозначим #text(font: "Consolas", size: 0.85em)[words(N) = ceil(N / 8)], где #text(font: "Consolas", size: 0.85em)[words(0) = 0]. Slave публикует полезную нагрузку записи целиком до заголовка. FSM публикует весь #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] до #text(font: "Consolas", size: 0.85em)[HDR\_IN], поскольку PHY начинает потребление по хедеру. Для чтения PHY вправе записать всю нагрузку в #text(font: "Consolas", size: 0.85em)[RDATA] до #text(font: "Consolas", size: 0.85em)[HDR\_OUT]. Обе очереди PHY должны вмещать соответствующую максимальную транзакцию целиком. При максимуме 1023 байта требуются не менее 128 слов в #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] и 128 слов в #text(font: "Consolas", size: 0.85em)[RDATA]. Если Slave передаёт записи со всей шириной поля #text(font: "Consolas", size: 0.85em)[LENGTH], #text(font: "Consolas", size: 0.85em)[REQ\_WDATA] должна вмещать 128 слов даже при меньшем #text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G]: FSM читает её только после заголовка. #text(font: "Consolas", size: 0.85em)[RESP\_RDATA] должна вмещать не менее #text(font: "Consolas", size: 0.85em)[words(MAX\_DATA\_BYTES\_G)] слов.
+Очереди FIFO хранят слова в порядке поступления. FSM работает по фронту #text(font: "Consolas", size: 0.85em)[clk\_i] и сбрасывается, когда #text(font: "Consolas", size: 0.85em)[rst\_ni = 0]. Она читает только из непустой очереди и забирает слово на следующем фронте. При заполненной выходной очереди FSM ждёт места. Для записи вся нагрузка поступает до заголовка как от Slave, так и при передаче в PHY. Для ответов заголовок также публикуется после данных. Каждая очередь данных должна вмещать полную транзакцию. Для поля #text(font: "Consolas", size: 0.85em)[LENGTH] шириной 10 бит это до 128 слов. Число слов для #text(font: "Consolas", size: 0.85em)[N] байтов обозначено #text(font: "Consolas", size: 0.85em)[words(N) = ceil(N / 8)].
 
 == Запрос от Avalon-ST Slave
 
@@ -290,7 +236,7 @@ COLUMN = ADDRESS mod PAGE_DATA_BYTES
 
 Block Erase принимает линейный адрес начала блока. FSM вычисляет для него #text(font: "Consolas", size: 0.85em)[ROW] первой страницы блока и передаёт только байты #text(font: "Consolas", size: 0.85em)[ROW], начиная с младшего; #text(font: "Consolas", size: 0.85em)[COLUMN] не передаётся. Для Change Read Column поле #text(font: "Consolas", size: 0.85em)[ADDRESS] уже задаёт смещение в открытой странице: FSM передаёт его как #text(font: "Consolas", size: 0.85em)[COLUMN] без #text(font: "Consolas", size: 0.85em)[ROW]. Адреса Read ID и Features являются селекторами, а не линейными адресами памяти.
 
-Пример преобразования и упаковки Page Program приведён в разделе ниже (\#пример-page-program).
+Пример преобразования и упаковки Page Program приведён в разделе @page-program.
 
 Для Read, Page Program и Block Erase FSM допускает только адреса основной области LUN. Для Read и Page Program она проверяет #text(font: "Consolas", size: 0.85em)[1 \<= LENGTH] и #text(font: "Consolas", size: 0.85em)[LENGTH \<= PAGE\_DATA\_BYTES - (ADDRESS mod PAGE\_DATA\_BYTES)]. Для Block Erase FSM проверяет, что #text(font: "Consolas", size: 0.85em)[ADDRESS] кратен #text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES \* PAGES\_PER\_BLOCK]. Для Change Read Column FSM проверяет #text(font: "Consolas", size: 0.85em)[ADDRESS \< PAGE\_DATA\_BYTES] и #text(font: "Consolas", size: 0.85em)[1 \<= LENGTH \<= PAGE\_DATA\_BYTES - ADDRESS]. Общий предел нагрузки равен #text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G].
 
@@ -538,7 +484,7 @@ table.header(
 
 === Публикация ответа
 
-Для успешного чтения FSM записывает ровно #text(font: "Consolas", size: 0.85em)[words(LENGTH)] слов в #text(font: "Consolas", size: 0.85em)[RESP\_RDATA], затем публикует #text(font: "Consolas", size: 0.85em)[WORD\_0] и #text(font: "Consolas", size: 0.85em)[WORD\_1] в #text(font: "Consolas", size: 0.85em)[RESP\_HDR]. Для успеха без нагрузки FSM пишет только эти два слова. При ошибке FSM пишет оба слова только в #text(font: "Consolas", size: 0.85em)[RESP\_ERR]. Master ждёт два слова в своей очереди заголовков. Для пакета с данными #text(font: "Consolas", size: 0.85em)[eop] ставится на последнем слове нагрузки, а #text(font: "Consolas", size: 0.85em)[empty = (8 - LENGTH mod 8) mod 8]; для пакета без данных #text(font: "Consolas", size: 0.85em)[eop] ставится на #text(font: "Consolas", size: 0.85em)[WORD\_1] с #text(font: "Consolas", size: 0.85em)[empty = 0].
+Для успешного чтения FSM записывает ровно #text(font: "Consolas", size: 0.85em)[words(LENGTH)] слов в #text(font: "Consolas", size: 0.85em)[RESP\_RDATA], затем публикует #text(font: "Consolas", size: 0.85em)[WORD\_0] и #text(font: "Consolas", size: 0.85em)[WORD\_1] в #text(font: "Consolas", size: 0.85em)[RESP\_HDR]. Для успеха без нагрузки FSM пишет только эти два слова. При ошибке FSM пишет оба слова только в #text(font: "Consolas", size: 0.85em)[RESP\_ERR].
 
 === Ошибки
 
@@ -591,38 +537,6 @@ table.header(
 
 == Параллельная работа и управление потоком
 
-=== Блок-схема
-
-#block(width: 100%, breakable: true)[
-#set text(size: 8pt)
-```mermaid
-block-beta
-  columns 5
-
-  req["FIFO запросов Slave<br/>REQ_HDR, REQ_WDATA"] request_flow<["Запрос"]>(right) intake["Приём и подготовка"] space:2
-  space:2 intake_gap["&nbsp;"] space:2
-
-  space:2 execute["Обмен с PHY"]
-  block:phy_links
-    columns 1
-    to_phy<["HDR_IN, PAYLOAD_IN"]>(right)
-    from_phy<["HDR_OUT, RDATA"]>(left)
-  end
-  phy["ONFI PHY"]
-
-  space:2 publish_gap["&nbsp;"] space:2
-  resp["FIFO ответов Master<br/>RESP_HDR, RESP_RDATA, RESP_ERR"] response_flow<["Ответ"]>(left) publish["Публикация ответа"] space:2
-
-  intake --> execute
-  execute --> publish
-
-  style intake_gap fill:none,stroke:none
-  style publish_gap fill:none,stroke:none
-```
-]
-
-Вправо от автомата обмена с PHY идут #text(font: "Consolas", size: 0.85em)[HDR\_IN] и #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN]. В обратном направлении идут #text(font: "Consolas", size: 0.85em)[HDR\_OUT] и #text(font: "Consolas", size: 0.85em)[RDATA].
-
 === Обмен между автоматами
 
 #set par(first-line-indent: 0pt)
@@ -650,15 +564,11 @@ block-beta
 
 Два буфера для данных чтения позволяют одновременно заполнять результат текущего запроса и публиковать предыдущий. При передаче результата этап публикации получает номер заполненного буфера и заголовок. Этап обмена получает свободный буфер только после того, как публикация приняла текущий результат. Такой обмен не требует копирования всей нагрузки между этапами.
 
-Каждый этап передаёт запрос или ответ только при наличии места у следующего. Если Master приостанавливает выдачу, очереди ответа могут заполниться. Тогда публикация приостанавливается, этап PHY сохраняет завершённый результат в локальном буфере, а после заполнения буфера подготовки FSM прекращает чтение входных FIFO. Slave снимает Avalon-ST #text(font: "Consolas", size: 0.85em)[ready] заранее, учитывая уже принятые слова и возможные передачи после снятия #text(font: "Consolas", size: 0.85em)[ready] по правилам #text(font: "Consolas", size: 0.85em)[readyLatency] и #text(font: "Consolas", size: 0.85em)[readyAllowance]. Источник продвигается по пакету по факту принятых передач. После освобождения места поток возобновляется. Правила рукопожатия приведены в Avalon Interface Specifications, раздел 5.9 (https://docs.altera.com/r/docs/683091/22.3/avalon-interface-specifications/data-transfer-with-backpressure).
-
-Для реализации с публикацией заголовка после нагрузки каждый Avalon-заголовочный FIFO вмещает пару слов соответствующего пакета, а каждая FIFO нагрузки вмещает максимальную нагрузку одной транзакции. FIFO поглощают всплески, а допустимую среднюю скорость приёма определяют скорость NAND и скорость выдачи ответов. Чтобы поднять среднюю скорость за счёт одновременных операций NAND, нужны дополнительные возможности PHY и памяти, например поддержка нескольких LUN с учётом занятости и статуса каждого.
+Если Master приостанавливает выдачу, публикация ждёт места в очередях ответа. Этап обмена сохраняет завершённый результат. Когда буфер приёма занят следующим запросом, FSM прекращает чтение входных очередей до освобождения места.
 
 === Графы переходов
 
 Верхний модуль #text(font: "Consolas", size: 0.85em)[onfi\_fsm\_control] сохраняет внешние порты FIFO и соединяет три отдельные сущности: #text(font: "Consolas", size: 0.85em)[onfi\_intake] (приём запроса), #text(font: "Consolas", size: 0.85em)[onfi\_exchange] (обмен с PHY) и #text(font: "Consolas", size: 0.85em)[onfi\_publish] (публикация ответа). В каждой сущности два процесса: тактовый регистр состояния и данных, и комбинационная логика действий и следующего состояния. Комбинационная логика задаёт значения по умолчанию для всех своих выходов.
-
-Порядок записи и порядок чтения разных FIFO не следует смешивать: Slave сначала записывает данные, затем заголовок; FSM читает заголовок, чтобы определить, сколько уже опубликованных данных забрать. На выходах FSM сначала принимает подтверждение записи последнего слова нагрузки (если она есть), только затем разрешает запись заголовка в отдельную очередь. Внешний порядок слов Avalon-ST задаёт Master и этот рефакторинг его не меняет.
 
 У каждого автомата свой регистр состояния. Если условие ни одного исходящего перехода не выполнено, автомат остаётся в текущем состоянии. При чтении и записи очередей счётчик слов изменяется только на фронте принятой передачи. Обозначение #text(font: "Consolas", size: 0.85em)[\[\*\]] указывает начальное состояние после сброса.
 
@@ -740,17 +650,19 @@ stateDiagram-v2
 
 FSM начинает чтение #text(font: "Consolas", size: 0.85em)[REQ\_HDR] только после получения всех 768 байтов и выбора корректной копии. При ошибке PHY, нарушении контракта, таймауте или отсутствии пригодной копии запросы остаются во входных FIFO до общего сброса. Повтор выполняется после общего сброса. Обычные пределы #text(font: "Consolas", size: 0.85em)[HDR\_OUT\_WAIT\_CYCLES\_G] и #text(font: "Consolas", size: 0.85em)[RDATA\_WAIT\_CYCLES\_G] действуют для каждой внутренней команды; время ожидания готовности NAND задаёт PHY. Хосту доступен ID #text(font: "Consolas", size: 0.85em)[0000h] после инициализации.
 
-== Пример Page Program
+== Проверочный пример Page Program <page-program>
 
 Для примера взята страница 2048 байт и адрес из двух байтов COLUMN и трёх байтов ROW. Запрос #text(font: "Consolas", size: 0.85em)[ADDRESS = 00012345h], #text(font: "Consolas", size: 0.85em)[LENGTH = 5], #text(font: "Consolas", size: 0.85em)[ID = 1234h], #text(font: "Consolas", size: 0.85em)[FIRST\_MASK = FFh], #text(font: "Consolas", size: 0.85em)[LAST\_MASK = FFh] даёт #text(font: "Consolas", size: 0.85em)[column = 0345h] и #text(font: "Consolas", size: 0.85em)[row = 24h]. Ниже показана упаковка данных #text(font: "Consolas", size: 0.85em)[11h 22h 33h 44h 55h].
+
+В #text(font: "Consolas", size: 0.85em)[WORD\_1] маски #text(font: "Consolas", size: 0.85em)[FIRST\_MASK] и #text(font: "Consolas", size: 0.85em)[LAST\_MASK] занимают по 8 бит, вместе 16 бит. В этом примере #text(font: "Consolas", size: 0.85em)[FFh] разрешает все биты первого и последнего байтов. Длина нагрузки #text(font: "Consolas", size: 0.85em)[LENGTH = 5] соответствует одному слову из пяти полезных байтов. Стенд подаёт #text(font: "Consolas", size: 0.85em)[AAh] в трёх старших байтах этого слова и проверяет, что FSM обнуляет их перед передачей в PHY.
 
 #set par(first-line-indent: 0pt)
 #text(size: 9pt)[
 #table(columns: (0.9fr, 1.8fr, 1.3fr,), inset: 4pt,
 table.header([FIFO], [Слово], [Содержимое]),
 [#text(font: "Consolas", size: 0.85em)[REQ\_WDATA]],
-[#text(font: "Consolas", size: 0.85em)[0000005544332211h]],
-[Пять байтов записи],
+[#text(font: "Consolas", size: 0.85em)[AAAAAA5544332211h]],
+[Пять байтов записи и три байта заполнения],
 [#text(font: "Consolas", size: 0.85em)[REQ\_HDR]],
 [#text(font: "Consolas", size: 0.85em)[0000000005123480h]],
 [#text(font: "Consolas", size: 0.85em)[WORD\_0] запроса],
@@ -788,3 +700,9 @@ table.header([FIFO], [Слово], [Содержимое]),
 == Проверка в симуляторе
 
 Запустите #text(font: "Consolas", size: 0.85em)[bash fpga-onfi-controller/fsm-control/test/run.sh] из корня репозитория. Скрипт компилирует файлы из #text(font: "Consolas", size: 0.85em)[onfi\_fsm\_control.qsf] и выполняет базовые тесты и проверку 48-битной адресации и границ LUN с GHDL и #text(font: "Consolas", size: 0.85em)[--std=08 -fsynopsys].
+
+В стенде #text(font: "Consolas", size: 0.85em)[tb\_onfi\_fsm\_control] пятибитный вектор #text(font: "Consolas", size: 0.85em)[writes\_s] показывает, в какую из пяти выходных очередей FSM записывает слово. Число полезных байтов в проверочном примере задано полем #text(font: "Consolas", size: 0.85em)[LENGTH].
+
+== Компиляция в Quartus
+
+Для отдельной компиляции модуля Quartus использует виртуальные выводы на шинах FIFO. Это позволяет проверить модуль, когда его входы и выходы превышают число доступных физических выводов ПЛИС. При сборке контроллера эти шины соединяют блоки внутри ПЛИС.
