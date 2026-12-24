@@ -6,7 +6,6 @@ use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
 -- Intake читает запрос из FIFO, проверяет его и готовит данные для exchange.
--- Геометрия NAND поступает от инициализации; порты _i являются входами, _o — выходами.
 entity onfi_intake is
   generic (
     MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023
@@ -31,10 +30,8 @@ entity onfi_intake is
     geometry_col_i       : in std_logic_vector(3 downto 0);
     geometry_row_i       : in std_logic_vector(3 downto 0);
     request_o           : out request_t;
-    header_o            : out word_t;
-    payload_words_o     : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G + 6)) - 1 downto 0);
-    buffered_words_o    : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
-    carry_o             : out word_t;
+    header_o            : out header_vector_t;
+    payload_words_o     : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
     -- Exchange сообщает о начале и завершении использования буфера нагрузки.
     payload_start_i     : in  std_logic;
     payload_done_i      : in  std_logic;
@@ -72,7 +69,6 @@ architecture rtl of onfi_intake is
 
   -- Константы описывают размеры буферов и положение поля длины.
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
-  constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + 6);
   constant REQ_WORDS_C      : positive := words(request_length_t'high);
   constant LENGTH_LSB_C     : natural := 24;
   constant LENGTH_MSB_C     : natural := LENGTH_LSB_C + request_length_vector_t'length - 1;
@@ -174,7 +170,6 @@ architecture rtl of onfi_intake is
   signal opcodes_s : nand_opcodes_t;
   signal col_count_s : std_logic_vector(1 downto 0);
   signal row_count_s : std_logic_vector(2 downto 0);
-  signal address_bytes_s : std_logic_vector(2 downto 0);
   signal next_intake_index_s : std_logic_vector(counter_width(DATA_WORDS_C - 1) downto 0);
   signal remaining_s : request_length_vector_t;
   signal address_s : std_logic_vector(47 downto 0);
@@ -183,7 +178,6 @@ architecture rtl of onfi_intake is
   signal wdata_s : word_t;
   signal first_mask_r : byte_t;
   signal last_mask_r : byte_t;
-  signal packed_s : std_logic_vector(127 downto 0);
   signal intake_state_r : intake_state_t;
   signal intake_state_nr : intake_state_t;
   signal intake_request_r : request_t;
@@ -192,20 +186,14 @@ architecture rtl of onfi_intake is
   signal intake_opcodes_nr : nand_opcodes_t;
   signal intake_cmd2_en_r : std_logic;
   signal intake_cmd2_en_nr : std_logic;
-  signal intake_header_r : word_t;
-  signal intake_header_nr : word_t;
-  signal address_bytes_r : std_logic_vector(counter_width(6) - 1 downto 0);
-  signal address_bytes_nr : std_logic_vector(counter_width(6) - 1 downto 0);
-  signal payload_words_r : std_logic_vector(counter_width(PAYLOAD_WORDS_C) - 1 downto 0);
-  signal payload_words_nr : std_logic_vector(counter_width(PAYLOAD_WORDS_C) - 1 downto 0);
+  signal intake_header_r : header_vector_t;
+  signal intake_header_nr : header_vector_t;
+  signal payload_words_r : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
+  signal payload_words_nr : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
   signal intake_index_r : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
   signal intake_index_nr : std_logic_vector(counter_width(DATA_WORDS_C - 1) - 1 downto 0);
   signal discard_words_r : std_logic_vector(counter_width(REQ_WORDS_C) - 1 downto 0);
   signal discard_words_nr : std_logic_vector(counter_width(REQ_WORDS_C) - 1 downto 0);
-  signal buffered_words_r : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
-  signal buffered_words_nr : std_logic_vector(counter_width(DATA_WORDS_C) - 1 downto 0);
-  signal carry_word_r : word_t;
-  signal carry_word_nr : word_t;
   signal payload_busy_r : std_logic;
   signal payload_busy_nr : std_logic;
 begin
@@ -214,8 +202,6 @@ begin
   request_o <= intake_request_r;
   header_o <= intake_header_r;
   payload_words_o <= payload_words_r;
-  buffered_words_o <= buffered_words_r;
-  carry_o <= carry_word_r;
 
   -- Разрешения FIFO учитывают сброс, наличие входного слова и место для записи.
   req_hdr_rd_en_o <= '1' when rst_ni = '1' and req_hdr_empty_i = '0' and
@@ -226,7 +212,6 @@ begin
   payload_wr_en_o <= '1' when rst_ni = '1' and intake_state_r = capture_write_data else '0';
 
   -- Выбор командных байтов и числа адресных циклов зависит от операции.
-  -- with ... select задаёт одно значение для каждого перечисленного варианта.
   opcodes_s <= nand_opcodes(req_hdr_data_i(7 downto 0));
   page_shift_s <= page_shift(geometry_page_i);
   lun_pages_s <= geometry_pages_i * geometry_blocks_i;
@@ -243,7 +228,6 @@ begin
   row_s <= shr(address_s, page_shift_s);
   column_s <= address_s - shl(row_s, page_shift_s);
 
-  address_bytes_s <= col_count_s + row_count_s;
   next_intake_index_s <= ('0' & intake_index_r) + 1;
   remaining_s <= intake_request_r.length - (intake_index_r & "000")
     when intake_state_r = capture_write_data else (others => '0');
@@ -262,10 +246,9 @@ begin
     wdata_s <= masked_v;
   end process mask_payload;
 
-  -- Младшая часть заполняет текущее слово, старшая переносится в следующее.
-  packed_s <= shl(x"0000000000000000" & wdata_s, address_bytes_r & "000");
+  -- В буфер записываются только данные с применёнными масками.
   payload_wr_addr_o <= intake_index_r;
-  payload_wr_data_o <= std_logic_vector(packed_s(63 downto 0)) or carry_word_r;
+  payload_wr_data_o <= wdata_s;
 
   -- Асинхронный активный ноль сбрасывает регистры; иначе они обновляются по фронту.
   registers : process (clk_i, rst_ni) is
@@ -276,13 +259,10 @@ begin
       intake_opcodes_r <= (cmd1 => x"00", cmd2 => x"00");
       intake_cmd2_en_r <= '0';
       intake_header_r <= (others => '0');
-      address_bytes_r <= (others => '0');
       payload_words_r <= (others => '0');
       intake_index_r <= (others => '0');
       discard_words_r <= (others => '0');
-      buffered_words_r <= (others => '0');
       payload_busy_r <= '0';
-      carry_word_r <= (others => '0');
       first_mask_r <= (others => '0');
       last_mask_r <= (others => '0');
     elsif rising_edge(clk_i) then
@@ -295,23 +275,18 @@ begin
       intake_opcodes_r <= intake_opcodes_nr;
       intake_cmd2_en_r <= intake_cmd2_en_nr;
       intake_header_r <= intake_header_nr;
-      address_bytes_r <= address_bytes_nr;
       payload_words_r <= payload_words_nr;
       intake_index_r <= intake_index_nr;
       discard_words_r <= discard_words_nr;
-      buffered_words_r <= buffered_words_nr;
-      carry_word_r <= carry_word_nr;
       payload_busy_r <= payload_busy_nr;
     end if;
   end process registers;
 
   -- Комбинационная логика рассчитывает следующие значения, не ожидая фронта.
-  -- Переменные _v используются для промежуточных вычислений внутри процесса.
   actions : process (all) is
     variable validation_error_v : byte_t;
     variable write_length_v : request_length_vector_t;
-    -- LENGTH + COLUMN + ROW может превысить 1023 байта.
-    variable payload_bytes_v : std_logic_vector(request_length_vector_t'length downto 0);
+    variable phy_address_v : word_t;
   begin
     -- По умолчанию сохраняем все значения; ветки ниже меняют нужные из них.
     intake_state_nr <= intake_state_r;
@@ -319,12 +294,9 @@ begin
     intake_opcodes_nr <= intake_opcodes_r;
     intake_cmd2_en_nr <= intake_cmd2_en_r;
     intake_header_nr <= intake_header_r;
-    address_bytes_nr <= address_bytes_r;
     payload_words_nr <= payload_words_r;
     intake_index_nr <= intake_index_r;
     discard_words_nr <= discard_words_r;
-    buffered_words_nr <= buffered_words_r;
-    carry_word_nr <= carry_word_r;
     payload_busy_nr <= payload_busy_r;
 
     -- Новый запрос может занять буфер после записи последнего слова в PAYLOAD_IN.
@@ -384,43 +356,41 @@ begin
           write_length_v := intake_request_r.length;
         end if;
         intake_request_nr.validation_error <= validation_error_v;
-        carry_word_nr <= (others => '0');
+        phy_address_v := (others => '0');
         case intake_request_r.command is
           when ONFI_READ | ONFI_PAGE_PROGRAM =>
             for i in 0 to 1 loop
               if i < conv_integer(geometry_col_i) then
-                carry_word_nr(i * 8 + 7 downto i * 8) <= column_s(i * 8 + 7 downto i * 8);
+                phy_address_v(i * 8 + 7 downto i * 8) := column_s(i * 8 + 7 downto i * 8);
               end if;
             end loop;
             for i in 0 to 3 loop
               if i < conv_integer(geometry_row_i) then
-                carry_word_nr((i + conv_integer(geometry_col_i)) * 8 + 7 downto
-                (i + conv_integer(geometry_col_i)) * 8) <= row_s(i * 8 + 7 downto i * 8);
+                phy_address_v((i + conv_integer(geometry_col_i)) * 8 + 7 downto
+                (i + conv_integer(geometry_col_i)) * 8) := row_s(i * 8 + 7 downto i * 8);
               end if;
             end loop;
           when ONFI_BLOCK_ERASE =>
             for i in 0 to 3 loop
               if i < conv_integer(geometry_row_i) then
-                carry_word_nr(i * 8 + 7 downto i * 8) <= row_s(i * 8 + 7 downto i * 8);
+                phy_address_v(i * 8 + 7 downto i * 8) := row_s(i * 8 + 7 downto i * 8);
               end if;
             end loop;
           when ONFI_CHANGE_READ_COLUMN =>
             for i in 0 to 1 loop
               if i < conv_integer(geometry_col_i) then
-                carry_word_nr(i * 8 + 7 downto i * 8) <= address_s(i * 8 + 7 downto i * 8);
+                phy_address_v(i * 8 + 7 downto i * 8) := address_s(i * 8 + 7 downto i * 8);
               end if;
             end loop;
           when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
-            carry_word_nr(7 downto 0) <= std_logic_vector(address_s(7 downto 0));
+            phy_address_v(7 downto 0) := std_logic_vector(address_s(7 downto 0));
           when others => null;
         end case;
         intake_header_nr <= phy_header(
           intake_request_r.id, intake_opcodes_r.cmd1, intake_opcodes_r.cmd2, intake_cmd2_en_r,
-          col_count_s, row_count_s, intake_request_r.length
+          col_count_s, row_count_s, intake_request_r.length, phy_address_v
         );
-        address_bytes_nr <= address_bytes_s;
         intake_index_nr <= (others => '0');
-        buffered_words_nr <= (others => '0');
         if validation_error_v /= SUCCESS_C then
           payload_words_nr <= (others => '0');
           if write_length_v = 0 then
@@ -431,11 +401,10 @@ begin
             intake_state_nr <= discard_write_data;
           end if;
         elsif write_length_v = 0 then
-          payload_words_nr <= words(address_bytes_s, payload_words_nr'length);
+          payload_words_nr <= (others => '0');
           intake_state_nr <= request_ready;
         else
-          payload_bytes_v := ('0' & write_length_v) + address_bytes_s;
-          payload_words_nr <= words(payload_bytes_v, payload_words_nr'length);
+          payload_words_nr <= words(write_length_v, payload_words_nr'length);
           intake_state_nr <= read_write_data;
         end if;
 
@@ -445,15 +414,11 @@ begin
         end if;
 
       when capture_write_data =>
-        -- Принимаем данные записи и формируем слова нагрузки для PHY.
-        carry_word_nr <= std_logic_vector(packed_s(127 downto 64));
-        -- Для Set Features заголовок уже подтвердил длину 4.
-        if intake_request_r.command = ONFI_SET_FEATURES and wdata_s(31 downto 0) /= x"00000010" then
+        -- Проверяем данные Set Features после применения масок.
+        if intake_request_r.command = ONFI_SET_FEATURES and wdata_s(31 downto 0) /= x"00000015" then
           intake_request_nr.validation_error <= REQUEST_DATA_C;
-          payload_words_nr <= (others => '0');
         end if;
-        if next_intake_index_s = words(intake_request_r.length, buffered_words_r'length) then
-          buffered_words_nr <= next_intake_index_s(buffered_words_nr'range);
+        if next_intake_index_s = payload_words_r then
           intake_state_nr <= request_ready;
         else
           intake_index_nr <= next_intake_index_s(intake_index_nr'range);

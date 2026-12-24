@@ -93,14 +93,14 @@ begin
     -- Переход режима и значение Get Features соответствуют тесту команды PHY.
     send(header(x"EF", x"0103", 4), '1', '0');
     send(x"FFFF000000000001", '0', '0');
-    send(x"0000000000000010", '0', '1');
+    send(x"0000000000000015", '0', '1');
     receive(header(x"EF", x"0103", 0), '1', '0');
     receive(x"00000000FFFF0000", '0', '1');
     send(header(x"EE", x"0104", 4), '1', '0');
     send(x"FFFF000000000001", '0', '1');
     receive(header(x"EE", x"0104", 4), '1', '0');
     receive(x"00000000FFFF0000", '0', '0');
-    receive(x"0000000000000010", '0', '1');
+    receive(x"0000000000000015", '0', '1');
 
     out_ready_o <= '1';
     for i in 1 to 30 loop

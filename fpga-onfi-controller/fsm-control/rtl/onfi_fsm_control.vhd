@@ -6,7 +6,6 @@ use work.Onfi_Pkg.all;
 use work.onfi_fsm_pkg.all;
 
 -- Верхний уровень задаёт интерфейс и соединяет приём, обмен и публикацию.
--- _i и _o обозначают вход и выход, _ni — вход сброса с активным нулём.
 entity onfi_fsm_control is
   generic (
     -- Параметры геометрии сохранены для совместимости; значения читаются из NAND.
@@ -32,7 +31,7 @@ entity onfi_fsm_control is
     req_wdata_rd_en_o   : out std_logic;
 
     -- Исходящие команды и входящие результаты PHY.
-    hdr_in_data_o       : out std_logic_vector(63 downto 0);
+    hdr_in_data_o       : out header_vector_t;
     hdr_in_full_i       : in  std_logic;
     hdr_in_wr_en_o      : out std_logic;
     payload_in_data_o   : out std_logic_vector(63 downto 0);
@@ -60,8 +59,7 @@ end entity onfi_fsm_control;
 
 architecture rtl of onfi_fsm_control is
   -- Геометрия NAND и размеры буферов в 64-битных словах.
-  constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
-  -- array — массив слов: один буфер нагрузки и два банка результатов чтения.
+  constant DATA_WORDS_C : positive := words(MAX_DATA_BYTES_G);
   type write_buffer_t is array (0 to DATA_WORDS_C - 1) of word_t;
   type result_buffers_t is array (0 to 2 * DATA_WORDS_C - 1) of word_t;
   signal write_buffer_r : write_buffer_t;
@@ -77,10 +75,8 @@ architecture rtl of onfi_fsm_control is
   signal geometry_col_s : std_logic_vector(3 downto 0);
   signal geometry_row_s : std_logic_vector(3 downto 0);
   signal request_s : request_t;
-  signal header_s : word_t;
-  signal payload_words_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G + 6)) - 1 downto 0);
-  signal buffered_words_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
-  signal carry_s : word_t;
+  signal header_s : header_vector_t;
+  signal payload_words_s : std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
   signal payload_start_s : std_logic;
   signal payload_done_s : std_logic;
   -- Порты записи и чтения внутреннего буфера нагрузки для PHY.
@@ -105,8 +101,6 @@ architecture rtl of onfi_fsm_control is
   signal result_rd_data_s : word_t;
 begin
   -- Этап передаёт работу на фронте, когда valid и ready одновременно равны единице.
-  -- generic map передаёт параметры экземпляру, port map соединяет его порты.
-  -- В записи «порт => сигнал» имя слева принадлежит подключаемому блоку.
   u_intake : entity work.onfi_intake
     generic map (
       MAX_DATA_BYTES_G => MAX_DATA_BYTES_G
@@ -131,8 +125,6 @@ begin
       request_o => request_s,
       header_o => header_s,
       payload_words_o => payload_words_s,
-      buffered_words_o => buffered_words_s,
-      carry_o => carry_s,
       payload_start_i => payload_start_s,
       payload_done_i => payload_done_s,
       payload_wr_en_o => payload_wr_en_s,
@@ -173,8 +165,6 @@ begin
       request_i => request_s,
       header_i => header_s,
       payload_words_i => payload_words_s,
-      buffered_words_i => buffered_words_s,
-      carry_i => carry_s,
       payload_start_o => payload_start_s,
       payload_done_o => payload_done_s,
       payload_rd_addr_o => payload_rd_addr_s,
@@ -221,20 +211,27 @@ begin
       result_rd_data_i => result_rd_data_s
     );
 
-  -- В RAM не нужен сброс: доступ разрешается только для подготовленных слов.
-  -- Банк предыдущего результата читается параллельно с записью следующего.
-  -- Чтение и разрешённая запись выполняются на нарастающем фронте clk_i.
+  -- Буферы не сбрасываются: читаются только записанные данные.
+  -- Два банка позволяют читать один результат и записывать следующий.
+  -- Чтение выполняется на каждом фронте clk_i
+  -- запись - на фронте при активном разрешении.
   buffers : process (clk_i) is
   begin
     if rising_edge(clk_i) then
+      -- Первый буфер: данные нагрузки
       if payload_wr_en_s = '1' then
         write_buffer_r(conv_integer(payload_wr_addr_s)) <= payload_wr_data_s;
       end if;
+
+      -- Прочитать слово из write_buffer_r.
       payload_rd_data_s <= write_buffer_r(conv_integer(payload_rd_addr_s));
 
+      -- Второй буфер: результаты чтения
       if result_wr_en_s = '1' then
         result_buffers_r(conv_integer(result_wr_addr_s)) <= result_wr_data_s;
       end if;
+
+      -- Прочитать слово из result_buffers_r.
       result_rd_data_s <= result_buffers_r(conv_integer(result_rd_addr_s));
     end if;
   end process buffers;

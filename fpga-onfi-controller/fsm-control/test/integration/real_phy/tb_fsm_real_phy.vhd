@@ -2,6 +2,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
+use work.Onfi_Pkg.header_vector_t;
 
 -- Стенд: подключите модель NAND к этим выводам во внешней обёртке.
 entity tb_fsm_real_phy is
@@ -64,10 +65,8 @@ architecture sim of tb_fsm_real_phy is
   signal fifo_empty_s : std_logic_vector(0 to 5);
   signal fifo_counts_s : counts_t(0 to 5);
   signal fifo_write_counts_s : counts_t(0 to 5);
-  signal hdr_two_slots_s : std_logic;
-  signal err_two_slots_s : std_logic;
 
-  signal hdr_in_s : word_t;
+  signal hdr_in_s : header_vector_t;
   signal hdr_in_wr_s : std_logic;
   signal payload_s : word_t;
   signal payload_wr_s : std_logic;
@@ -75,8 +74,10 @@ architecture sim of tb_fsm_real_phy is
   signal hdr_out_empty_s : std_logic := '1';
   signal hdr_out_rd_s : std_logic;
   signal phy_data_q_s : word_t := (others => '0');
-  signal phy_fifo_in_s : words_t(0 to 3);
-  signal phy_fifo_out_s : words_t(0 to 3);
+  signal phy_header_s : header_vector_t;
+  signal phy_clk_90_s : std_logic := '0';
+  signal phy_fifo_in_s : words_t(1 to 3);
+  signal phy_fifo_out_s : words_t(1 to 3);
   signal phy_fifo_write_s : std_logic_vector(0 to 3);
   signal phy_fifo_read_s : std_logic_vector(0 to 3);
   signal phy_fifo_full_s : std_logic_vector(0 to 3);
@@ -86,22 +87,23 @@ architecture sim of tb_fsm_real_phy is
 begin
   slave_clk_s <= not slave_clk_s after 7 ns;
   fsm_clk_s <= not fsm_clk_s after CLOCK_PERIOD_C / 2;
+  phy_clk_90_s <= transport fsm_clk_s after CLOCK_PERIOD_C / 4;
   master_clk_s <= not master_clk_s after 9 ns;
   phy_data_empty_s <= phy_fifo_empty_s(3);
   hdr_out_empty_s <= phy_fifo_empty_s(2);
   hdr_out_q_s <= phy_fifo_out_s(2);
   phy_data_q_s <= phy_fifo_out_s(3);
-  phy_fifo_in_s(0) <= hdr_in_s;
   phy_fifo_in_s(1) <= payload_s;
   phy_fifo_write_s(0) <= hdr_in_wr_s;
   phy_fifo_write_s(1) <= payload_wr_s;
   phy_fifo_read_s(2) <= hdr_out_rd_s;
   phy_fifo_read_s(3) <= phy_data_rd_s;
-  hdr_two_slots_s <= '1' when fifo_write_counts_s(REQUEST_HEADER_C) <= 2 and
-                              fifo_full_s(REQUEST_HEADER_C) = '0' else '0';
-  err_two_slots_s <= '1' when fifo_write_counts_s(SLAVE_ERROR_C) <= 2 and fifo_full_s(SLAVE_ERROR_C) = '0' else '0';
 
   slave : entity work.avalon_stream_input
+    generic map (
+      HDR_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(REQUEST_HEADER_C),
+      ERR_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(SLAVE_ERROR_C)
+    )
     port map (
       sys_clock_i => slave_clk_s,
       sys_reset_ni => rst_n_s,
@@ -113,10 +115,10 @@ begin
       data_fifo_full_i => fifo_full_s(REQUEST_DATA_C),
       data_fifo_write_data_o => fifo_in_s(REQUEST_DATA_C),
       data_fifo_write_en_o => fifo_write_s(REQUEST_DATA_C),
-      hdr_fifo_two_slots_i => hdr_two_slots_s,
+      hdr_fifo_wr_usedw_i => fifo_write_counts_s(REQUEST_HEADER_C)(fifo_address_bits(REQUEST_HEADER_C) downto 0),
       hdr_fifo_write_data_o => fifo_in_s(REQUEST_HEADER_C),
       hdr_fifo_write_en_o => fifo_write_s(REQUEST_HEADER_C),
-      err_fifo_two_slots_i => err_two_slots_s,
+      err_fifo_wr_usedw_i => fifo_write_counts_s(SLAVE_ERROR_C)(fifo_address_bits(SLAVE_ERROR_C) downto 0),
       err_fifo_write_data_o => fifo_in_s(SLAVE_ERROR_C),
       err_fifo_write_en_o => fifo_write_s(SLAVE_ERROR_C)
     );
@@ -227,11 +229,30 @@ begin
       avlstm_eop_o => out_eop_s
     );
 
-  -- Четыре реальные FIFO с обычным чтением между FSM и PHY.
-  phy_queues : for i in 0 to 3 generate
+  -- Очередь 128-битных дескрипторов FSM.
+  phy_headers : entity work.async_fifo
+    generic map (
+      DATA_WIDTH_G => header_vector_t'length,
+      ADDRESS_WIDTH_G => 3
+    )
+    port map (
+      nrst_i => rst_n_s,
+      wr_clk_i => fsm_clk_s,
+      rd_clk_i => fsm_clk_s,
+      wr_req_i => phy_fifo_write_s(0),
+      rd_req_i => phy_fifo_read_s(0),
+      write_data_i => hdr_in_s,
+      read_data_o => phy_header_s,
+      wr_full_o => phy_fifo_full_s(0),
+      rd_empty_o => phy_fifo_empty_s(0),
+      wr_usedw_o => open,
+      rd_usedw_o => open
+    );
+
+  phy_queues : for i in 1 to 3 generate
     function address_width(index_v : natural) return positive is
     begin
-      if index_v = 0 or index_v = 2 then
+      if index_v = 2 then
         return 3;
       end if;
       return 10; -- Очередь PHY RDATA поддерживает до 8192 байтов.
@@ -257,8 +278,9 @@ begin
   phy : entity work.OnfiPhy
     port map (
       clk_logic_i => fsm_clk_s,
+      clk_logic_90_i => phy_clk_90_s,
       rst_ni => rst_n_s,
-      hdr_in_rd_data_i => phy_fifo_out_s(0),
+      hdr_in_rd_data_i => phy_header_s,
       hdr_in_rd_en_o => phy_fifo_read_s(0),
       hdr_in_empty_i => phy_fifo_empty_s(0),
       payload_in_rd_data_i => phy_fifo_out_s(1),

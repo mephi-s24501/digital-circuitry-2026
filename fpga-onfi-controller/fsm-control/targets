@@ -14,7 +14,6 @@ rtl=(
 
 tester=(
   test/onfi_test_pages.vhd
-  test/integration/model/AvalonStreamInput.vhd
   test/integration/real_phy/fsm_phy_tester.vhd
 )
 

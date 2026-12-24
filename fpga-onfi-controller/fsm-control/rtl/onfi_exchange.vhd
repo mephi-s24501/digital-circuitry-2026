@@ -17,7 +17,7 @@ entity onfi_exchange is
     clk_i               : in  std_logic;
     rst_ni              : in  std_logic;
     -- Исходящие команды и входящие результаты PHY.
-    hdr_in_data_o       : out std_logic_vector(63 downto 0);
+    hdr_in_data_o       : out header_vector_t;
     hdr_in_full_i       : in  std_logic;
     hdr_in_wr_en_o      : out std_logic;
     payload_in_data_o   : out std_logic_vector(63 downto 0);
@@ -38,10 +38,8 @@ entity onfi_exchange is
     geometry_col_o      : out std_logic_vector(3 downto 0);
     geometry_row_o      : out std_logic_vector(3 downto 0);
     request_i           : in  request_t;
-    header_i            : in  word_t;
-    payload_words_i     : in  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G + 6)) - 1 downto 0);
-    buffered_words_i    : in  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
-    carry_i             : in  word_t;
+    header_i            : in  header_vector_t;
+    payload_words_i     : in  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G)) - 1 downto 0);
     payload_start_o     : out std_logic;
     payload_done_o      : out std_logic;
     payload_rd_addr_o   : out  std_logic_vector(counter_width(words(MAX_DATA_BYTES_G) - 1) - 1 downto 0);
@@ -62,11 +60,11 @@ end entity onfi_exchange;
 
 architecture rtl of onfi_exchange is
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
-  constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G + 6);
+  constant PAYLOAD_WORDS_C  : positive := words(MAX_DATA_BYTES_G);
   constant PHY_WORDS_C      : positive := words(65535);
   -- После общего сброса первым отправляется внутренний Reset без данных.
-  constant STARTUP_RESET_HEADER_C : word_t := phy_header(EMPTY_REQUEST_C.id, x"FF", x"00", '0', 0, 0, 0);
-  constant STARTUP_PARAMETER_HEADER_C : word_t := phy_header(EMPTY_REQUEST_C.id, x"EC", x"00", '0', 0, 0, 768);
+  constant STARTUP_RESET_HEADER_C : header_vector_t := phy_header(EMPTY_REQUEST_C.id, x"FF", x"00", '0', 0, 0, 0);
+  constant STARTUP_PARAMETER_HEADER_C : header_vector_t := phy_header(EMPTY_REQUEST_C.id, x"EC", x"00", '0', 0, 0, 768);
   type exchange_state_t is (
     wait_request, send_payload, send_header, wait_completion, capture_completion,
     read_result_data, capture_result_data, finish_command, result_ready,
@@ -89,8 +87,8 @@ architecture rtl of onfi_exchange is
   signal startup_done_nr : std_logic;
   signal active_request_r : request_t;
   signal active_request_nr : request_t;
-  signal active_header_r : word_t;
-  signal active_header_nr : word_t;
+  signal active_header_r : header_vector_t;
+  signal active_header_nr : header_vector_t;
   signal payload_index_r : std_logic_vector(counter_width(PAYLOAD_WORDS_C - 1) - 1 downto 0);
   -- Дополнительный бит сохраняет перенос при переходе через степень двойки.
   signal next_payload_index_s : std_logic_vector(counter_width(PAYLOAD_WORDS_C - 1) downto 0);
@@ -153,8 +151,7 @@ begin
   payload_in_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = send_payload and
                                  payload_in_full_i = '0' else '0';
   next_payload_index_s <= ('0' & payload_index_r) + 1;
-  payload_in_data_o <= carry_i when payload_index_r = buffered_words_i
-    else payload_rd_data_i;
+  payload_in_data_o <= payload_rd_data_i;
   -- Чтение разрешено только при наличии слова: empty = '0'.
   hdr_out_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = wait_completion and
                               hdr_out_empty_i = '0' else '0';
@@ -263,9 +260,9 @@ begin
 
     -- Синхронная RAM: при остановке оставляем адрес текущего слова.
     payload_rd_addr_o <= (others => '0');
-    if exchange_state_r = send_payload and payload_index_r < buffered_words_i then
+    if exchange_state_r = send_payload and payload_index_r < payload_words_i then
       payload_rd_addr_o <= payload_index_r(payload_rd_addr_o'range);
-      if payload_in_wr_en_o = '1' and next_payload_index_s < buffered_words_i then
+      if payload_in_wr_en_o = '1' and next_payload_index_s < payload_words_i then
         payload_rd_addr_o <= next_payload_index_s(payload_rd_addr_o'range);
       end if;
     end if;

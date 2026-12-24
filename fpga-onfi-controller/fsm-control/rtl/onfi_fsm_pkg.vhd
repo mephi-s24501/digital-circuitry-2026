@@ -61,8 +61,9 @@ package onfi_fsm_pkg is
     cmd2_en : std_logic;
     col_count : natural;
     row_count : natural;
-    data_len : natural
-  ) return word_t;
+    data_len : natural;
+    address : word_t := (others => '0')
+  ) return header_vector_t;
   function phy_header(
     id : id_t;
     cmd1 : byte_t;
@@ -70,8 +71,9 @@ package onfi_fsm_pkg is
     cmd2_en : std_logic;
     col_count : std_logic_vector;
     row_count : std_logic_vector;
-    data_len : std_logic_vector
-  ) return word_t;
+    data_len : std_logic_vector;
+    address : word_t := (others => '0')
+  ) return header_vector_t;
   function valid_bytes(data : word_t; byte_count : std_logic_vector) return word_t;
 end package onfi_fsm_pkg;
 
@@ -98,7 +100,7 @@ package body onfi_fsm_pkg is
   begin
     -- Старшие биты дают целые слова; ненулевой остаток добавляет ещё одно.
     -- := присваивает значение переменной внутри процесса или функции.
-    whole_words_v := conv_std_logic_vector(unsigned('0' & bytes_v(bytes_v'high downto 3)), width);
+    whole_words_v := conv_std_logic_vector(shr(unsigned('0' & bytes_v), conv_unsigned(3, 2)), width);
     if bytes_v(2 downto 0) /= 0 then
       return whole_words_v + 1;
     end if;
@@ -112,11 +114,12 @@ package body onfi_fsm_pkg is
     cmd2_en : std_logic;
     col_count : natural;
     row_count : natural;
-    data_len : natural
-  ) return word_t is
+    data_len : natural;
+    address : word_t := (others => '0')
+  ) return header_vector_t is
   begin
     return phy_header(id, cmd1, cmd2, cmd2_en, conv_std_logic_vector(col_count, 4),
-      conv_std_logic_vector(row_count, 4), conv_std_logic_vector(data_len, 16));
+      conv_std_logic_vector(row_count, 4), conv_std_logic_vector(data_len, 16), address);
   end function phy_header;
 
   function phy_header(
@@ -126,8 +129,9 @@ package body onfi_fsm_pkg is
     cmd2_en : std_logic;
     col_count : std_logic_vector;
     row_count : std_logic_vector;
-    data_len : std_logic_vector
-  ) return word_t is
+    data_len : std_logic_vector;
+    address : word_t := (others => '0')
+  ) return header_vector_t is
   begin
     -- Создаём запись с именованными полями и упаковываем её в слово PHY.
     return fsm_header_to_vector(fsm_header_in_t'(
@@ -137,7 +141,8 @@ package body onfi_fsm_pkg is
       cmd2_en => cmd2_en,
       col_cnt => conv_std_logic_vector(unsigned(col_count), 4),
       row_cnt => conv_std_logic_vector(unsigned(row_count), 4),
-      data_len => conv_std_logic_vector(unsigned(data_len), 16)
+      data_len => conv_std_logic_vector(unsigned(data_len), 16),
+      addr => address
     ));
   end function phy_header;
 
