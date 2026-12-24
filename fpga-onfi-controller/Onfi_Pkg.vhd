@@ -32,6 +32,11 @@
 --   - Добавлены типы заголовков Avalon-ST, упаковка запроса и распаковка ответа.
 --  v7 :
 --   - Добавлена функция получения командных циклов NAND для команды контроллера.
+--  v8 :
+--   - Входной хедер из FSM в PHY расширен до 128 бит: добавлено поле ADDR[63:0].
+--   - header_in_vector_t расширен до 128 бит, для выходного хедера введён
+--     header_out_vector_t (64 бита).
+--   - Изменение не обладает обратной совместимостью с v7.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -87,6 +92,7 @@ package Onfi_Pkg is
     col_cnt  : std_logic_vector(3 downto 0);
     row_cnt  : std_logic_vector(3 downto 0);
     data_len : std_logic_vector(15 downto 0);
+    addr     : std_logic_vector(63 downto 0);
   end record;
 
   type fsm_header_out_t is record
@@ -95,12 +101,13 @@ package Onfi_Pkg is
     byte_cnt : std_logic_vector(15 downto 0);
   end record;
 
-  subtype header_vector_t is std_logic_vector(63 downto 0);
-  function fsm_header_to_vector(h : fsm_header_in_t) return header_vector_t;
-  function fsm_header_to_vector(h : fsm_header_out_t) return header_vector_t;
+  subtype header_in_vector_t is std_logic_vector(127 downto 0);
+  subtype header_out_vector_t is std_logic_vector(63 downto 0);
+  function fsm_header_to_vector(h : fsm_header_in_t) return header_in_vector_t;
+  function fsm_header_to_vector(h : fsm_header_out_t) return header_out_vector_t;
   function fsm_header_to_command(h : fsm_header_in_t) return onfi_command_t;
-  function vector_to_fsm_header_in(v : header_vector_t) return fsm_header_in_t;
-  function vector_to_fsm_header_out(v : header_vector_t) return fsm_header_out_t;
+  function vector_to_fsm_header_in(v : header_in_vector_t) return fsm_header_in_t;
+  function vector_to_fsm_header_out(v : header_out_vector_t) return fsm_header_out_t;
 
   type onfi_param_page_t is record
     revision_info       : byte_array_t(0 to 31);
@@ -340,8 +347,8 @@ package body Onfi_Pkg is
     end case;
   end function;
 
-  function fsm_header_to_vector(h : fsm_header_in_t) return header_vector_t is
-    variable vector_v : header_vector_t := (others => '0');
+  function fsm_header_to_vector(h : fsm_header_in_t) return header_in_vector_t is
+    variable vector_v : header_in_vector_t := (others => '0');
   begin
     vector_v(15 downto 0)  := h.id;
     vector_v(23 downto 16) := h.cmd1;
@@ -350,11 +357,12 @@ package body Onfi_Pkg is
     vector_v(36 downto 33) := h.col_cnt;
     vector_v(40 downto 37) := h.row_cnt;
     vector_v(56 downto 41) := h.data_len;
+    vector_v(120 downto 57) := h.addr;
     return vector_v;
   end function;
 
-  function fsm_header_to_vector(h : fsm_header_out_t) return header_vector_t is
-    variable vector_v : header_vector_t := (others => '0');
+  function fsm_header_to_vector(h : fsm_header_out_t) return header_out_vector_t is
+    variable vector_v : header_out_vector_t := (others => '0');
   begin
     vector_v(15 downto 0)  := h.id;
     vector_v(16)           := h.status;
@@ -362,7 +370,7 @@ package body Onfi_Pkg is
     return vector_v;
   end function;
 
-  function vector_to_fsm_header_in(v : header_vector_t) return fsm_header_in_t is
+  function vector_to_fsm_header_in(v : header_in_vector_t) return fsm_header_in_t is
     variable header_v : fsm_header_in_t;
   begin
     header_v.id       := v(15 downto 0);
@@ -372,10 +380,11 @@ package body Onfi_Pkg is
     header_v.col_cnt  := v(36 downto 33);
     header_v.row_cnt  := v(40 downto 37);
     header_v.data_len := v(56 downto 41);
+    header_v.addr     := v(120 downto 57);
     return header_v;
   end function;
 
-  function vector_to_fsm_header_out(v : header_vector_t) return fsm_header_out_t is
+  function vector_to_fsm_header_out(v : header_out_vector_t) return fsm_header_out_t is
     variable header_v : fsm_header_out_t;
   begin
     header_v.id       := v(15 downto 0);
