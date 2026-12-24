@@ -4,7 +4,7 @@ use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.header_in_vector_t;
 
--- Стенд: подключите модель NAND к этим выводам во внешней обёртке.
+-- Стенд выводит пины PHY для подачи и проверки тестовых сигналов.
 entity tb_fsm_real_phy is
   port (
     nand_ce_n_o : out std_logic;
@@ -158,9 +158,9 @@ begin
   dut : entity work.onfi_fsm_control
     generic map (
       ENABLE_READ_PARAM_PAGE_G => false,
-      PAGE_DATA_BYTES_G => 16384,
-      PAGES_PER_BLOCK_G => 512,
-      BLOCKS_PER_LUN_G => 2192,
+      PAGE_DATA_BYTES_G => 2048,
+      PAGES_PER_BLOCK_G => 64,
+      BLOCKS_PER_LUN_G => 1024,
       COL_CYCLES_G => 2,
       ROW_CYCLES_G => 3,
       MAX_DATA_BYTES_G => 1023,

@@ -4,7 +4,7 @@ use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 
 -- Передаёт полные пакеты Avalon и проверяет каждое принятое слово ответа.
--- Ожидаемые статус и данные соответствуют профилю Micron NAND из тестов PHY.
+-- Ожидаемые статус и данные заданы сценарием на пинах PHY.
 entity fsm_phy_tester is
   port (
     slave_clk_i : in std_logic;
@@ -33,7 +33,7 @@ architecture sim of fsm_phy_tester is
 begin
   watchdog : process
   begin
-    wait for 200 ms;
+    wait for 100 us;
     assert false report "FSM/PHY integration timeout" severity failure;
   end process watchdog;
 
@@ -82,15 +82,15 @@ begin
     receive(header(x"80", x"0101", 0), '1', '0');
     receive(x"00000000FFFFE000", '0', '1');
 
-    -- Читаем ту же страницу; сравниваем оба слова и границы пакета.
+    -- Сравниваем заданные на DQ байты и границы выходного пакета.
     send(header(x"00", x"0102", 9), '1', '0');
     send(x"FFFF000000000000", '0', '1');
     receive(header(x"00", x"0102", 9), '1', '0');
     receive(x"00000000FFFF0000", '0', '0');
-    receive(x"080706050403027F", '0', '0');
-    receive(x"0000000000000000", '0', '1');
+    receive(x"EFCDAB8967452381", '0', '0');
+    receive(x"000000000000005A", '0', '1');
 
-    -- Переход режима и значение Get Features соответствуют тесту команды PHY.
+    -- Set Features переключает PHY в синхронный режим. Get Features принимает данные с DQ.
     send(header(x"EF", x"0103", 4), '1', '0');
     send(x"FFFF000000000001", '0', '0');
     send(x"0000000000000015", '0', '1');
@@ -100,14 +100,14 @@ begin
     send(x"FFFF000000000001", '0', '1');
     receive(header(x"EE", x"0104", 4), '1', '0');
     receive(x"00000000FFFF0000", '0', '0');
-    receive(x"0000000000000015", '0', '1');
+    receive(x"000000007E00A53C", '0', '1');
 
     out_ready_o <= '1';
     for i in 1 to 30 loop
       wait until rising_edge(master_clk_i);
       assert out_valid_i = '0' report "Unexpected extra response" severity failure;
     end loop;
-    report "PASS: real PHY and NAND model" severity note;
-    std.env.finish;
+    report "PASS: real PHY pin integration" severity note;
+    std.env.finish(0);
   end process stimulus;
 end architecture;

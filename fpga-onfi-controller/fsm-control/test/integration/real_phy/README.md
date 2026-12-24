@@ -1,46 +1,30 @@
 # Интеграционный стенд FSM с реальным PHY
 
-`fsm_phy_tester.vhd` формирует Avalon-ST запросы и сравнивает каждый принятый
-ответ. `tb_fsm_real_phy.vhd` соединяет предоставленный Slave, FIFO, FSM, Master
-и реальный PHY. Он оставляет NAND-пины внешними, чтобы интеграционная команда
-могла подключить свою модель. `tb_fsm_phy_nand.vhd` — адаптер для внешней
-модели `nand_sim.nand_model`, по аналогии с тестом команды PHY. В Git модель
-не включена. Старый быстрый стенд с моделью PHY не изменяется.
+Стенд запускает Avalon-ST Slave, FIFO, FSM, Avalon-ST Master и реальный RTL PHY.
+`fsm_phy_tester.vhd` подаёт запросы Avalon-ST и проверяет ответы, включая SOP/EOP,
+удержание данных при backpressure и отсутствие лишнего ответа.
+`tb_fsm_phy_pins.vhd` проверяет циклы на пинах PHY и подаёт заданные сигналы
+R/B# и DQ. Для всех чтений используются независимые тестовые векторы.
+Модель памяти NAND для запуска не нужна.
 
-Сценарий проверяет стартовый Reset, Page Program на странице 0 с масками и
-чтение обратно девяти байтов, а также Set Features / Get Features. Проверяются
-содержимое слов, порядок, SOP/EOP, заголовки и отсутствие лишнего ответа. Он
-ожидает статус программирования `E0`, а Get Features — `15 00 00 00`, как в
-тесте команды PHY. Для каждого запуска модель должна стартовать с чистой
-памятью. Тестер не подменяет NAND и не реализует её поведение.
+Сценарий проверяет стартовый Reset, команду Page Program и маски на крайних
+байтах записи, Read Status, чтение девяти заданных байтов и переход в
+синхронный режим через Set Features с последующим Get Features.
 
-## Запуск в Questa
+## Запуск
 
-Нужны Questa с лицензией и библиотекой `altera_mf`, GHDL не используется при
-этом запуске. Внешний каталог `NAND_DIR` содержит `nand_model.v`,
-`nand_die_model.v`, `nand_defines.vh` и `nand_parameters.vh` из тестов PHY.
+Нужны Bash, Git и Questa или ModelSim с библиотекой `altera_mf`.
 
 ```bash
-NAND_DIR=/path/to/nand-model \
-VSIM_BIN=/path/to/questa/bin/vsim \
-bash fpga-onfi-controller/fsm-control/test/integration/real_phy/run_questa.sh
+VSIM_BIN=/path/to/vsim bash fpga-onfi-controller/fsm-control/test/integration/real_phy/run_questa.sh
 ```
 
-Скрипт собирает RTL FSM из рабочего дерева, а PHY, Slave, Master и FIFO —
-из локальных Git-ссылок `origin/phy/team`, `origin/avalonst-slave/team`,
-`origin/avalonst-master/team`, `origin/buffering/team`.
-Ветви можно переопределить через `PHY_REF`, `SLAVE_REF`, `MASTER_REF`, `FIFO_REF`.
-Скрипт выводит хеши выбранных коммитов. Флаг `SHORT_RESET` и
-подтяжка R/B# взяты из стенда PHY. В случае ошибки скрипт возвращает ненулевой
-код; успешное завершение теста сопровождается `PASS: real PHY and NAND model`.
+Если `vsim` доступен в PATH, `VSIM_BIN` можно опустить. Скрипт берёт FSM из
+рабочего дерева и выводит хеши RTL из локальных ссылок `origin/phy/team`,
+`origin/avalonst-slave/team`, `origin/avalonst-master/team` и `origin/buffering/team`.
+Ссылки можно переопределить через `PHY_REF`, `SLAVE_REF`, `MASTER_REF` и `FIFO_REF`.
+Успешный прогон выводит `PASS: real PHY pin integration`.
 
-## Параметры и ограничения
-
-- Стенд подаёт такт PHY 100 МГц и второй такт той же частоты со сдвигом на 2,5 нс.
-- Стенд запускает FSM с `ENABLE_READ_PARAM_PAGE_G = false`. После успешного Reset
-  используется профиль модели из `integration/team`: 16384 байта на страницу,
-  512 страниц на блок, 2192 блока на LUN, 2 байта COLUMN и 3 байта ROW.
-- Заголовочные FIFO вмещают по 8 слов, FIFO данных — по 1024 слова.
-  Ширина `HDR_IN` составляет 128 бит, ширина остальных очередей PHY — 64 бита.
-- Интерфейс стенда соответствует PHY `c608ffe` и Slave `28d12a8`.
-  Для полной симуляции требуется внешняя модель NAND.
+Стенд подаёт на PHY такт 100 МГц и второй такт со сдвигом на 2,5 нс. FSM
+использует фиксированную тестовую геометрию с двумя циклами COLUMN и тремя
+циклами ROW. Parameter Page проверяется отдельным стендом.
