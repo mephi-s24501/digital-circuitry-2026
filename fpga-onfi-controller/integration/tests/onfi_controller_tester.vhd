@@ -340,6 +340,7 @@ begin
         expected_v(SYNC_TIMING_MODE_C'range) := SYNC_TIMING_MODE_C;
       end if;
 
+      -- Unpack 64-bit words to bytes and check with expected_v.
       if rx_bytes_v > 0 then
         for i in 0 to rx_bytes_v - 1 loop
           lane_v := i mod LANES_C;
@@ -359,7 +360,7 @@ begin
     end loop;
 
     report "PASS: all " & integer'image(TESTS_C'length) & " requests";
-    std.env.finish;
+    std.env.stop;
     wait;
   end process monitor;
 end architecture behavioral;
