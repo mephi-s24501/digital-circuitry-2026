@@ -312,42 +312,9 @@ begin
           write_length_v := intake_request_r.length;
         end if;
         intake_request_nr.validation_error <= validation_error_v;
-        phy_address_v := (others => '0');
-        case intake_request_r.command is
-          when ONFI_READ | ONFI_PAGE_PROGRAM =>
-            for i in 0 to 3 loop
-              if i < conv_integer(geometry_col_i) then
-                phy_address_v(i * 8 + 7 downto i * 8) := column_s(i * 8 + 7 downto i * 8);
-              end if;
-            end loop;
-            for i in 0 to 3 loop
-              if i < conv_integer(geometry_row_i) then
-                phy_address_v((i + conv_integer(geometry_col_i)) * 8 + 7 downto
-                (i + conv_integer(geometry_col_i)) * 8) := row_s(i * 8 + 7 downto i * 8);
-              end if;
-            end loop;
-          when ONFI_BLOCK_ERASE =>
-            for i in 0 to 3 loop
-              if i < conv_integer(geometry_row_i) then
-                phy_address_v(i * 8 + 7 downto i * 8) := row_s(i * 8 + 7 downto i * 8);
-              end if;
-            end loop;
-          when ONFI_CHANGE_READ_COLUMN =>
-            for i in 0 to 3 loop
-              if i < conv_integer(geometry_col_i) then
-                phy_address_v(i * 8 + 7 downto i * 8) := address_s(i * 8 + 7 downto i * 8);
-              end if;
-            end loop;
-          when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
-            phy_address_v(7 downto 0) := std_logic_vector(address_s(7 downto 0));
-          when others => null;
-        end case;
-        intake_header_nr <= phy_header(
-          intake_request_r.id, intake_request_r.command,
-          col_count_s, row_count_s, intake_request_r.length, phy_address_v
-        );
         intake_index_nr <= (others => '0');
         if validation_error_v /= SUCCESS_C then
+          intake_header_nr <= (others => '0');
           payload_words_nr <= (others => '0');
           if write_length_v = 0 then
             intake_state_nr <= request_ready;
@@ -356,12 +323,49 @@ begin
             discard_words_nr <= words(write_length_v, discard_words_nr'length);
             intake_state_nr <= discard_write_data;
           end if;
-        elsif write_length_v = 0 then
-          payload_words_nr <= (others => '0');
-          intake_state_nr <= request_ready;
         else
-          payload_words_nr <= words(write_length_v, payload_words_nr'length);
-          intake_state_nr <= read_write_data;
+          -- Кодируем заголовок PHY только для запроса, прошедшего проверку.
+          phy_address_v := (others => '0');
+          case intake_request_r.command is
+            when ONFI_READ | ONFI_PAGE_PROGRAM =>
+              for i in 0 to 3 loop
+                if i < conv_integer(geometry_col_i) then
+                  phy_address_v(i * 8 + 7 downto i * 8) := column_s(i * 8 + 7 downto i * 8);
+                end if;
+              end loop;
+              for i in 0 to 3 loop
+                if i < conv_integer(geometry_row_i) then
+                  phy_address_v((i + conv_integer(geometry_col_i)) * 8 + 7 downto
+                  (i + conv_integer(geometry_col_i)) * 8) := row_s(i * 8 + 7 downto i * 8);
+                end if;
+              end loop;
+            when ONFI_BLOCK_ERASE =>
+              for i in 0 to 3 loop
+                if i < conv_integer(geometry_row_i) then
+                  phy_address_v(i * 8 + 7 downto i * 8) := row_s(i * 8 + 7 downto i * 8);
+                end if;
+              end loop;
+            when ONFI_CHANGE_READ_COLUMN =>
+              for i in 0 to 3 loop
+                if i < conv_integer(geometry_col_i) then
+                  phy_address_v(i * 8 + 7 downto i * 8) := address_s(i * 8 + 7 downto i * 8);
+                end if;
+              end loop;
+            when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
+              phy_address_v(7 downto 0) := std_logic_vector(address_s(7 downto 0));
+            when others => null;
+          end case;
+          intake_header_nr <= phy_header(
+            intake_request_r.id, intake_request_r.command,
+            col_count_s, row_count_s, intake_request_r.length, phy_address_v
+          );
+          if write_length_v = 0 then
+            payload_words_nr <= (others => '0');
+            intake_state_nr <= request_ready;
+          else
+            payload_words_nr <= words(write_length_v, payload_words_nr'length);
+            intake_state_nr <= read_write_data;
+          end if;
         end if;
 
       when read_write_data =>
