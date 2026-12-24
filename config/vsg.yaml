@@ -195,7 +195,7 @@ rule:
     consecutive: 1
   signal_600:  # Enforce signal name suffixes
     disable: false
-    suffixes: ['_s', '_ns', '_r', '_nr']
+    suffixes: ['_s', '_ns', '_r', '_nr', '_count']
 
   subtype_001:  # Enforce subtype declaration indentation
     disable: false
