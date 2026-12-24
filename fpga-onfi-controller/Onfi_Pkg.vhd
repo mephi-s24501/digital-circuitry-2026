@@ -30,6 +30,8 @@
 --  v6 :
 --   - Добавлена функция применения побитовой маски на выбранный байт в avlst_word_t.
 --   - Добавлены типы заголовков Avalon-ST, упаковка запроса и распаковка ответа.
+--  v7 :
+--   - Добавлена функция получения командных циклов NAND для команды контроллера.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -118,6 +120,14 @@ package Onfi_Pkg is
   subtype command_internal_id_t is byte_t;
   function command_to_internal_id(cmd : onfi_command_t) return command_internal_id_t;
   function internal_id_to_command(id : command_internal_id_t) return onfi_command_t;
+
+  type nand_opcodes_t is record
+    cmd1    : byte_t;
+    cmd2    : byte_t;
+    cmd2_en : std_logic;
+  end record nand_opcodes_t;
+
+  function command_to_opcodes(cmd : onfi_command_t) return nand_opcodes_t;
 
   -- Project Avalon-ST interface configuration.
   constant AVLST_SYMBOLS_PER_BEAT_C : positive := 8;
@@ -406,7 +416,7 @@ package body Onfi_Pkg is
         -- synthesis translate_on
         return x"01";
     end case;
-  end function;
+  end function command_to_internal_id;
 
   function internal_id_to_command(id : command_internal_id_t) return onfi_command_t is
   begin
@@ -431,7 +441,32 @@ package body Onfi_Pkg is
         -- synthesis translate_on
         return ONFI_ERROR;
     end case;
-  end function;
+  end function internal_id_to_command;
+
+  function command_to_opcodes(cmd : onfi_command_t) return nand_opcodes_t is
+  begin
+    case cmd is
+      when ONFI_READ                => return (x"00", x"30", '1');
+      when ONFI_CHANGE_READ_COLUMN  => return (x"05", x"E0", '1');
+      when ONFI_BLOCK_ERASE         => return (x"60", x"D0", '1');
+      when ONFI_READ_STATUS         => return (x"70", x"00", '0');
+      when ONFI_PAGE_PROGRAM        => return (x"80", x"10", '1');
+      when ONFI_CHANGE_WRITE_COLUMN => return (x"85", x"00", '0');
+      when ONFI_READ_ID             => return (x"90", x"00", '0');
+      when ONFI_READ_PARAMETER_PAGE => return (x"EC", x"00", '0');
+      when ONFI_GET_FEATURES        => return (x"EE", x"00", '0');
+      when ONFI_SET_FEATURES        => return (x"EF", x"00", '0');
+      when ONFI_RESET               => return (x"FF", x"00", '0');
+
+      when others =>
+        -- synthesis translate_off
+        assert false
+          report "Unsupported controller command: " & onfi_command_t'image(cmd)
+          severity error;
+        -- synthesis translate_on
+        return (x"01", x"00", '0');
+    end case;
+  end function command_to_opcodes;
 
   function avlst_apply_mask_to_lane(
     word : avlst_word_t;
