@@ -49,7 +49,7 @@ architecture rtl of PayloadWriter is
   signal word_buffer_r                : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
   signal last_written_word_r          : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
   signal word_byte_count_r            : word_byte_count_t := (others => '0');
-  signal transaction_bytes_accepted_r : std_logic_vector(bytes_written_o'range) := (others => '0');
+  signal transaction_bytes_accepted_count_r : std_logic_vector(bytes_written_o'range) := (others => '0');
 
   -- сигналы следующего состояния слова
   signal base_buffer_s     : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
@@ -58,10 +58,10 @@ architecture rtl of PayloadWriter is
   signal word_count_next_s : word_byte_count_t := (others => '0');
 
   -- признаки запроса выгрузки готовности и записи слова
-  signal previous_flush_r  : std_logic;
+  signal previous_flush_flag_r  : std_logic;
   signal flush_requested_s : std_logic;
   signal flush_complete_s  : std_logic;
-  signal flush_ack_r       : std_logic;
+  signal flush_ack_flag_r       : std_logic;
   signal word_pending_s    : std_logic;
   signal byte_ready_s      : std_logic;
   signal pair_ready_s      : std_logic;
@@ -78,7 +78,7 @@ begin
 
   -- принимаем запрос выгрузки один раз и храним его до подтверждения
   flush_requested_s <= '1' when (state_r = ST_WAIT_FLUSH_WRITE) else
-                       (flush_i and not previous_flush_r);
+                       (flush_i and not previous_flush_flag_r);
   flush_complete_s <= '1' when (flush_requested_s = '1' and
                                 (fifo_write_s = '1' or word_byte_count_r = 0)) else '0';
 
@@ -111,8 +111,8 @@ begin
   pair_ready_o    <= pair_ready_s;
   fifo_wr_en_o    <= fifo_write_s;
   fifo_data_o     <= word_buffer_r when (word_pending_s = '1') else last_written_word_r;
-  flush_ack_o     <= flush_ack_r when (clear_i = '0') else '0';
-  bytes_written_o <= transaction_bytes_accepted_r;
+  flush_ack_o     <= flush_ack_flag_r when (clear_i = '0') else '0';
+  bytes_written_o <= transaction_bytes_accepted_count_r;
 
   -- вычисляем содержимое и длину буфера после приёма очередного beat
   word_next_comb : process (base_buffer_s, base_count_s,
@@ -168,9 +168,9 @@ begin
       word_buffer_r                <= (others => '0');
       last_written_word_r          <= (others => '0');
       word_byte_count_r            <= (others => '0');
-      transaction_bytes_accepted_r <= (others => '0');
-      previous_flush_r             <= '0';
-      flush_ack_r                  <= '0';
+      transaction_bytes_accepted_count_r <= (others => '0');
+      previous_flush_flag_r             <= '0';
+      flush_ack_flag_r                  <= '0';
     elsif (rising_edge(clk_i)) then
       if (clear_i = '1') then
         word_buffer_r     <= (others => '0');
@@ -187,19 +187,19 @@ begin
       end if;
 
       if (clear_i = '1') then
-        transaction_bytes_accepted_r <= (others => '0');
+        transaction_bytes_accepted_count_r <= (others => '0');
       elsif (pair_accept_s = '1') then
-        transaction_bytes_accepted_r <= transaction_bytes_accepted_r + 2;
+        transaction_bytes_accepted_count_r <= transaction_bytes_accepted_count_r + 2;
       elsif (byte_accept_s = '1') then
-        transaction_bytes_accepted_r <= transaction_bytes_accepted_r + 1;
+        transaction_bytes_accepted_count_r <= transaction_bytes_accepted_count_r + 1;
       end if;
 
-      previous_flush_r <= flush_i;
+      previous_flush_flag_r <= flush_i;
 
       if (clear_i /= '1' and flush_complete_s = '1') then
-        flush_ack_r <= '1';
+        flush_ack_flag_r <= '1';
       else
-        flush_ack_r <= '0';
+        flush_ack_flag_r <= '0';
       end if;
     end if;
   end process writer_clock;

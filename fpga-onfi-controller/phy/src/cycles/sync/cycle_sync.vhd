@@ -16,9 +16,9 @@ entity CycleSync is
     bus_o : out onfi_bus_sync_t;
 
     -- Передача байт для CMD/ADDR.
-    tx_data_i  : in  byte_t;
-    tx_valid_i : in  std_logic;
-    tx_ready_o : out std_logic;
+    wr_byte_data_i  : in  byte_t;
+    wr_byte_valid_i : in  std_logic;
+    wr_byte_ready_o : out std_logic;
 
     -- Двухбайтовый поток payload для sync DIN.
     din_data0_i      : in  byte_t;
@@ -64,13 +64,13 @@ architecture rtl of CycleSync is
   );
   signal state_r : fsm_t;
 
-  signal kind_r      : onfi_cycle_t;
-  signal len_r       : std_logic_vector(15 downto 0) := (others => '0');
-  signal delay_ns_r  : std_logic_vector(15 downto 0) := (others => '0');
-  signal repeat_r    : std_logic;
-  signal error_r     : std_logic;
-  signal bytes_done_r : std_logic_vector(15 downto 0) := (others => '0');
-  signal done_r      : std_logic;
+  signal cycle_kind_r      : onfi_cycle_t;
+  signal cycle_len_r       : std_logic_vector(15 downto 0) := (others => '0');
+  signal cycle_delay_ns_r  : std_logic_vector(15 downto 0) := (others => '0');
+  signal cycle_repeat_flag_r    : std_logic;
+  signal error_flag_r     : std_logic;
+  signal bytes_done_count_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal done_flag_r      : std_logic;
 
   signal cle_cmb_s        : std_logic;
   signal ale_cmb_s        : std_logic;
@@ -93,7 +93,7 @@ architecture rtl of CycleSync is
   signal done_dout_s    : std_logic;
   signal done_idle_s    : std_logic;
 
-  signal tx_ready_cmd_adr_s : std_logic;
+  signal wr_byte_ready_cmd_adr_s : std_logic;
   signal din_byte_ready_s   : std_logic;
   signal din_pair_ready_s   : std_logic;
   signal error_din_s        : std_logic;
@@ -117,43 +117,44 @@ begin
 
   -- CMD: cle=1, ale=0, len=1.
   -- ADDR: cle=0, ale=1, len=req.len.
-  cle_cmb_s <= '1' when kind_r = CYCLE_CMD else '0';
-  ale_cmb_s <= '1' when kind_r = CYCLE_ADDR else '0';
-  cmd_adr_len_cmb_s <= conv_std_logic_vector(1, cmd_adr_len_cmb_s'length) when kind_r = CYCLE_CMD else len_r;
+  cle_cmb_s <= '1' when cycle_kind_r = CYCLE_CMD else '0';
+  ale_cmb_s <= '1' when cycle_kind_r = CYCLE_ADDR else '0';
+  cmd_adr_len_cmb_s <= conv_std_logic_vector(1, cmd_adr_len_cmb_s'length)
+                       when cycle_kind_r = CYCLE_CMD else cycle_len_r;
 
   active_cmd_adr_cmb_s <= '1' when
       (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
-      (kind_r = CYCLE_CMD or kind_r = CYCLE_ADDR) else '0';
+      (cycle_kind_r = CYCLE_CMD or cycle_kind_r = CYCLE_ADDR) else '0';
   active_din_cmb_s  <= '1' when
       (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
-      kind_r = CYCLE_DIN else '0';
+      cycle_kind_r = CYCLE_DIN else '0';
   active_dout_cmb_s <= '1' when
       (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
-      kind_r = CYCLE_DOUT else '0';
+      cycle_kind_r = CYCLE_DOUT else '0';
   active_idle_cmb_s <= '1' when
       (state_r = DISPATCH_STATE or state_r = WAIT_SUB_STATE) and
-      kind_r = CYCLE_IDLE else '0';
+      cycle_kind_r = CYCLE_IDLE else '0';
 
   start_cmd_adr_s <= '1' when state_r = DISPATCH_STATE and
-      (kind_r = CYCLE_CMD or kind_r = CYCLE_ADDR) else '0';
+      (cycle_kind_r = CYCLE_CMD or cycle_kind_r = CYCLE_ADDR) else '0';
   start_din_s  <= '1' when state_r = DISPATCH_STATE and
-      kind_r = CYCLE_DIN else '0';
+      cycle_kind_r = CYCLE_DIN else '0';
   start_dout_s <= '1' when state_r = DISPATCH_STATE and
-      kind_r = CYCLE_DOUT else '0';
+      cycle_kind_r = CYCLE_DOUT else '0';
   start_idle_s <= '1' when state_r = DISPATCH_STATE and
-      kind_r = CYCLE_IDLE else '0';
+      cycle_kind_r = CYCLE_IDLE else '0';
 
-  sub_done_cmb_s <= done_cmd_adr_s when kind_r = CYCLE_CMD or
-                                      kind_r = CYCLE_ADDR else
-                    done_din_s     when kind_r = CYCLE_DIN else
-                    done_dout_s    when kind_r = CYCLE_DOUT else
-                    done_idle_s    when kind_r = CYCLE_IDLE else
+  sub_done_cmb_s <= done_cmd_adr_s when cycle_kind_r = CYCLE_CMD or
+                                      cycle_kind_r = CYCLE_ADDR else
+                    done_din_s     when cycle_kind_r = CYCLE_DIN else
+                    done_dout_s    when cycle_kind_r = CYCLE_DOUT else
+                    done_idle_s    when cycle_kind_r = CYCLE_IDLE else
                     '0';
 
   rsp_o.ready      <= '1' when state_r = IDLE_STATE else '0';
-  rsp_o.done       <= done_r;
-  rsp_o.error      <= error_r;
-  rsp_o.bytes_done <= bytes_done_r;
+  rsp_o.done       <= done_flag_r;
+  rsp_o.error      <= error_flag_r;
+  rsp_o.bytes_done <= bytes_done_count_r;
 
   bus_o <= bus_cmd_adr_s when active_cmd_adr_cmb_s = '1' else
            bus_din_s     when active_din_cmb_s = '1' else
@@ -161,7 +162,7 @@ begin
            bus_idle_s    when active_idle_cmb_s = '1' else
            C_BUS_IDLE_C;
 
-  tx_ready_o <= tx_ready_cmd_adr_s when active_cmd_adr_cmb_s = '1' else '0';
+  wr_byte_ready_o <= wr_byte_ready_cmd_adr_s when active_cmd_adr_cmb_s = '1' else '0';
   din_byte_ready_o <= din_byte_ready_s;
   din_pair_ready_o <= din_pair_ready_s;
 
@@ -202,16 +203,16 @@ begin
   request_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      kind_r     <= CYCLE_IDLE;
-      len_r      <= (others => '0');
-      delay_ns_r <= (others => '0');
-      repeat_r   <= '0';
+      cycle_kind_r     <= CYCLE_IDLE;
+      cycle_len_r      <= (others => '0');
+      cycle_delay_ns_r <= (others => '0');
+      cycle_repeat_flag_r   <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and req_i.start = '1') then
-        kind_r     <= req_i.kind;
-        len_r      <= req_i.len;
-        delay_ns_r <= req_i.delay_ns;
-        repeat_r   <= req_i.repeat;
+        cycle_kind_r     <= req_i.kind;
+        cycle_len_r      <= req_i.len;
+        cycle_delay_ns_r <= req_i.delay_ns;
+        cycle_repeat_flag_r   <= req_i.repeat;
       end if;
     end if;
   end process request_clock;
@@ -220,17 +221,17 @@ begin
   error_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      error_r <= '0';
+      error_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and req_i.start = '1') then
-        error_r <= '0';
+        error_flag_r <= '0';
       elsif (state_r = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
-        if (kind_r = CYCLE_DOUT) then
-          error_r <= error_dout_s;
-        elsif (kind_r = CYCLE_DIN) then
-          error_r <= error_din_s;
+        if (cycle_kind_r = CYCLE_DOUT) then
+          error_flag_r <= error_dout_s;
+        elsif (cycle_kind_r = CYCLE_DIN) then
+          error_flag_r <= error_din_s;
         else
-          error_r <= '0';
+          error_flag_r <= '0';
         end if;
       end if;
     end if;
@@ -240,15 +241,15 @@ begin
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_done_r <= (others => '0');
+      bytes_done_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and req_i.start = '1') then
-        bytes_done_r <= (others => '0');
+        bytes_done_count_r <= (others => '0');
       elsif (state_r = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
-        if (kind_r = CYCLE_DOUT) then
-          bytes_done_r <= bytes_dout_s;
+        if (cycle_kind_r = CYCLE_DOUT) then
+          bytes_done_count_r <= bytes_dout_s;
         else
-          bytes_done_r <= (others => '0');
+          bytes_done_count_r <= (others => '0');
         end if;
       end if;
     end if;
@@ -258,12 +259,12 @@ begin
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_r <= '0';
+      done_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = WAIT_SUB_STATE and sub_done_cmb_s = '1') then
-        done_r <= '1';
+        done_flag_r <= '1';
       else
-        done_r <= '0';
+        done_flag_r <= '0';
       end if;
     end if;
   end process done_clock;
@@ -278,9 +279,9 @@ begin
       ale_i      => ale_cmb_s,
       len_i      => cmd_adr_len_cmb_s,
       done_o     => done_cmd_adr_s,
-      tx_data_i  => tx_data_i,
-      tx_valid_i => tx_valid_i,
-      tx_ready_o => tx_ready_cmd_adr_s,
+      wr_byte_data_i  => wr_byte_data_i,
+      wr_byte_valid_i => wr_byte_valid_i,
+      wr_byte_ready_o => wr_byte_ready_cmd_adr_s,
       bus_o      => bus_cmd_adr_s
     );
 
@@ -289,8 +290,8 @@ begin
       clk_i        => clk_i,
       rst_ni       => rst_ni,
       start_i      => start_din_s,
-      len_i        => len_r,
-      repeat_i     => repeat_r,
+      len_i        => cycle_len_r,
+      repeat_i     => cycle_repeat_flag_r,
       done_o       => done_din_s,
       error_o      => error_din_s,
       data0_i      => din_data0_i,
@@ -307,8 +308,8 @@ begin
       clk_i         => clk_i,
       rst_ni        => rst_ni,
       start_i       => start_dout_s,
-      len_i         => len_r,
-      repeat_i      => repeat_r,
+      len_i         => cycle_len_r,
+      repeat_i      => cycle_repeat_flag_r,
       done_o        => done_dout_s,
       error_o       => error_dout_s,
       bytes_done_o  => bytes_dout_s,
@@ -328,7 +329,7 @@ begin
       clk_i      => clk_i,
       rst_ni     => rst_ni,
       start_i    => start_idle_s,
-      delay_ns_i => delay_ns_r,
+      delay_ns_i => cycle_delay_ns_r,
       done_o     => done_idle_s,
       bus_o      => bus_idle_s
     );

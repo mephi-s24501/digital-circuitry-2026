@@ -111,28 +111,28 @@ architecture rtl of PhyFsm is
   signal raw_header_r               : std_logic_vector(127 downto 0) := (others => '0');
   signal header_r                   : fsm_header_in_t;
   signal command_r                  : onfi_command_t;
-  signal read_operation_r           : std_logic;
-  signal repeat_bytes_r             : std_logic;
-  signal insert_parameter_address_r : std_logic;
+  signal read_operation_flag_r           : std_logic;
+  signal repeat_bytes_flag_r             : std_logic;
+  signal insert_parameter_address_flag_r : std_logic;
   signal address_byte_count_r       : address_byte_count_t := (others => '0');
   signal data_byte_count_r          : data_byte_count_t := (others => '0');
   signal payload_byte_count_r       : payload_byte_count_t := (others => '0');
 
   -- статус завершения и фактическая длина ответа
-  signal transaction_status_r  : std_logic;
+  signal transaction_status_flag_r  : std_logic;
   signal response_byte_count_r : data_byte_count_t := (others => '0');
 
   -- параметры запроса шинного цикла и байт опкода
   signal cycle_kind_r       : onfi_cycle_t;
   signal cycle_byte_count_r : data_byte_count_t := (others => '0');
   signal cycle_repeat_r     : std_logic;
-  signal cmd_shift_r        : std_logic_vector(63 downto 0) := (others => '0');
-  signal cmd_valid_r        : std_logic;
-  signal cmd_bytes_left_r   : std_logic_vector(3 downto 0) := (others => '0');
+  signal cmd_shift_sr_r        : std_logic_vector(63 downto 0) := (others => '0');
+  signal cmd_valid_flag_r        : std_logic;
+  signal cmd_bytes_left_count_r   : std_logic_vector(3 downto 0) := (others => '0');
   signal cmd_fire_s         : std_logic;
   signal cmd_clear_s        : std_logic;
   signal address_load_data_s : std_logic_vector(63 downto 0) := (others => '0');
-  signal cycle_start_sent_r : std_logic;
+  signal cycle_start_sent_flag_r : std_logic;
 
   -- счётчик межоперационной паузы и запрошенный режим nand
   signal delay_timer_count_r       : std_logic_vector(6 downto 0) := (others => '0');
@@ -252,8 +252,8 @@ begin
     '0' when others;
 
   -- определяем нужные циклы данных и условия запуска задержек
-  read_data_requested_s  <= '1' when (read_operation_r = '1' and data_byte_count_r /= 0) else '0';
-  write_data_requested_s <= '1' when (read_operation_r = '0' and data_byte_count_r /= 0) else '0';
+  read_data_requested_s  <= '1' when (read_operation_flag_r = '1' and data_byte_count_r /= 0) else '0';
+  write_data_requested_s <= '1' when (read_operation_flag_r = '0' and data_byte_count_r /= 0) else '0';
   address_delay_start_s <= '1' when (state_r = ST_AFTER_ADDRESS and
                                      (write_data_requested_s = '1' or command_r = ONFI_CHANGE_WRITE_COLUMN)) else '0';
   command_read_delay_s   <= '1' when (state_r = ST_AFTER_COMMAND and busy_wait_required_s = '0' and
@@ -271,9 +271,9 @@ begin
   -- согласуем одиночный запуск шинного цикла и фиксируем успешное чтение
   second_command_selected_s <= '1' when (state_r = ST_SECOND_COMMAND and header_r.cmd2_en = '1') else '0';
   read_cycle_selected_s     <= '1' when (state_r = ST_READ_DATA and data_byte_count_r /= 0) else '0';
-  cycle_start_s    <= '1' when (state_r = ST_RUN_CYCLE and cycle_start_sent_r = '0' and
+  cycle_start_s    <= '1' when (state_r = ST_RUN_CYCLE and cycle_start_sent_flag_r = '0' and
                                 cycle_rsp_i.ready = '1') else '0';
-  cycle_complete_s <= '1' when (state_r = ST_RUN_CYCLE and cycle_start_sent_r = '1' and
+  cycle_complete_s <= '1' when (state_r = ST_RUN_CYCLE and cycle_start_sent_flag_r = '1' and
                                 cycle_rsp_i.done = '1') else '0';
   post_read_delay_start_s <= '1' when (cycle_complete_s = '1' and cycle_kind_r = CYCLE_DOUT and
                                        cycle_rsp_i.error /= '1') else '0';
@@ -282,15 +282,15 @@ begin
   hdr_in_rd_en_o  <= '1' when (state_r = ST_IDLE and hdr_in_empty_i = '0') else '0';
   payload_start_o <= '1' when (state_r = ST_START_PAYLOAD) else '0';
   payload_count_o <= payload_byte_count_r;
-  cmd_data_o       <= cmd_shift_r(7 downto 0);
-  cmd_data_valid_o <= cmd_valid_r;
-  cmd_fire_s       <= cmd_valid_r and cmd_data_ready_i;
+  cmd_data_o       <= cmd_shift_sr_r(7 downto 0);
+  cmd_data_valid_o <= cmd_valid_flag_r;
+  cmd_fire_s       <= cmd_valid_flag_r and cmd_data_ready_i;
   cmd_clear_s      <= '1' when (state_r = ST_DECODE_HEADER or
                                 state_r = ST_IDLE or
                                 state_r = ST_FLUSH_PAYLOAD or
                                 state_r = ST_WRITE_HEADER or
                                 state_r = ST_WAIT_MODE) else '0';
-  address_load_data_s <= (others => '0') when insert_parameter_address_r = '1'
+  address_load_data_s <= (others => '0') when insert_parameter_address_flag_r = '1'
                          else header_r.addr;
 
   wr_clear_o <= '1' when (state_r = ST_DECODE_HEADER) else '0';
@@ -312,11 +312,11 @@ begin
   cycle_req_o.repeat   <= cycle_repeat_r;
 
   -- упаковываем идентификатор статус и длину в слово ответа
-  encode_response : process (header_r, transaction_status_r, response_byte_count_r) is
+  encode_response : process (header_r, transaction_status_flag_r, response_byte_count_r) is
     variable response_v : fsm_header_out_t;
   begin
     response_v.id       := header_r.id;
-    response_v.status   := transaction_status_r;
+    response_v.status   := transaction_status_flag_r;
     response_v.byte_cnt := response_byte_count_r;
     hdr_out_data_o      <= fsm_header_to_vector(response_v);
   end process encode_response;
@@ -443,9 +443,9 @@ begin
       raw_header_r               <= (others => '0');
       header_r                   <= EMPTY_HEADER_C;
       command_r                  <= ONFI_EMPTY;
-      read_operation_r           <= '0';
-      repeat_bytes_r             <= '0';
-      insert_parameter_address_r <= '0';
+      read_operation_flag_r           <= '0';
+      repeat_bytes_flag_r             <= '0';
+      insert_parameter_address_flag_r <= '0';
       address_byte_count_r       <= (others => '0');
       data_byte_count_r          <= (others => '0');
       payload_byte_count_r       <= (others => '0');
@@ -458,9 +458,9 @@ begin
       if (state_r = ST_DECODE_HEADER) then
         header_r                   <= decoded_header_s;
         command_r                  <= decoded_command_s;
-        read_operation_r           <= decoded_read_operation_s;
-        repeat_bytes_r             <= decoded_repeat_bytes_s;
-        insert_parameter_address_r <= decoded_insert_parameter_address_s;
+        read_operation_flag_r           <= decoded_read_operation_s;
+        repeat_bytes_flag_r             <= decoded_repeat_bytes_s;
+        insert_parameter_address_flag_r <= decoded_insert_parameter_address_s;
         address_byte_count_r       <= decoded_address_byte_count_s;
         data_byte_count_r          <= decoded_data_byte_count_s;
         payload_byte_count_r       <= decoded_payload_byte_count_s;
@@ -472,14 +472,14 @@ begin
   response_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      transaction_status_r  <= '0';
+      transaction_status_flag_r  <= '0';
       response_byte_count_r <= (others => '0');
     elsif (rising_edge(clk_i)) then
       if (state_r = ST_DECODE_HEADER) then
-        transaction_status_r <= decoded_header_invalid_s;
+        transaction_status_flag_r <= decoded_header_invalid_s;
       elsif ((state_r = ST_WAIT_RB and rb_timeout_i = '1') or
              (cycle_complete_s = '1' and cycle_rsp_i.error = '1')) then
-        transaction_status_r <= '1';
+        transaction_status_flag_r <= '1';
       end if;
 
       if (state_r = ST_DECODE_HEADER) then
@@ -521,7 +521,7 @@ begin
 
       -- разрешаем повтор байтов для отдельных циклов данных
       if (state_r = ST_WRITE_DATA or read_cycle_selected_s = '1') then
-        cycle_repeat_r <= repeat_bytes_r;
+        cycle_repeat_r <= repeat_bytes_flag_r;
       elsif (state_r = ST_FIRST_COMMAND or second_command_selected_s = '1' or state_r = ST_ADDRESS) then
         cycle_repeat_r <= '0';
       end if;
@@ -549,44 +549,44 @@ begin
   cmd_stream_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      cmd_shift_r      <= (others => '0');
-      cmd_valid_r      <= '0';
-      cmd_bytes_left_r <= (others => '0');
+      cmd_shift_sr_r      <= (others => '0');
+      cmd_valid_flag_r      <= '0';
+      cmd_bytes_left_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (cmd_clear_s = '0') then
         if (state_r = ST_FIRST_COMMAND) then
-          cmd_shift_r <= x"00000000000000" & header_r.cmd1;
+          cmd_shift_sr_r <= x"00000000000000" & header_r.cmd1;
         elsif (second_command_selected_s = '1') then
-          cmd_shift_r <= x"00000000000000" & header_r.cmd2;
+          cmd_shift_sr_r <= x"00000000000000" & header_r.cmd2;
         elsif (state_r = ST_ADDRESS) then
-          cmd_shift_r <= address_load_data_s;
-        elsif (cmd_fire_s = '1' and cmd_bytes_left_r > 1) then
-          cmd_shift_r <= (7 downto 0 => '0') & cmd_shift_r(63 downto 8);
+          cmd_shift_sr_r <= address_load_data_s;
+        elsif (cmd_fire_s = '1' and cmd_bytes_left_count_r > 1) then
+          cmd_shift_sr_r <= (7 downto 0 => '0') & cmd_shift_sr_r(63 downto 8);
         end if;
       end if;
 
       if (cmd_clear_s = '1') then
-        cmd_valid_r <= '0';
+        cmd_valid_flag_r <= '0';
       elsif (state_r = ST_FIRST_COMMAND or
              second_command_selected_s = '1' or
              state_r = ST_ADDRESS) then
-        cmd_valid_r <= '1';
-      elsif (cmd_fire_s = '1' and cmd_bytes_left_r <= 1) then
-        cmd_valid_r <= '0';
+        cmd_valid_flag_r <= '1';
+      elsif (cmd_fire_s = '1' and cmd_bytes_left_count_r <= 1) then
+        cmd_valid_flag_r <= '0';
       end if;
 
       if (cmd_clear_s = '1') then
-        cmd_bytes_left_r <= (others => '0');
+        cmd_bytes_left_count_r <= (others => '0');
       elsif (state_r = ST_FIRST_COMMAND or
              second_command_selected_s = '1') then
-        cmd_bytes_left_r <= conv_std_logic_vector(1, cmd_bytes_left_r'length);
+        cmd_bytes_left_count_r <= conv_std_logic_vector(1, cmd_bytes_left_count_r'length);
       elsif (state_r = ST_ADDRESS) then
-        cmd_bytes_left_r <= address_byte_count_r(3 downto 0);
+        cmd_bytes_left_count_r <= address_byte_count_r(3 downto 0);
       elsif (cmd_fire_s = '1') then
-        if (cmd_bytes_left_r > 1) then
-          cmd_bytes_left_r <= cmd_bytes_left_r - 1;
+        if (cmd_bytes_left_count_r > 1) then
+          cmd_bytes_left_count_r <= cmd_bytes_left_count_r - 1;
         else
-          cmd_bytes_left_r <= (others => '0');
+          cmd_bytes_left_count_r <= (others => '0');
         end if;
       end if;
     end if;
@@ -718,14 +718,14 @@ begin
   cycle_start_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      cycle_start_sent_r <= '0';
+      cycle_start_sent_flag_r <= '0';
     elsif (rising_edge(clk_i)) then
       if (state_r /= ST_RUN_CYCLE) then
-        cycle_start_sent_r <= '0';
+        cycle_start_sent_flag_r <= '0';
       elsif (cycle_start_s = '1') then
-        cycle_start_sent_r <= '1';
+        cycle_start_sent_flag_r <= '1';
       elsif (cycle_complete_s = '1') then
-        cycle_start_sent_r <= '0';
+        cycle_start_sent_flag_r <= '0';
       end if;
     end if;
   end process cycle_start_clock;

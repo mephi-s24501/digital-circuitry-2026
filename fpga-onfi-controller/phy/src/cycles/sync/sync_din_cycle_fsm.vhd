@@ -69,10 +69,10 @@ architecture rtl of SyncDinCycleFsm is
   signal dq_out_l_r : byte_t;
   signal bus_r      : onfi_bus_sync_t;
 
-  signal bytes_left_r       : std_logic_vector(15 downto 0) := (others => '0');
-  signal last_cycle_r       : std_logic;
-  signal done_r             : std_logic;
-  signal error_r            : std_logic;
+  signal bytes_left_count_r       : std_logic_vector(15 downto 0) := (others => '0');
+  signal last_cycle_flag_r       : std_logic;
+  signal done_flag_r             : std_logic;
+  signal error_flag_r            : std_logic;
   signal post_count_r       : std_logic_vector(3 downto 0) := (others => '0');
   signal post_count_value_r : std_logic_vector(3 downto 0) := (others => '0');
 
@@ -95,11 +95,11 @@ architecture rtl of SyncDinCycleFsm is
 begin
 
   -- выбор пары или одиночного байта для очередного DDR-такта
-  pick_pair_s <= '1' when (repeat_i = '0' and bytes_left_r >= 2) else '0';
-  pick_byte_s <= '1' when (repeat_i = '1' or bytes_left_r = 1) else '0';
+  pick_pair_s <= '1' when (repeat_i = '0' and bytes_left_count_r >= 2) else '0';
+  pick_byte_s <= '1' when (repeat_i = '1' or bytes_left_count_r = 1) else '0';
 
   source_ready_s <= '1' when (state_r = WAIT_STATE or
-                              (state_r = DATA_STATE and last_cycle_r = '0'))
+                              (state_r = DATA_STATE and last_cycle_flag_r = '0'))
                     else '0';
   pair_ready_s <= source_ready_s and pick_pair_s;
   byte_ready_s <= source_ready_s and pick_byte_s;
@@ -112,18 +112,18 @@ begin
   load_l_s       <= data1_i when (pair_fire_s = '1') else data0_i;
   consume_two_s  <= pair_fire_s;
 
-  data_missing_s <= '1' when (state_r = DATA_STATE and last_cycle_r = '0' and
+  data_missing_s <= '1' when (state_r = DATA_STATE and last_cycle_flag_r = '0' and
                               source_ready_s = '1' and load_s = '0') else '0';
   data_finish_s  <= '1' when (state_r = DATA_STATE and
-                              (last_cycle_r = '1' or data_missing_s = '1')) else '0';
+                              (last_cycle_flag_r = '1' or data_missing_s = '1')) else '0';
 
   zero_len_cmb_s <= '1' when (len_i = 0) else '0';
   post_done_s    <= '1' when (post_count_r = 0) else '0';
 
   byte_ready_o <= byte_ready_s;
   pair_ready_o <= pair_ready_s;
-  done_o       <= done_r;
-  error_o      <= error_r;
+  done_o       <= done_flag_r;
+  error_o      <= error_flag_r;
   bus_o        <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
@@ -172,33 +172,33 @@ begin
     if (rst_ni = '0') then
       dq_out_h_r  <= (others => '0');
       dq_out_l_r  <= (others => '0');
-      bytes_left_r <= (others => '0');
-      last_cycle_r <= '0';
+      bytes_left_count_r <= (others => '0');
+      last_cycle_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        bytes_left_r <= len_i;
+        bytes_left_count_r <= len_i;
       elsif (load_s = '1') then
         if (consume_two_s = '1') then
-          bytes_left_r <= bytes_left_r - 2;
+          bytes_left_count_r <= bytes_left_count_r - 2;
         else
-          bytes_left_r <= bytes_left_r - 1;
+          bytes_left_count_r <= bytes_left_count_r - 1;
         end if;
       end if;
 
       if (state_r = IDLE_STATE and start_i = '1') then
-        last_cycle_r <= '0';
+        last_cycle_flag_r <= '0';
       elsif (load_s = '1') then
         if (consume_two_s = '1') then
-          if (bytes_left_r <= 2) then
-            last_cycle_r <= '1';
+          if (bytes_left_count_r <= 2) then
+            last_cycle_flag_r <= '1';
           else
-            last_cycle_r <= '0';
+            last_cycle_flag_r <= '0';
           end if;
         else
-          if (bytes_left_r <= 1) then
-            last_cycle_r <= '1';
+          if (bytes_left_count_r <= 1) then
+            last_cycle_flag_r <= '1';
           else
-            last_cycle_r <= '0';
+            last_cycle_flag_r <= '0';
           end if;
         end if;
       end if;
@@ -237,20 +237,20 @@ begin
   status_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_r  <= '0';
-      error_r <= '0';
+      done_flag_r  <= '0';
+      error_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        error_r <= '0';
+        error_flag_r <= '0';
       elsif (data_missing_s = '1') then
-        error_r <= '1';
+        error_flag_r <= '1';
       end if;
 
       if ((state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
           (state_r = POST_STATE and post_done_s = '1')) then
-        done_r <= '1';
+        done_flag_r <= '1';
       else
-        done_r <= '0';
+        done_flag_r <= '0';
       end if;
     end if;
   end process status_clock;
