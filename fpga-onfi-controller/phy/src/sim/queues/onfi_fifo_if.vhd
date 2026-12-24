@@ -5,10 +5,11 @@ use work.Onfi_Pkg.all;
 
 entity OnfiFifoIf is
   generic (
-    HDR_WIDTH_G  : positive := 64;
-    HDR_DEPTH_G  : positive := 64;
-    DATA_WIDTH_G : positive := 64;
-    DATA_DEPTH_G : positive := 1024
+    HDR_IN_WIDTH_G  : positive := 128;
+    HDR_OUT_WIDTH_G : positive := 64;
+    HDR_DEPTH_G     : positive := 64;
+    DATA_WIDTH_G    : positive := 64;
+    DATA_DEPTH_G    : positive := 1024
   );
   port (
     nrst_i      : in  std_logic;
@@ -16,13 +17,13 @@ entity OnfiFifoIf is
     clk_logic_i : in  std_logic;
 
     -- FSM side
-    hdr_in_wr_data_i   : in  std_logic_vector(HDR_WIDTH_G - 1 downto 0);
+    hdr_in_wr_data_i   : in  std_logic_vector(HDR_IN_WIDTH_G - 1 downto 0);
     hdr_in_wr_en_i     : in  std_logic;
     hdr_in_full_o      : out std_logic;
     payload_in_wr_data_i : in  std_logic_vector(DATA_WIDTH_G - 1 downto 0);
     payload_in_wr_en_i : in  std_logic;
     payload_in_full_o  : out std_logic;
-    hdr_out_rd_data_o  : out std_logic_vector(HDR_WIDTH_G - 1 downto 0);
+    hdr_out_rd_data_o  : out std_logic_vector(HDR_OUT_WIDTH_G - 1 downto 0);
     hdr_out_rd_en_i    : in  std_logic;
     hdr_out_empty_o    : out std_logic;
     rdata_rd_data_o    : out std_logic_vector(DATA_WIDTH_G - 1 downto 0);
@@ -30,13 +31,13 @@ entity OnfiFifoIf is
     rdata_empty_o      : out std_logic;
 
     -- PHY side
-    hdr_in_rd_data_o   : out std_logic_vector(HDR_WIDTH_G - 1 downto 0);
+    hdr_in_rd_data_o   : out std_logic_vector(HDR_IN_WIDTH_G - 1 downto 0);
     hdr_in_rd_en_i     : in  std_logic;
     hdr_in_empty_o     : out std_logic;
     payload_in_rd_data_o : out std_logic_vector(DATA_WIDTH_G - 1 downto 0);
     payload_in_rd_en_i : in  std_logic;
     payload_in_empty_o : out std_logic;
-    hdr_out_wr_data_i  : in  std_logic_vector(HDR_WIDTH_G - 1 downto 0);
+    hdr_out_wr_data_i  : in  std_logic_vector(HDR_OUT_WIDTH_G - 1 downto 0);
     hdr_out_wr_en_i    : in  std_logic;
     hdr_out_full_o     : out std_logic;
     rdata_wr_data_i    : in  std_logic_vector(DATA_WIDTH_G - 1 downto 0);
@@ -62,7 +63,7 @@ begin
   -- top-level integration/build flow and connected to OnfiPhy directly.
   hdr_in_fifo : entity work.AsyncFifo
     generic map (
-      DATA_WIDTH_G    => HDR_WIDTH_G,
+      DATA_WIDTH_G    => HDR_IN_WIDTH_G,
       ADDRESS_WIDTH_G => C_HDR_ADDR_WIDTH_C
     )
     port map (
@@ -100,7 +101,7 @@ begin
 
   hdr_out_fifo : entity work.AsyncFifo
     generic map (
-      DATA_WIDTH_G    => HDR_WIDTH_G,
+      DATA_WIDTH_G    => HDR_OUT_WIDTH_G,
       ADDRESS_WIDTH_G => C_HDR_ADDR_WIDTH_C
     )
     port map (
