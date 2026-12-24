@@ -174,6 +174,10 @@ package Onfi_Pkg is
   -- Response WORD0: OPCODE[7:0], ID[23:8], LENGTH[33:24], ERROR_CODE[41:34], RSV[63:42].
   -- Response WORD1 (normal/FSM): RESULT[7:0], NAND_SR[15:8], FIRST_MASK[23:16], LAST_MASK[31:24], RSV[63:32].
   --
+  -- Values of RESULT in normal and FSM error responses; distinct from ERROR_CODE.
+  constant RESULT_SUCCESS_C   : byte_t := x"00";
+  constant RESULT_FSM_ERROR_C : byte_t := x"03";
+  --
   -- For Slave errors, WORD1 is passed through unchanged.
   -- Decoded WORD1 fields are not meaningful in this case;
   -- the caller must inspect the original words(1) if needed.
