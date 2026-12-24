@@ -16,9 +16,9 @@ entity AsyncDinCycleFsm is
     len_i   : in  std_logic_vector(15 downto 0);
     done_o  : out std_logic;
 
-    tx_data_i  : in  byte_t;
-    tx_valid_i : in  std_logic;
-    tx_ready_o : out std_logic;
+    wr_byte_data_i  : in  byte_t;
+    wr_byte_valid_i : in  std_logic;
+    wr_byte_ready_o : out std_logic;
 
     bus_o : out onfi_bus_async_t
   );
@@ -60,14 +60,14 @@ architecture rtl of AsyncDinCycleFsm is
   signal state_r : fsm_t;
 
   signal data_byte_r  : byte_t;
-  signal bytes_left_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_left_count_r : std_logic_vector(15 downto 0) := (others => '0');
   signal timer_count_r             : std_logic_vector(7 downto 0) := (others => '0');
   signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
-  signal tx_ready_r   : std_logic;
-  signal done_r       : std_logic;
+  signal wr_byte_ready_flag_r   : std_logic;
+  signal done_flag_r       : std_logic;
   signal bus_r        : onfi_bus_async_t;
 
-  signal tx_fire_cmb_s    : std_logic;
+  signal wr_byte_fire_cmb_s    : std_logic;
   signal timer_done_cmb_s : std_logic;
   signal last_byte_cmb_s  : std_logic;
   signal zero_len_cmb_s   : std_logic;
@@ -87,13 +87,13 @@ begin
     report "AsyncDinCycleFsm: C_HOLD_CYCLES_C must be > 1"
     severity failure;
 
-  tx_fire_cmb_s    <= tx_valid_i and tx_ready_r;
+  wr_byte_fire_cmb_s    <= wr_byte_valid_i and wr_byte_ready_flag_r;
   timer_done_cmb_s <= '1' when (timer_count_r = 0) else '0';
-  last_byte_cmb_s  <= '1' when (bytes_left_r = 1) else '0';
+  last_byte_cmb_s  <= '1' when (bytes_left_count_r = 1) else '0';
   zero_len_cmb_s   <= '1' when (len_i = 0) else '0';
 
-  tx_ready_o <= tx_ready_r;
-  done_o     <= done_r;
+  wr_byte_ready_o <= wr_byte_ready_flag_r;
+  done_o     <= done_flag_r;
   bus_o      <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
@@ -113,7 +113,7 @@ begin
           end if;
 
         when LOAD_STATE =>
-          if (tx_fire_cmb_s = '1') then
+          if (wr_byte_fire_cmb_s = '1') then
             state_r <= SETUP_STATE;
           end if;
 
@@ -148,8 +148,8 @@ begin
     if (rst_ni = '0') then
       data_byte_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if (state_r = LOAD_STATE and tx_fire_cmb_s = '1') then
-        data_byte_r <= tx_data_i;
+      if (state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') then
+        data_byte_r <= wr_byte_data_i;
       end if;
     end if;
   end process data_byte_clock;
@@ -158,13 +158,13 @@ begin
   bytes_left_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_left_r <= (others => '0');
+      bytes_left_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        bytes_left_r <= len_i;
+        bytes_left_count_r <= len_i;
       elsif (state_r = HOLD_STATE and timer_done_cmb_s = '1' and
-             bytes_left_r > 0) then
-        bytes_left_r <= bytes_left_r - x"0001";
+             bytes_left_count_r > 0) then
+        bytes_left_count_r <= bytes_left_count_r - x"0001";
       end if;
     end if;
   end process bytes_left_clock;
@@ -180,7 +180,7 @@ begin
     elsif rising_edge(clk_i) then
 
       if (timer_count_r = 0) then
-        if ((state_r = LOAD_STATE and tx_fire_cmb_s = '1') or
+        if ((state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
             state_r = SETUP_STATE or
             state_r = ACTIVE_STATE) then
           timer_count_r <= timer_count_value_r;
@@ -190,7 +190,7 @@ begin
       end if;
 
       if (state_r = LOAD_STATE) then
-        if (tx_fire_cmb_s = '1') then
+        if (wr_byte_fire_cmb_s = '1') then
           timer_count_value_r <=
             conv_std_logic_vector(T_WP_CYCLES_C - 1, timer_count_value_r'length);
         else
@@ -212,33 +212,33 @@ begin
   end process timer_clock;
 
   -- Процесс 5. Готовность принять следующий байт.
-  tx_ready_clock : process (clk_i, rst_ni) is
+  wr_byte_ready_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      tx_ready_r <= '0';
+      wr_byte_ready_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '0') then
-        tx_ready_r <= '1';
-      elsif (state_r = LOAD_STATE and tx_fire_cmb_s = '1') then
-        tx_ready_r <= '0';
+        wr_byte_ready_flag_r <= '1';
+      elsif (state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') then
+        wr_byte_ready_flag_r <= '0';
       elsif (state_r = HOLD_STATE and timer_done_cmb_s = '1' and
              last_byte_cmb_s = '0') then
-        tx_ready_r <= '1';
+        wr_byte_ready_flag_r <= '1';
       end if;
     end if;
-  end process tx_ready_clock;
+  end process wr_byte_ready_clock;
 
   -- Процесс 6. Импульс завершения.
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_r <= '0';
+      done_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if ((state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
           (state_r = HOLD_STATE and timer_done_cmb_s = '1' and last_byte_cmb_s = '1')) then
-        done_r <= '1';
+        done_flag_r <= '1';
       else
-        done_r <= '0';
+        done_flag_r <= '0';
       end if;
     end if;
   end process done_clock;
@@ -249,7 +249,7 @@ begin
     if (rst_ni = '0') then
       bus_r <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      if ((state_r = LOAD_STATE and tx_fire_cmb_s = '1') or
+      if ((state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
           state_r = SETUP_STATE or
           state_r = ACTIVE_STATE or
           state_r = HOLD_STATE) then
@@ -262,7 +262,7 @@ begin
         end if;
         bus_r.re_n <= '1';
         if (state_r = LOAD_STATE) then
-          bus_r.dq_out <= tx_data_i;
+          bus_r.dq_out <= wr_byte_data_i;
         else
           bus_r.dq_out <= data_byte_r;
         end if;

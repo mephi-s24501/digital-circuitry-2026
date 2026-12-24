@@ -30,26 +30,26 @@ architecture sim of TbOnfiCycles is
   signal rsp_sync_s : onfi_cycle_rsp_t;
   signal bus_sync_s : onfi_bus_sync_t;
 
-  signal tx_data_s  : byte_t;
-  signal tx_valid_s : std_logic;
-  signal tx_ready_s : std_logic;
-  signal tx_ready_async_s : std_logic;
-  signal tx_ready_sync_s  : std_logic;
+  signal wr_byte_data_s  : byte_t;
+  signal wr_byte_valid_s : std_logic;
+  signal wr_byte_ready_s : std_logic;
+  signal wr_byte_ready_async_s : std_logic;
+  signal wr_byte_ready_sync_s  : std_logic;
 
-  signal tx_pair_data_s  : std_logic_vector(15 downto 0);
-  signal tx_pair_valid_s : std_logic;
-  signal tx_pair_ready_s : std_logic;
+  signal wr_byte_pair_data_s  : std_logic_vector(15 downto 0);
+  signal wr_byte_pair_valid_s : std_logic;
+  signal wr_byte_pair_ready_s : std_logic;
 
-  signal rx_pair_data_s  : std_logic_vector(15 downto 0);
-  signal rx_pair_valid_s : std_logic;
+  signal rd_byte_pair_data_s  : std_logic_vector(15 downto 0);
+  signal rd_byte_pair_valid_s : std_logic;
 
-  signal rx_data_s  : byte_t;
-  signal rx_valid_s : std_logic;
-  signal rx_ready_s : std_logic;
-  signal rx_data_async_s : byte_t;
-  signal rx_data_sync_s  : byte_t;
-  signal rx_valid_async_s : std_logic;
-  signal rx_valid_sync_s  : std_logic;
+  signal rd_byte_data_s  : byte_t;
+  signal rd_byte_valid_s : std_logic;
+  signal rd_byte_ready_s : std_logic;
+  signal rd_byte_data_async_s : byte_t;
+  signal rd_byte_data_sync_s  : byte_t;
+  signal rd_byte_valid_async_s : std_logic;
+  signal rd_byte_valid_sync_s  : std_logic;
 
   signal din_data0_s      : byte_t;
   signal din_data1_s      : byte_t;
@@ -103,19 +103,19 @@ begin
   end process reset_process;
 
   -- Общие потоки.
-  din_data0_s      <= tx_pair_data_s(7 downto 0);
-  din_data1_s      <= tx_pair_data_s(15 downto 8);
-  din_byte_valid_s <= tx_valid_s;
-  din_pair_valid_s <= tx_pair_valid_s;
-  tx_ready_s       <= tx_ready_async_s or tx_ready_sync_s or din_byte_ready_s;
-  tx_pair_ready_s  <= din_pair_ready_s;
+  din_data0_s      <= wr_byte_pair_data_s(7 downto 0);
+  din_data1_s      <= wr_byte_pair_data_s(15 downto 8);
+  din_byte_valid_s <= wr_byte_valid_s;
+  din_pair_valid_s <= wr_byte_pair_valid_s;
+  wr_byte_ready_s       <= wr_byte_ready_async_s or wr_byte_ready_sync_s or din_byte_ready_s;
+  wr_byte_pair_ready_s  <= din_pair_ready_s;
 
-  rx_pair_data_s    <= dout_data1_s & dout_data0_s;
-  rx_pair_valid_s   <= dout_pair_valid_s when mode_ss_s = '1' else '0';
-  dout_byte_ready_s <= rx_ready_s when mode_ss_s = '1' else '0';
-  dout_pair_ready_s <= rx_ready_s when mode_ss_s = '1' else '0';
-  rx_valid_s        <= rx_valid_async_s when mode_ss_s = '0' else dout_byte_valid_s;
-  rx_data_s         <= rx_data_async_s  when mode_ss_s = '0' else dout_data0_s;
+  rd_byte_pair_data_s    <= dout_data1_s & dout_data0_s;
+  rd_byte_pair_valid_s   <= dout_pair_valid_s when mode_ss_s = '1' else '0';
+  dout_byte_ready_s <= rd_byte_ready_s when mode_ss_s = '1' else '0';
+  dout_pair_ready_s <= rd_byte_ready_s when mode_ss_s = '1' else '0';
+  rd_byte_valid_s        <= rd_byte_valid_async_s when mode_ss_s = '0' else dout_byte_valid_s;
+  rd_byte_data_s         <= rd_byte_data_async_s  when mode_ss_s = '0' else dout_data0_s;
 
   -- R/B# — open-drain: подтяжка к питанию.
   nand_rb_n_s <= 'H';
@@ -130,18 +130,18 @@ begin
       rsp_async_i => rsp_async_s,
       req_sync_o  => req_sync_s,
       rsp_sync_i  => rsp_sync_s,
-      tx_data_o       => tx_data_s,
-      tx_valid_o      => tx_valid_s,
-      tx_ready_i      => tx_ready_s,
-      tx_pair_data_o  => tx_pair_data_s,
-      tx_pair_valid_o => tx_pair_valid_s,
-      tx_pair_ready_i => tx_pair_ready_s,
-      rx_data_i       => rx_data_s,
-      rx_valid_i      => rx_valid_s,
-      rx_ready_o      => rx_ready_s,
-      rx_pair_data_i  => rx_pair_data_s,
-      rx_pair_valid_i => rx_pair_valid_s,
-      rx_pair_ready_o => open
+      wr_byte_data_o       => wr_byte_data_s,
+      wr_byte_valid_o      => wr_byte_valid_s,
+      wr_byte_ready_i      => wr_byte_ready_s,
+      wr_byte_pair_data_o  => wr_byte_pair_data_s,
+      wr_byte_pair_valid_o => wr_byte_pair_valid_s,
+      wr_byte_pair_ready_i => wr_byte_pair_ready_s,
+      rd_byte_data_i       => rd_byte_data_s,
+      rd_byte_valid_i      => rd_byte_valid_s,
+      rd_byte_ready_o      => rd_byte_ready_s,
+      rd_byte_pair_data_i  => rd_byte_pair_data_s,
+      rd_byte_pair_valid_i => rd_byte_pair_valid_s,
+      rd_byte_pair_ready_o => open
     );
 
   io_inst : entity work.OnfiIo
@@ -176,12 +176,12 @@ begin
       req_i      => req_async_s,
       rsp_o      => rsp_async_s,
       bus_o      => bus_async_s,
-      tx_data_i  => tx_data_s,
-      tx_valid_i => tx_valid_s,
-      tx_ready_o => tx_ready_async_s,
-      rx_data_o  => rx_data_async_s,
-      rx_valid_o => rx_valid_async_s,
-      rx_ready_i => rx_ready_s,
+      wr_byte_data_i  => wr_byte_data_s,
+      wr_byte_valid_i => wr_byte_valid_s,
+      wr_byte_ready_o => wr_byte_ready_async_s,
+      rd_byte_data_o  => rd_byte_data_async_s,
+      rd_byte_valid_o => rd_byte_valid_async_s,
+      rd_byte_ready_i => rd_byte_ready_s,
       dq_in_i    => dq_in_h_s
     );
 
@@ -192,9 +192,9 @@ begin
       req_i      => req_sync_s,
       rsp_o      => rsp_sync_s,
       bus_o      => bus_sync_s,
-      tx_data_i  => tx_data_s,
-      tx_valid_i => tx_valid_s,
-      tx_ready_o => tx_ready_sync_s,
+      wr_byte_data_i  => wr_byte_data_s,
+      wr_byte_valid_i => wr_byte_valid_s,
+      wr_byte_ready_o => wr_byte_ready_sync_s,
       din_data0_i      => din_data0_s,
       din_data1_i      => din_data1_s,
       din_byte_valid_i => din_byte_valid_s,

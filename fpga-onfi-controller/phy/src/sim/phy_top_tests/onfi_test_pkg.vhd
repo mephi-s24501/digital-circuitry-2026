@@ -77,7 +77,7 @@ package onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable word_o   : out std_logic_vector(63 downto 0);
+    variable word_out_v   : out std_logic_vector(63 downto 0);
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   );
 
@@ -86,7 +86,7 @@ package onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable header_o : out fsm_header_out_t;
+    variable header_out_v : out fsm_header_out_t;
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   );
 
@@ -95,7 +95,7 @@ package onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable word_o   : out std_logic_vector(63 downto 0);
+    variable word_out_v   : out std_logic_vector(63 downto 0);
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   );
 
@@ -318,7 +318,7 @@ package body onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable word_o   : out std_logic_vector(63 downto 0);
+    variable word_out_v   : out std_logic_vector(63 downto 0);
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   ) is
     variable start_v : time;
@@ -333,7 +333,7 @@ package body onfi_test_pkg is
     wait until rising_edge(clk_i);
     wait for 200 ps;
     rd_en_o <= '0';
-    word_o := rd_data_i;
+    word_out_v := rd_data_i;
   end procedure read_hdr_word;
 
   procedure read_header(
@@ -341,13 +341,13 @@ package body onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable header_o : out fsm_header_out_t;
+    variable header_out_v : out fsm_header_out_t;
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   ) is
     variable word_v : std_logic_vector(63 downto 0);
   begin
     read_hdr_word(clk_i, rd_data_i, rd_en_o, empty_i, word_v, timeout_i);
-    header_o := vector_to_fsm_header_out(word_v);
+    header_out_v := vector_to_fsm_header_out(word_v);
   end procedure read_header;
 
   procedure read_rdata_word(
@@ -355,7 +355,7 @@ package body onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable word_o   : out std_logic_vector(63 downto 0);
+    variable word_out_v   : out std_logic_vector(63 downto 0);
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   ) is
     variable start_v : time;
@@ -370,7 +370,7 @@ package body onfi_test_pkg is
     wait until rising_edge(clk_i);
     wait for 200 ps;
     rd_en_o <= '0';
-    word_o := rd_data_i;
+    word_out_v := rd_data_i;
   end procedure read_rdata_word;
 
   procedure read_rdata_bytes(

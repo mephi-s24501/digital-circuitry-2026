@@ -123,7 +123,7 @@ begin
         rd_data_i => hdr_out_rd_data_i,
         rd_en_o   => hdr_out_rd_en_s,
         empty_i   => hdr_out_empty_i,
-        header_o  => hdr_v
+        header_out_v  => hdr_v
       );
       assert conv_integer(hdr_v.id) = id
         report "HDR_OUT ID expected " & integer'image(id) &
@@ -197,7 +197,7 @@ begin
           rd_data_i => rdata_rd_data_i,
           rd_en_o   => rdata_rd_en_s,
           empty_i   => rdata_empty_i,
-          word_o    => word_v
+          word_out_v    => word_v
         );
         for lane in 0 to 7 loop
           byte_v := word_v(lane * 8 + 7 downto lane * 8);

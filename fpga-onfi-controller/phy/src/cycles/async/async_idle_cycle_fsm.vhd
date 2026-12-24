@@ -38,7 +38,7 @@ architecture rtl of AsyncIdleCycleFsm is
   signal state_r : fsm_t;
 
   signal timer_count_r : std_logic_vector(13 downto 0) := (others => '0');
-  signal done_r  : std_logic;
+  signal done_flag_r  : std_logic;
 
   signal timer_done_cmb_s : std_logic;
   signal zero_delay_cmb_s : std_logic;
@@ -48,7 +48,7 @@ begin
   timer_done_cmb_s <= '1' when (timer_count_r = 0) else '0';
   zero_delay_cmb_s <= '1' when (delay_ns_i = 0) else '0';
 
-  done_o <= done_r;
+  done_o <= done_flag_r;
   bus_o  <= C_BUS_IDLE_C;
 
   -- Процесс 1. Регистр состояния автомата.
@@ -103,13 +103,13 @@ begin
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_r <= '0';
+      done_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if ((state_r = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '1') or
           (state_r = WAIT_STATE and timer_done_cmb_s = '1')) then
-        done_r <= '1';
+        done_flag_r <= '1';
       else
-        done_r <= '0';
+        done_flag_r <= '0';
       end if;
     end if;
   end process done_clock;

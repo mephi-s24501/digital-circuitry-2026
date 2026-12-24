@@ -20,9 +20,9 @@ entity AsyncDoutCycleFsm is
 
     dq_in_i : in  byte_t;
 
-    rx_data_o  : out byte_t;
-    rx_valid_o : out std_logic;
-    rx_ready_i : in  std_logic;
+    rd_byte_data_o  : out byte_t;
+    rd_byte_valid_o : out std_logic;
+    rd_byte_ready_i : in  std_logic;
 
     bus_o : out onfi_bus_async_t
   );
@@ -64,16 +64,16 @@ architecture rtl of AsyncDoutCycleFsm is
   );
   signal state_r : fsm_t;
 
-  signal bytes_left_r : std_logic_vector(15 downto 0) := (others => '0');
-  signal bytes_done_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_left_count_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_done_count_r : std_logic_vector(15 downto 0) := (others => '0');
   signal timer_count_r             : std_logic_vector(7 downto 0) := (others => '0');
   signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
-  signal done_r       : std_logic;
+  signal done_flag_r       : std_logic;
   signal bus_r        : onfi_bus_async_t;
 
-  signal rx_data_r  : byte_t;
-  signal rx_valid_r : std_logic;
-  signal rx_ack_r   : std_logic;
+  signal rd_byte_data_r  : byte_t;
+  signal rd_byte_valid_flag_r : std_logic;
+  signal rd_byte_ack_flag_r   : std_logic;
 
   signal timer_done_cmb_s    : std_logic;
   signal sample_cmb_s        : std_logic;
@@ -95,17 +95,17 @@ begin
   timer_done_cmb_s <= '1' when (timer_count_r = 0) else '0';
   sample_cmb_s     <= '1' when (state_r = RE_HIGH_STATE and
                                 timer_count_r = C_RE_HIGH_CYCLES_C - 1) else '0';
-  last_byte_cmb_s  <= '1' when (bytes_left_r = 1) else '0';
+  last_byte_cmb_s  <= '1' when (bytes_left_count_r = 1) else '0';
   zero_len_cmb_s   <= '1' when (len_i = 0) else '0';
   byte_complete_cmb_s <= '1' when (state_r = RE_HIGH_STATE and
                                    timer_done_cmb_s = '1' and
-                                   rx_ack_r = '1') else '0';
+                                   rd_byte_ack_flag_r = '1') else '0';
 
-  done_o       <= done_r;
+  done_o       <= done_flag_r;
   error_o      <= '0';
-  bytes_done_o <= bytes_done_r;
-  rx_data_o    <= rx_data_r;
-  rx_valid_o   <= rx_valid_r;
+  bytes_done_o <= bytes_done_count_r;
+  rd_byte_data_o    <= rd_byte_data_r;
+  rd_byte_valid_o   <= rd_byte_valid_flag_r;
   bus_o        <= bus_r;
 
   -- Процесс 1. Регистр состояния автомата.
@@ -148,12 +148,12 @@ begin
   bytes_left_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_left_r <= (others => '0');
+      bytes_left_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        bytes_left_r <= len_i;
-      elsif (byte_complete_cmb_s = '1' and bytes_left_r > 0) then
-        bytes_left_r <= bytes_left_r - x"0001";
+        bytes_left_count_r <= len_i;
+      elsif (byte_complete_cmb_s = '1' and bytes_left_count_r > 0) then
+        bytes_left_count_r <= bytes_left_count_r - x"0001";
       end if;
     end if;
   end process bytes_left_clock;
@@ -162,12 +162,12 @@ begin
   bytes_done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bytes_done_r <= (others => '0');
+      bytes_done_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1') then
-        bytes_done_r <= (others => '0');
+        bytes_done_count_r <= (others => '0');
       elsif (byte_complete_cmb_s = '1') then
-        bytes_done_r <= bytes_done_r + x"0001";
+        bytes_done_count_r <= bytes_done_count_r + x"0001";
       end if;
     end if;
   end process bytes_done_clock;
@@ -205,54 +205,54 @@ begin
   end process timer_clock;
 
   -- Процесс 5. Приём DQ и handshake с rx.
-  rx_data_clock : process (clk_i, rst_ni) is
+  rd_byte_data_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      rx_data_r <= (others => '0');
+      rd_byte_data_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (sample_cmb_s = '1') then
-        rx_data_r <= dq_in_i;
+        rd_byte_data_r <= dq_in_i;
       end if;
     end if;
-  end process rx_data_clock;
+  end process rd_byte_data_clock;
 
-  rx_valid_clock : process (clk_i, rst_ni) is
+  rd_byte_valid_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      rx_valid_r <= '0';
+      rd_byte_valid_flag_r <= '0';
     elsif rising_edge(clk_i) then
-      if (rx_valid_r = '1' and rx_ready_i = '1') then
-        rx_valid_r <= '0';
+      if (rd_byte_valid_flag_r = '1' and rd_byte_ready_i = '1') then
+        rd_byte_valid_flag_r <= '0';
       elsif (sample_cmb_s = '1') then
-        rx_valid_r <= '1';
+        rd_byte_valid_flag_r <= '1';
       end if;
     end if;
-  end process rx_valid_clock;
+  end process rd_byte_valid_clock;
 
-  rx_ack_clock : process (clk_i, rst_ni) is
+  rd_byte_ack_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      rx_ack_r <= '0';
+      rd_byte_ack_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (byte_complete_cmb_s = '1') then
-        rx_ack_r <= '0';
-      elsif (rx_valid_r = '1' and rx_ready_i = '1') then
-        rx_ack_r <= '1';
+        rd_byte_ack_flag_r <= '0';
+      elsif (rd_byte_valid_flag_r = '1' and rd_byte_ready_i = '1') then
+        rd_byte_ack_flag_r <= '1';
       end if;
     end if;
-  end process rx_ack_clock;
+  end process rd_byte_ack_clock;
 
   -- Процесс 6. Импульс завершения.
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_r <= '0';
+      done_flag_r <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = IDLE_STATE and start_i = '1' and zero_len_cmb_s = '1') or
          (byte_complete_cmb_s = '1' and last_byte_cmb_s = '1') then
-        done_r <= '1';
+        done_flag_r <= '1';
       else
-        done_r <= '0';
+        done_flag_r <= '0';
       end if;
     end if;
   end process done_clock;
