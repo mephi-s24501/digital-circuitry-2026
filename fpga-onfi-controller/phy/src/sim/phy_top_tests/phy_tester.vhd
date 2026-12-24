@@ -249,7 +249,7 @@ begin
 
     -- 3. Async -> Sync.
     send_cmd(8, x"EF", x"00", '0', 1, 0, 4,
-             bytes5(x"01", x"10", x"00", x"00", x"00"));
+             bytes5(x"01", x"15", x"00", x"00", x"00"));
     expect_header(8, '0', 0);
 
     -- 4. Sync: Read Status, Read ID, Get Features, повторный Set Features.
@@ -261,10 +261,10 @@ begin
 
     send_cmd(11, x"EE", x"00", '0', 1, 0, 4, bytes1(x"01"));
     expect_header(11, '0', 4);
-    read_rdata(bytes4(x"10", x"00", x"00", x"00"));
+    read_rdata(bytes4(x"15", x"00", x"00", x"00"));
 
     send_cmd(12, x"EF", x"00", '0', 1, 0, 4,
-             bytes5(x"01", x"10", x"00", x"00", x"00"));
+             bytes5(x"01", x"15", x"00", x"00", x"00"));
     expect_header(12, '0', 0);
 
     -- 5. Sync: чтение страницы, записанной в async; Program/Read в sync.

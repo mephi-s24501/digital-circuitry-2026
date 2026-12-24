@@ -76,7 +76,6 @@ set_global_assignment -name VHDL_FILE src/cycles/async/async_din_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/async/async_dout_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/async/async_idle_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/async/cycle_async.vhd
-set_global_assignment -name VHDL_FILE src/cycles/onfi_phase_gen.vhd
 set_global_assignment -name VHDL_FILE src/cycles/sync/sync_cmd_adr_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/sync/sync_din_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/sync/sync_dout_cycle_fsm.vhd

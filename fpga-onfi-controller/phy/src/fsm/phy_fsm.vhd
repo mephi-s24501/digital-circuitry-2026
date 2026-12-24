@@ -129,7 +129,8 @@ architecture rtl of PhyFsm is
   signal cycle_start_sent_r : std_logic;
 
   -- счётчик межоперационной паузы и запрошенный режим nand
-  signal delay_timer_count_r : std_logic_vector(6 downto 0) := (others => '0');
+  signal delay_timer_count_r       : std_logic_vector(6 downto 0) := (others => '0');
+  signal delay_timer_count_value_r : std_logic_vector(6 downto 0) := (others => '0');
   signal mode_request_r : onfi_mode_t;
 
   -- результаты разбора заголовка до фиксации в регистрах
@@ -152,6 +153,7 @@ architecture rtl of PhyFsm is
   signal command_read_delay_s   : std_logic;
   signal rb_ready_seen_s        : std_logic;
   signal post_read_delay_start_s : std_logic;
+  signal delay_timer_load_cmb_s  : std_logic;
   signal delay_timer_done_s      : std_logic;
 
   -- условия запуска и завершения шинного цикла
@@ -247,6 +249,13 @@ begin
   command_read_delay_s   <= '1' when (state_r = ST_AFTER_COMMAND and busy_wait_required_s = '0' and
                                       command_r /= ONFI_SET_FEATURES and read_data_requested_s = '1') else '0';
   rb_ready_seen_s    <= '1' when (state_r = ST_WAIT_RB and rb_ready_i = '1' and rb_timeout_i /= '1') else '0';
+  delay_timer_load_cmb_s <= '1' when
+      address_delay_start_s = '1' or
+      command_read_delay_s = '1' or
+      (rb_ready_seen_s = '1' and
+       (command_r = ONFI_RESET or read_data_requested_s = '1')) or
+      post_read_delay_start_s = '1'
+    else '0';
   delay_timer_done_s <= '1' when (delay_timer_count_r = 0) else '0';
 
   -- согласуем одиночный запуск шинного цикла и фиксируем успешное чтение
@@ -549,26 +558,71 @@ begin
     end function max_cycles;
 
     -- перед выводом данных из nand выдерживаем обе задержки и выбираем большую
-    constant READ_DELAY_CYCLES_C : integer := max_cycles(T_RR_CYCLES_C, T_WHR_CYCLES_C);
+    constant READ_DELAY_CYCLES_C : integer :=
+      max_cycles(T_RR_CYCLES_C, T_WHR_CYCLES_C);
   begin
     if (rst_ni = '0') then
-      delay_timer_count_r <= (others => '0');
-    elsif (rising_edge(clk_i)) then
-      -- на фронте входа в ожидание загружаем длительность паузы минус один
-      -- пока счётчик ненулевой уменьшаем его на каждый фронт
-      if (delay_timer_count_r /= 0) then
+      delay_timer_count_r       <= (others => '0');
+      delay_timer_count_value_r <= (others => '0');
+    elsif rising_edge(clk_i) then
+      if (delay_timer_count_r = 0) then
+        if (delay_timer_load_cmb_s = '1') then
+          delay_timer_count_r <= delay_timer_count_value_r;
+        end if;
+      else
         delay_timer_count_r <= delay_timer_count_r - 1;
-      elsif ((address_delay_start_s = '1' and command_r = ONFI_CHANGE_WRITE_COLUMN) or
-             (command_read_delay_s = '1' and command_r = ONFI_CHANGE_READ_COLUMN)) then
-        delay_timer_count_r <= conv_std_logic_vector(T_CCS_CYCLES_C - 1, delay_timer_count_r'length);
-      elsif (address_delay_start_s = '1') then
-        delay_timer_count_r <= conv_std_logic_vector(T_ADL_CYCLES_C - 1, delay_timer_count_r'length);
-      elsif (rb_ready_seen_s = '1' and command_r = ONFI_RESET) then
-        delay_timer_count_r <= conv_std_logic_vector(T_ITC_CYCLES_C - 1, delay_timer_count_r'length);
-      elsif (command_read_delay_s = '1' or (rb_ready_seen_s = '1' and read_data_requested_s = '1')) then
-        delay_timer_count_r <= conv_std_logic_vector(READ_DELAY_CYCLES_C - 1, delay_timer_count_r'length);
-      elsif (post_read_delay_start_s = '1') then
-        delay_timer_count_r <= conv_std_logic_vector(T_RHW_CYCLES_C - 1, delay_timer_count_r'length);
+      end if;
+
+      if (state_r = ST_RUN_CYCLE) then
+        if (cycle_resume_state_r = ST_AFTER_ADDRESS) then
+          if (command_r = ONFI_CHANGE_WRITE_COLUMN) then
+            delay_timer_count_value_r <=
+              conv_std_logic_vector(T_CCS_CYCLES_C - 1,
+                                    delay_timer_count_value_r'length);
+          else
+            delay_timer_count_value_r <=
+              conv_std_logic_vector(T_ADL_CYCLES_C - 1,
+                                    delay_timer_count_value_r'length);
+          end if;
+        elsif (cycle_resume_state_r = ST_AFTER_COMMAND) then
+          if (command_r = ONFI_CHANGE_READ_COLUMN) then
+            delay_timer_count_value_r <=
+              conv_std_logic_vector(T_CCS_CYCLES_C - 1,
+                                    delay_timer_count_value_r'length);
+          else
+            delay_timer_count_value_r <=
+              conv_std_logic_vector(READ_DELAY_CYCLES_C - 1,
+                                    delay_timer_count_value_r'length);
+          end if;
+        elsif (cycle_resume_state_r = ST_TIMING_DELAY) then
+          delay_timer_count_value_r <=
+            conv_std_logic_vector(T_RHW_CYCLES_C - 1,
+                                  delay_timer_count_value_r'length);
+        else
+          delay_timer_count_value_r <= (others => '0');
+        end if;
+      elsif (state_r = ST_SECOND_COMMAND) then
+        if (command_r = ONFI_CHANGE_READ_COLUMN) then
+          delay_timer_count_value_r <=
+            conv_std_logic_vector(T_CCS_CYCLES_C - 1,
+                                  delay_timer_count_value_r'length);
+        else
+          delay_timer_count_value_r <=
+            conv_std_logic_vector(READ_DELAY_CYCLES_C - 1,
+                                  delay_timer_count_value_r'length);
+        end if;
+      elsif (state_r = ST_START_RB_WAIT or state_r = ST_WAIT_RB) then
+        if (command_r = ONFI_RESET) then
+          delay_timer_count_value_r <=
+            conv_std_logic_vector(T_ITC_CYCLES_C - 1,
+                                  delay_timer_count_value_r'length);
+        else
+          delay_timer_count_value_r <=
+            conv_std_logic_vector(READ_DELAY_CYCLES_C - 1,
+                                  delay_timer_count_value_r'length);
+        end if;
+      else
+        delay_timer_count_value_r <= (others => '0');
       end if;
     end if;
   end process delay_timer_clock;
