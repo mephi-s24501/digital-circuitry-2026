@@ -1,5 +1,6 @@
 library ieee;
   use ieee.std_logic_1164.all;
+  use work.Onfi_Pkg.all;
   use work.Tb_Utils_Pkg.all;
 
 -- Wires the top-level Command_Display to Command_Display_Tester.  The tester
@@ -17,10 +18,8 @@ architecture sim of Tb_Command_Display is
 
   signal rst_n_s : std_logic;
 
-  signal header_s      : std_logic_vector(63 downto 0) := (others => '0');
-  signal header_req_s  : std_logic                     := '0';
-  signal payload_s     : std_logic_vector(63 downto 0) := (others => '0');
-  signal payload_req_s : std_logic                     := '0';
+  signal header_s      : header_in_vector_t := (others => '0');
+  signal header_req_s  : std_logic           := '0';
 
   signal scl_s : std_logic;
   signal sda_s : std_logic;
@@ -59,8 +58,6 @@ begin
 
       header_i      => header_s,
       header_req_i  => header_req_s,
-      payload_i     => payload_s,
-      payload_req_i => payload_req_s,
 
       display_sda_io  => sda_s,
       display_scl_io  => scl_s,
@@ -78,10 +75,7 @@ begin
 
       header_o      => header_s,
       header_req_o  => header_req_s,
-      payload_o     => payload_s,
-      payload_req_o => payload_req_s,
-
-      rst_no    => rst_n_s,
+      rst_no        => rst_n_s,
       pgup_no   => pgup_n_s,
       pgdown_no => pgdown_n_s,
       shot_o    => open,

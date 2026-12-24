@@ -10,14 +10,12 @@ library nand_sim;
 
 -- End-to-end test of the ONFI PHY -> Command_Display link.
 --
--- The PHY side of the HDR_IN/PAYLOAD_IN queues is connected to both onfi_phy
--- and Command_Display, as it will be in the controller top.  The command
--- sequence is set by phy_tester, which also checks that the PHY works correctly.
+-- The PHY side of the HDR_IN queue is connected to both onfi_phy and
+-- Command_Display, as it will be in the controller top.  The command sequence
+-- is set by phy_tester, which also checks that the PHY works correctly.
 --
 -- Verifies that Command_Display parses every command read by the PHY in exactly
--- the same way as the HDR_IN/PAYLOAD_IN read stream, and that the PHY honors
--- the Command_Receiver contract: it does not read a header during payload and
--- leaves at least one cycle between the last payload_req and the next header_req.
+-- the same way as the HDR_IN read stream.
 entity Tb_Command_Display_Phy is
 end entity Tb_Command_Display_Phy;
 
@@ -26,12 +24,13 @@ architecture sim of Tb_Command_Display_Phy is
   constant INPUT_CLOCK_HZ_C : positive := 50_000_000;
   constant I2C_CLOCK_HZ_C   : positive := 5_000_000;
 
-  signal clk_50m_s     : std_logic := '0';
-  signal clk_logic_s   : std_logic;
-  signal pll_locked_s  : std_logic;
-  signal rst_n_s       : std_logic := '0';
+  signal clk_50m_s      : std_logic := '0';
+  signal clk_logic_s    : std_logic;
+  signal clk_logic_90_s : std_logic;
+  signal pll_locked_s   : std_logic;
+  signal rst_n_s        : std_logic := '0';
 
-  signal fs_hdr_in_wr_data_s     : std_logic_vector(63 downto 0);
+  signal fs_hdr_in_wr_data_s     : header_in_vector_t;
   signal fs_hdr_in_wr_en_s       : std_logic;
   signal fs_hdr_in_full_s        : std_logic;
   signal fs_payload_in_wr_data_s : std_logic_vector(63 downto 0);
@@ -44,7 +43,7 @@ architecture sim of Tb_Command_Display_Phy is
   signal fs_rdata_rd_en_s        : std_logic;
   signal fs_rdata_empty_s        : std_logic;
 
-  signal ph_hdr_in_rd_data_s     : std_logic_vector(63 downto 0);
+  signal ph_hdr_in_rd_data_s     : header_in_vector_t;
   signal ph_hdr_in_rd_en_s       : std_logic;
   signal ph_hdr_in_empty_s       : std_logic;
   signal ph_payload_in_rd_data_s : std_logic_vector(63 downto 0);
@@ -95,8 +94,9 @@ begin
     port map (
       clk_50m_i   => clk_50m_s,
       areset_i    => not rst_n_s,
-      clk_logic_o => clk_logic_s,
-      locked_o    => pll_locked_s
+      clk_logic_o    => clk_logic_s,
+      clk_logic_90_o => clk_logic_90_s,
+      locked_o       => pll_locked_s
     );
 
   reset_process : process is
@@ -109,10 +109,11 @@ begin
 
   fifos_inst : entity work.OnfiFifoIf
     generic map (
-      HDR_WIDTH_G  => 64,
-      HDR_DEPTH_G  => 64,
-      DATA_WIDTH_G => 64,
-      DATA_DEPTH_G => 1024
+      HDR_IN_WIDTH_G  => 128,
+      HDR_OUT_WIDTH_G => 64,
+      HDR_DEPTH_G     => 64,
+      DATA_WIDTH_G    => 64,
+      DATA_DEPTH_G    => 1024
     )
     port map (
       nrst_i      => rst_n_s,
@@ -151,8 +152,9 @@ begin
       RB_TIMEOUT_CYCLES_G => 400000
     )
     port map (
-      clk_logic_i => clk_logic_s,
-      rst_ni      => rst_n_s,
+      clk_logic_i    => clk_logic_s,
+      clk_logic_90_i => clk_logic_90_s,
+      rst_ni         => rst_n_s,
 
       hdr_in_rd_data_i     => ph_hdr_in_rd_data_s,
       hdr_in_rd_en_o       => ph_hdr_in_rd_en_s,
@@ -210,10 +212,8 @@ begin
       ctrl_pgdown_ni => pgdown_n_s,
       ctrl_draw_ni   => draw_n_s,
 
-      header_i      => ph_hdr_in_rd_data_s,
-      header_req_i  => ph_hdr_in_rd_en_s,
-      payload_i     => ph_payload_in_rd_data_s,
-      payload_req_i => ph_payload_in_rd_en_s,
+      header_i     => ph_hdr_in_rd_data_s,
+      header_req_i => ph_hdr_in_rd_en_s,
 
       display_sda_io => sda_s,
       display_scl_io => scl_s,
@@ -247,10 +247,8 @@ begin
       rdata_rd_en_o        => fs_rdata_rd_en_s,
       rdata_empty_i        => fs_rdata_empty_s,
 
-      ph_hdr_in_rd_data_i     => ph_hdr_in_rd_data_s,
-      ph_hdr_in_rd_en_i       => ph_hdr_in_rd_en_s,
-      ph_payload_in_rd_data_i => ph_payload_in_rd_data_s,
-      ph_payload_in_rd_en_i   => ph_payload_in_rd_en_s,
+      ph_hdr_in_rd_data_i => ph_hdr_in_rd_data_s,
+      ph_hdr_in_rd_en_i   => ph_hdr_in_rd_en_s,
 
       display_load_i => display_load_s,
       display_cmd_i  => display_cmd_s,
