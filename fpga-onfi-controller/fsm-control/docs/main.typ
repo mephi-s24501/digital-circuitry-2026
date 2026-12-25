@@ -71,7 +71,7 @@ ONFI FSM and Control — модуль управления на основе к�
 [Идентификатор запроса],
 [#text(font: "Consolas", size: 0.85em)[\[33:24\]]],
 [#text(font: "Consolas", size: 0.85em)[LENGTH]],
-[Длина данных операции в байтах, 0…1023],
+[Код длины данных операции (см. раздел 1.5)],
 [#text(font: "Consolas", size: 0.85em)[\[63:34\]]],
 [#text(font: "Consolas", size: 0.85em)[RSV]],
 [Нули в запросе],
@@ -103,48 +103,62 @@ ONFI FSM and Control — модуль управления на основе к�
 ]
 #set par(first-line-indent: (amount: 1.5cm, all: true))
 
-=== Данные записи и условия приёма
+=== Данные записи и условия приёма <request-checks>
 
-В очередях Avalon-ST байт с номером #text(font: "Consolas", size: 0.85em)[k] внутри 64-битного слова занимает #text(font: "Consolas", size: 0.85em)[\[8k+7:8k\]]. Полезная нагрузка каждого пакета начинается с младшего байта нового слова. Неиспользуемые старшие байты последнего слова игнорируются при приёме и заполняются нулями при формировании.
+*Пакет.* Хост отмечает начало пакета сигналом SOP, конец сигналом EOP. Только для Page Program, Change Write Column и Set Features хост передаёт данные записи после заголовка. `LENGTH` задаёт число байтов, а `words(LENGTH)` определяет число 64-битных слов с округлением вверх.
 
-Хост выставляет SOP, признак начала пакета, на первом слове и EOP, признак конца пакета, на последнем. Список допустимых кодов и направления передачи данных указаны в следующем подразделе. Для команд с входными данными хост гарантирует ровно `words(LENGTH)` слов нагрузки, остальные команды передаются без нагрузки. Slave использует эту гарантию при записи в `REQ_HDR` и `REQ_WDATA`. Граница записи определяется исходным 10-битным полем `LENGTH`, даже если длина недопустима для команды или больше `MAX_DATA_BYTES_G`.
+Нагрузка начинается с младшего байта нового слова. Байт `k` занимает биты `[8k+7:8k]`, где `k = 0…7`. Неиспользуемые старшие байты FSM игнорирует на входе и обнуляет на выходе.
 
-FSM проверяет нули в `RSV` слова `WORD_0`, предел `MAX_DATA_BYTES_G`, адрес, длину и их сочетание для каждой команды.
+*Заголовок.* Slave проверяет `OPCODE` до передачи заголовка в `REQ_HDR`. FSM декодирует команду из `WORD_0`. При ненулевом `RSV` она фиксирует `FSM_ERR_REQUEST_RSV_C`. Иначе после чтения `WORD_1` FSM вызывает `check_parameters`. Функция возвращает код первой найденной ошибки или признак успеха.
 
-Результаты `check_parameters`:
+#block(breakable: false)[
+  #set par(first-line-indent: 0pt, leading: 0.45em, justify: false)
+  #set text(size: 10pt)
+  #table(
+    columns: (1fr, 59mm),
+    inset: (x: 4pt, y: 3pt),
+    align: left + horizon,
+    table.header([*Условия в порядке проверки*], [*Результат `check_parameters`*]),
+    [`LENGTH > MAX_DATA_BYTES_G` (общий предел)], [`FSM_ERR_REQUEST_LEN_C`],
+    [Адрес не соответствует команде], [`FSM_ERR_REQUEST_ADDR_C`],
+    [Длина недопустима для команды по этому адресу], [`FSM_ERR_REQUEST_LEN_C`],
+    [Change Write Column (`85h`) с допустимыми полями. Интерфейс задаёт только завершённый Page Program.], [`FSM_ERR_NO_OPEN_PROGRAM_C`],
+    [Остальные команды с допустимыми полями], [`FSM_RESULT_SUCCESS_C`],
+  )
+]
 
-#table(columns: (78mm, 1fr), inset: 4pt, [Константа], [Значение проверки], [`FSM_RESULT_SUCCESS_C`], [Параметры допустимы], [`FSM_ERR_REQUEST_ADDR_C`], [Адрес недопустим], [`FSM_ERR_REQUEST_LEN_C`], [Длина недопустима], [`FSM_ERR_NO_OPEN_PROGRAM_C`], [Change Write Column не выполняется как отдельная операция])
+*Адрес и длина.* Логическое устройство NAND (LUN) содержит `lun_pages` страниц по `page_bytes` байт. `ROW` задаёт номер страницы, `COLUMN` указывает смещение байта в ней.
 
-Численные значения приведены в разделе «Ошибки».
+#block(breakable: false)[
+  #set par(first-line-indent: 0pt, leading: 0.45em, justify: false)
+  #set text(size: 10pt)
+  #table(
+    columns: (43mm, 58mm, 1fr),
+    inset: (x: 4pt, y: 3pt),
+    align: left + horizon,
+    table.header([*Команда*], [*Условие для адреса*], [*`LENGTH`, байт*]),
+    [Read, Page Program], [`ROW < lun_pages`], [`1 ≤ LENGTH ≤ page_bytes − COLUMN`],
+    [Change Read Column, Change Write Column], [`ADDRESS < page_bytes`], [`1 ≤ LENGTH ≤ page_bytes − ADDRESS`],
+    [Block Erase], [`ROW < lun_pages`, `ROW` указывает на первую страницу блока, `COLUMN = 0`], [`0`],
+    [Read ID], [`ADDRESS = 00h`], [`2`],
+    [Read ID], [`ADDRESS = 20h`], [`4`],
+    [Read Parameter Page], [`ADDRESS = 0`], [`256` или `768`],
+    [Reset], [`ADDRESS = 0`], [`0`],
+    [Read Status], [`ADDRESS = 0`], [`1`],
+    [Set Features, Get Features], [`ADDRESS = 1`], [`4`],
+  )
+]
 
-Функция `check_parameters` проверяет поля заголовка после проверки `RSV`. Она возвращает первую найденную ошибку. `ROW` — номер страницы в LUN, `COLUMN` — смещение байта внутри страницы, `page_bytes` — размер страницы в байтах, `lun_pages` — число страниц в LUN. Общий предел для всех команд: `LENGTH` не больше `MAX_DATA_BYTES_G`.
+*Приём записи.* При допустимом заголовке FSM переносит данные из `REQ_WDATA` в буфер `write_buffer_r` в ПЛИС. Если байты Set Features после применения масок не совпадают с образцом из раздела «Команды», FSM фиксирует `FSM_ERR_REQUEST_DATA_C`.
 
-Проверки по командам:
+*Отказ по заголовку записи.* FSM вычитывает из `REQ_WDATA` и отбрасывает ровно `words(LENGTH)` слов по исходной длине, даже если она недопустима. FSM не записывает их в `write_buffer_r` и не передаёт в PHY ни данные, ни дескриптор.
 
-- Read и Page Program: `ROW < lun_pages`, `LENGTH > 0`, `COLUMN + LENGTH ≤ page_bytes`.
-
-- Change Read Column и Change Write Column: `ADDRESS < page_bytes`, `LENGTH > 0`, `ADDRESS + LENGTH ≤ page_bytes`. При корректных полях Change Write Column всё равно отклоняется с кодом `FSM_ERR_NO_OPEN_PROGRAM_C`.
-
-- Block Erase: `ROW < lun_pages`, `COLUMN = 0`, `ROW` указывает на первую страницу блока; `LENGTH = 0`.
-
-- Read ID: адрес `00h` при длине 2 байта или адрес `20h` при длине 4 байта.
-
-- Read Parameter Page: адрес 0, длина 256 или 768 байт.
-
-- Reset: адрес 0, длина 0. Read Status: адрес 0, длина 1 байт.
-
-- Set Features и Get Features: адрес 1, длина 4 байта.
-
-При нарушении общего предела или допустимой длины возвращается `FSM_ERR_REQUEST_LEN_C`, при недопустимом адресе — `FSM_ERR_REQUEST_ADDR_C`. Slave проверяет допустимость `OPCODE` до передачи заголовка FSM.
-
-Для допустимой операции записи FSM переносит данные из `REQ_WDATA` во внутренний буфер записи `write_buffer_r` в ПЛИС. Буфер временно хранит байты перед отправкой в PHY. Внешняя NAND — энергонезависимая флеш-память, куда PHY передаёт эти байты при выполнении команды записи.
-
-Если FSM отклоняет заголовок записи, она вычитывает из `REQ_WDATA` и отбрасывает `words(LENGTH)` слов. Поле `LENGTH` задаёт число байтов, поэтому FSM делит его значение на восемь и округляет результат вверх. Так очередь освобождается от данных отклонённого пакета, а следующий запрос получает свои данные. FSM пропускает запись в `write_buffer_r` и возвращает ошибку, не отправляя дескриптор в `HDR_IN` и данные в `PAYLOAD_IN`.
+*Ответ при отказе.* Заголовок ответа содержит `RESULT = FSM_RESULT_ERROR_C` и код причины в поле `ERROR_CODE` (см. раздел «Ошибки»). Нагрузки в ответе нет.
 
 #pagebreak(weak: true)
 === Команды
 
-Поле `OPCODE` содержит однобайтовый код команды. Суффикс `h` означает шестнадцатеричную запись. Поле `ADDRESS` задаёт место в памяти или выбирает набор настроек. `LENGTH` задаёт число байтов. В столбце «Данные» входом названы байты от хоста, выходом — байты для хоста. Прочерк означает, что отдельных данных нет. Заголовок ответа с результатом операции передаётся и при прочерке.
+Поле `OPCODE` содержит однобайтовый код команды. Поле `ADDRESS` задаёт место в памяти или выбирает набор настроек. `LENGTH` задаёт число байтов.
 
 #set par(first-line-indent: 0pt)
 #block(breakable: false)[
@@ -163,7 +177,7 @@ FSM проверяет нули в `RSV` слова `WORD_0`, предел `MAX_
   [`FFh`], [Reset], [Сбрасывает NAND и возвращает обмен в исходный асинхронный режим. Нужна при запуске и восстановлении после некоторых ошибок.], [Адрес 0. Длина 0.], [—],
   [`70h`], [Read Status], [Показывает, готова ли NAND к следующей команде и завершилась ли последняя операция записи или стирания с ошибкой.], [Адрес 0. Длина 1 байт.], [Выход — 1 байт статуса.],
   [`05h`], [Change Read Column], [Читает другой участок той же страницы, которую NAND уже подготовила предыдущим чтением.], [Смещение в открытой странице. От 1 байта до её конца.], [Выход — `LENGTH` байт.],
-  [`85h`], [Change Write Column], [Задаёт новую позицию записи в уже начатой операции программирования.], [Смещение в странице. От 1 байта до её конца. Требуется незавершённое программирование.], [Вход — `LENGTH` байт. При допустимых параметрах FSM возвращает `FSM_ERR_NO_OPEN_PROGRAM_C`.],
+  [`85h`], [Change Write Column], [Задаёт новую позицию записи в уже начатой операции программирования.], [Смещение в странице. От 1 байта до её конца.], [Вход — `LENGTH` байт. FSM отклоняет запрос и отбрасывает данные.],
   [`EFh`], [Set Features], [Задаёт режим обмена с NAND. В проекте переключает интерфейс в синхронный режим 5.], [`ADDRESS = 01h`. Длина 4 байта.], [Вход — `15h 00h 00h 00h`.],
   [`EEh`], [Get Features], [Читает настройки интерфейса NAND, чтобы хост мог проверить выбранный режим.], [`ADDRESS = 01h`. Длина 4 байта.], [Выход — 4 байта.],
 )
@@ -172,96 +186,134 @@ FSM проверяет нули в `RSV` слова `WORD_0`, предел `MAX_
 #set par(first-line-indent: (amount: 1.5cm, all: true))
 
 #block(breakable: false)[
-  Байты Page Program могут принимать любые значения. Для Set Features FSM сравнивает четыре младших байта нагрузки после применения масок с последовательностью из таблицы. Старшие байты слова игнорируются. При ошибке в этих данных слово уже принято. При отказе по состоянию или режиму нагрузка также уже вычитана.
+  *Page Program* (`80h`) принимает любые байты. Второй код операции, Program Execute (`10h`), запускает запись в NAND после передачи данных в той же транзакции.
+
+  *Change Write Column* (`85h`) требует незавершённого программирования. Поэтому даже при допустимых параметрах FSM возвращает `FSM_ERR_NO_OPEN_PROGRAM_C`.
+
+  *Read* при успехе устанавливает признак открытой страницы.
+
+  *Change Read Column* требует этого признака и сохраняет его при успехе. FSM снимает признак при сбросе, после выполнения другой команды или при ошибке PHY, требующей восстановления.
 ]
 
-Например, чтобы прочитать восемь байтов с адреса `2048`, хост передаёт `OPCODE = 00h`, `ADDRESS = 2048`, `LENGTH = 8` и выбранный им `ID`. Запрос содержит два слова заголовка. При успешном чтении хост получает заголовок с тем же `ID` и восемь запрошенных байтов.
-
-Avalon-ST Slave проверяет `OPCODE` по списку команд из таблицы и записывает в `REQ_HDR` только заголовки с допустимым кодом. FSM использует этот код, чтобы выбрать операцию и проверить её параметры.
-
-Change Read Column использует страницу, оставленную открытой последней успешно выполненной командой Read или Change Read Column. FSM проверяет смещение и длину по геометрии. FSM хранит признак открытой страницы, сбрасывает его при сбросе, после выполнения команды другого типа или при ошибке PHY, требующей восстановления. При отсутствии открытой страницы FSM возвращает `FSM_ERR_NO_OPEN_PAGE_C` сразу, сохраняя порядок выполнения запросов.
-
-Коды в таблице соответствуют #text(font: "Consolas", size: 0.85em)[command\_to\_internal\_id] в #text(font: "Consolas", size: 0.85em)[Onfi\_Pkg.vhd], включая добавленный идентификатор Read Status #text(font: "Consolas", size: 0.85em)[70h]. Page Program завершает последовательность командой NAND #text(font: "Consolas", size: 0.85em)[10h] в той же транзакции. Для Change Write Column `85h` нужна отдельная последовательность открытия программирования, передачи фрагментов и подтверждения. Интерфейс проекта пока задаёт только завершённый Page Program. Поэтому FSM должна распознавать `85h`, проверять параметры и вычитывать всю нагрузку с ошибкой. Для допустимых параметров код ошибки `FSM_ERR_NO_OPEN_PROGRAM_C`. Команда `85h` при этом не отправляется.
+#block(width: 100%, breakable: false)[
+  #set par(first-line-indent: 0pt, leading: 0.4em, justify: false)
+  #set text(size: 11pt)
+  #align(center)[*Код `OPCODE` и имя команды в пакете `Onfi_Pkg.vhd`*]
+  #align(center)[
+    #table(
+      columns: (27mm, 75mm),
+      inset: (x: 5pt, y: 3pt),
+      align: (center, left),
+      table.header([*`OPCODE`*], [*Имя команды в VHDL*]),
+      [`00h`], [`ONFI_READ`],
+      [`05h`], [`ONFI_CHANGE_READ_COLUMN`],
+      [`60h`], [`ONFI_BLOCK_ERASE`],
+      [`70h`], [`ONFI_READ_STATUS`],
+      [`80h`], [`ONFI_PAGE_PROGRAM`],
+      [`85h`], [`ONFI_CHANGE_WRITE_COLUMN`],
+      [`90h`], [`ONFI_READ_ID`],
+      [`ECh`], [`ONFI_READ_PARAMETER_PAGE`],
+      [`EEh`], [`ONFI_GET_FEATURES`],
+      [`EFh`], [`ONFI_SET_FEATURES`],
+      [`FFh`], [`ONFI_RESET`],
+    )
+  ]
+]
 
 === Асинхронный и source-synchronous режимы
 
-При общем сбросе FSM и PHY переходят в асинхронный timing mode 0. Готовность NAND в этом режиме подтверждает стартовый Reset, описанный в разделе «Сброс». В рабочем режиме этап обмена обновляет режим по успешному #text(font: "Consolas", size: 0.85em)[HDR\_OUT]: Set Features с #text(font: "Consolas", size: 0.85em)[FA = 01h] и данными #text(font: "Consolas", size: 0.85em)[15h 00h 00h 00h] подтверждает переход в source-synchronous timing mode 5, Reset подтверждает возврат в асинхронный timing mode 0. Таймаут и ошибка контракта включают обычное восстановление. Режим проверяется при выдаче запроса в PHY после завершения предыдущей команды, в том числе для запросов, подготовленных параллельно с переходом.
+#let fields(widths, ..cells) = block(breakable: false, width: 100%, above: 8pt, below: 8pt)[
+  #set par(first-line-indent: 0pt, leading: 0.4em, justify: false)
+  #set text(size: 10pt)
+  #table(
+    columns: widths,
+    align: left + horizon,
+    stroke: 0.55pt,
+    inset: (x: 4pt, y: 3.5pt),
+    fill: (_, y) => if y == 0 { rgb("e8edf2") },
+    ..cells,
+  )
+]
 
-В source-synchronous режиме Read, Page Program и Change Read Column требуют чётного байтового столбца и чётной длины данных. Для этих команд #text(font: "Consolas", size: 0.85em)[LENGTH] совпадает с физической длиной передачи, согласованного дополнения нечётной длины в интерфейсе PHY нет. Read Parameter Page передаётся обычным DDR, обе поддерживаемые длины (256 и 768) чётные. Block Erase и Reset не передают данные, а адрес строки Block Erase может иметь любое значение, допустимое для начала блока.
+FSM обновляет режим после успешного ответа PHY.
 
-Read ID, Get Features, Set Features и Read Status используют Repeat Bytes в source-synchronous режиме. PHY удваивает каждый байт на проводе и возвращает одну копию прочитанного байта в FIFO. #text(font: "Consolas", size: 0.85em)[DATA\_LEN] и #text(font: "Consolas", size: 0.85em)[BYTE\_CNT] остаются логическими длинами, включая один байт явного и внутреннего Read Status. Селекторы Read ID и Features не являются столбцом страницы. Перед отправкой Reset #text(font: "Consolas", size: 0.85em)[FFh] из source-synchronous режима PHY должен переключить интерфейс хоста в асинхронный timing mode 0. Команда Synchronous Reset #text(font: "Consolas", size: 0.85em)[FCh] остаётся вне набора проекта. См. ONFI 2.0, разделы 4.1, 4.1.3, 4.1.4 и 5.3 (../../../docs/specifications/onfi\_2\_0\_gold.pdf\#page=44).
+#fields((1fr, 1.65fr),
+  table.header([*Режим проекта*], [*Условие перехода*]),
+  [0, асинхронный], [Общий сброс или Reset (`FFh`) #link("https://raw.githubusercontent.com/mephi-s24501/digital-circuitry-2026/b38544b42c696151c5a8ef93f8b3fdc8ff9c53c7/docs/specifications/onfi_2_0_gold.pdf#page=136")[\[1, с. 131\]]],
+  [5, синхронный], [Set Features (`EFh`), адрес `01h`, данные `15h 00h 00h 00h`],
+)
 
-PHY хранит текущий режим и определяет переход по команде Set Features и текущему режиму. FSM передаёт только указанный выше вариант Set Features: в асинхронном режиме он переводит интерфейс в source-synchronous mode 5, а повторная команда в source-synchronous режиме не меняет режим. PHY по-прежнему передаёт параметры команды в NAND.
+*Проверка в режиме 5.* Перед выдачей запроса в PHY FSM проверяет чётность `LENGTH` и смещения. Для Read и Page Program смещение задаёт `COLUMN`, для Change Read Column его задаёт `ADDRESS`. При нечётной длине или смещении FSM возвращает `FSM_ERR_REQUEST_DDR_C` без обращения к PHY.
 
-PHY подтверждает переход только после выполнения процедуры ONFI и готовности NAND к следующей команде. После неопределённого результата смены режима действуют правила восстановления FSM. Профиль NAND для Set Features должен поддерживать source-synchronous timing mode 5.
-
-Для Page Program, Change Write Column и Set Features FSM применяет #text(font: "Consolas", size: 0.85em)[FIRST\_MASK] через побитовое AND к первому байту, а #text(font: "Consolas", size: 0.85em)[LAST\_MASK] — к последнему действительному байту. При #text(font: "Consolas", size: 0.85em)[LENGTH = 1] обе маски применяются к одному байту. Slave проверяет допустимость масок до передачи запроса в FSM; на своём интерфейсе FIFO FSM выполняет побитовое AND для любого значения. Маски не влияют на #text(font: "Consolas", size: 0.85em)[LENGTH] и число слов FIFO. Команды без входной нагрузки игнорируют обе маски. Порядок байтов сохраняется; неиспользуемые байты не передаются в PHY.
-
-В ответе Master #text(font: "Consolas", size: 0.85em)[FIRST\_MASK] и #text(font: "Consolas", size: 0.85em)[LAST\_MASK] остаются побитными масками крайних байтов; FSM выставляет обе в #text(font: "Consolas", size: 0.85em)[FFh]. Маски запроса в ответ не копируются.
+*Маски записи.* В обоих режимах `FIRST_MASK` действует на первый байт данных, а `LAST_MASK` на последний. Нулевой бит маски обнуляет соответствующий бит данных. При `LENGTH = 1` обе маски действуют на один байт.
 
 #pagebreak(weak: true)
 == Параметры и преобразование адреса
 
-#set par(first-line-indent: 0pt)
-#text(size: 9pt)[
-#table(columns: (1fr, 1fr, 1fr,), inset: 4pt,
-[Generic],
-[Допустимое значение],
-[Назначение],
-[#text(font: "Consolas", size: 0.85em)[ENABLE\_READ\_PARAM\_PAGE\_G]],
-[true по умолчанию],
-[При true FSM определяет геометрию через Parameter Page после Reset],
-[#text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES\_G], #text(font: "Consolas", size: 0.85em)[PAGES\_PER\_BLOCK\_G], #text(font: "Consolas", size: 0.85em)[BLOCKS\_PER\_LUN\_G], #text(font: "Consolas", size: 0.85em)[COL\_CYCLES\_G], #text(font: "Consolas", size: 0.85em)[ROW\_CYCLES\_G]],
-[задаются при подключении],
-[Фиксированный профиль текущей NAND при ENABLE\_READ\_PARAM\_PAGE\_G = false],
-[#text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G]],
-[768…1023, задаётся при подключении],
-[Максимальная нагрузка запроса или ответа],
-[#text(font: "Consolas", size: 0.85em)[HDR\_OUT\_WAIT\_CYCLES\_G]],
-[Положительное, задаёт интеграция],
-[Предельное число тактов #text(font: "Consolas", size: 0.85em)[clk\_i] ожидания #text(font: "Consolas", size: 0.85em)[HDR\_OUT] после записи #text(font: "Consolas", size: 0.85em)[HDR\_IN]],
-[#text(font: "Consolas", size: 0.85em)[RDATA\_WAIT\_CYCLES\_G]],
-[Положительное, задаёт интеграция],
-[Предельное число подряд идущих тактов #text(font: "Consolas", size: 0.85em)[clk\_i] без принятого слова #text(font: "Consolas", size: 0.85em)[RDATA] при ожидании данных по полученному #text(font: "Consolas", size: 0.85em)[HDR\_OUT]],
-)
+#block(breakable: false, width: 100%)[
+  #set par(first-line-indent: 0pt, leading: 0.36em, justify: false)
+  #set text(size: 9.5pt)
+  #table(
+    columns: (1.11fr, 0.96fr, 1.33fr),
+    inset: (x: 4pt, y: 3.5pt),
+    align: left + horizon,
+    stroke: 0.55pt,
+    fill: (_, y) => if y == 0 { rgb("e8edf2") },
+    table.header([*Generic*], [*Допустимое значение*], [*Назначение*]),
+    [#text(font: "Consolas", size: 0.85em)[ENABLE\_READ\_PARAM\_PAGE\_G]],
+    [true по умолчанию],
+    [При true FSM определяет геометрию через Parameter Page после Reset],
+    [#text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES\_G], #text(font: "Consolas", size: 0.85em)[PAGES\_PER\_BLOCK\_G], #text(font: "Consolas", size: 0.85em)[BLOCKS\_PER\_LUN\_G], #text(font: "Consolas", size: 0.85em)[COL\_CYCLES\_G], #text(font: "Consolas", size: 0.85em)[ROW\_CYCLES\_G]],
+    [задаются при подключении],
+    [Фиксированный профиль текущей NAND при ENABLE\_READ\_PARAM\_PAGE\_G = false],
+    [#text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G]],
+    [768…1024, задаётся при подключении],
+    [Максимальная нагрузка запроса или ответа],
+    [#text(font: "Consolas", size: 0.85em)[HDR\_OUT\_WAIT\_CYCLES\_G]],
+    [Положительное, задаёт интеграция],
+    [Предельное число тактов #text(font: "Consolas", size: 0.85em)[clk\_i] ожидания #text(font: "Consolas", size: 0.85em)[HDR\_OUT] после записи #text(font: "Consolas", size: 0.85em)[HDR\_IN]],
+    [#text(font: "Consolas", size: 0.85em)[RDATA\_WAIT\_CYCLES\_G]],
+    [Положительное, задаёт интеграция],
+    [Предельное число подряд идущих тактов #text(font: "Consolas", size: 0.85em)[clk\_i] без принятого слова #text(font: "Consolas", size: 0.85em)[RDATA] при ожидании данных по полученному #text(font: "Consolas", size: 0.85em)[HDR\_OUT]],
+  )
 ]
-#set par(first-line-indent: (amount: 1.5cm, all: true))
 
-При включённом чтении Parameter Page FSM проверяет сигнатуру #text(font: "Consolas", size: 0.85em)[ONFI] и CRC каждой из трёх
-256-байтных копий Parameter Page. Используется первая копия, прошедшая
-проверки целостности и поддерживаемой геометрии. CRC-16 вычисляется по байтам
-0–253 с начальным значением #text(font: "Consolas", size: 0.85em)[4F4Eh] и полиномом #text(font: "Consolas", size: 0.85em)[8005h], результат сравнивается
-с байтами 254–255. Из выбранной копии сохраняются число байтов
-страницы, страниц в блоке, блоков в LUN, а также число адресных циклов COLUMN и
-ROW. Все числа из страницы собираются младшим байтом первым. Используется LUN 0.
+*Кодирование длины.* Коды `LENGTH` от 1 до 1023 равны числу байтов. Код `0` означает 1024 байта для операций с данными и 0 байтов для Reset, Block Erase и ответов без данных. В формулах `LENGTH` обозначает длину в байтах.
 
-Поддерживаются страницы от 512 до 65536 байтов и число страниц в блоке от 32,
-оба значения — степени двойки. Число блоков и LUN должно быть ненулевым;
-COLUMN и ROW используют по 1–4 байта; число циклов должно вмещать геометрию. При фиксированной геометрии также проверяются размер страницы, число страниц в блоке и вместимость адреса. Геометрия должна помещаться в
-адресные циклы и 48-битный линейный адрес. Значения вне этого профиля, включая
-допустимое ONFI число страниц в блоке не степень двойки, отклоняются.
+*Структура каждой копии Parameter Page* (256 байт) #link("https://raw.githubusercontent.com/mephi-s24501/digital-circuitry-2026/b38544b42c696151c5a8ef93f8b3fdc8ff9c53c7/docs/specifications/onfi_2_0_gold.pdf#page=110")[\[1, с. 105\]]
+
+#fields((1.6fr, 1fr),
+  table.header([*Байты 0–253*], [*Байты 254–255*]),
+  [Данные Parameter Page], [CRC-16 по байтам 0–253],
+)
+
+При чтении Parameter Page FSM проверяет сигнатуру `ONFI` и CRC-16 каждой из трёх копий (начальное значение `4F4Eh`, полином `8005h`). FSM выбирает первую копию, прошедшую обе проверки и содержащую поддерживаемую геометрию.
+
+FSM читает числа с младшего байта и сохраняет размер страницы в байтах, число страниц в блоке, блоков в LUN и адресных циклов COLUMN и ROW. Используется LUN 0.
+
+FSM принимает только степени двойки для размера страницы (512…65536 байтов) и числа страниц в блоке (от 32), даже если ONFI допускает иные значения. Число блоков и число LUN положительны. Для COLUMN и ROW отводится по 1–4 байта. Адрес должен помещаться в заданное число циклов. При 48-битной адресации размер основной области LUN не превышает $2^48$ байт. При фиксированной геометрии FSM также проверяет размер страницы, число страниц в блоке и вместимость адреса.
 
 === Преобразование линейного адреса в адрес NAND
 
-Для Read, Page Program и Block Erase поле #text(font: "Consolas", size: 0.85em)[ADDRESS] задаёт байтовое смещение от начала основной области LUN. FSM преобразует его в номер страницы #text(font: "Consolas", size: 0.85em)[ROW] и смещение байта внутри страницы #text(font: "Consolas", size: 0.85em)[COLUMN]:
+FSM делит линейный адрес `ADDRESS` на размер страницы в байтах. Частное задаёт номер страницы `ROW`, остаток задаёт смещение `COLUMN`. Условия допустимости адреса и длины приведены в разделе #ref(<request-checks>, supplement: none).
 
-#block(width: 100%, breakable: true)[
-#set text(size: 8pt)
-```text
-ROW    = ADDRESS div PAGE_DATA_BYTES
-COLUMN = ADDRESS mod PAGE_DATA_BYTES
-```
-]
+#fields((1.36fr, 1.63fr, 1.82fr),
+  table.header([*Команда*], [*Поле `ADDRESS`*], [*Байты `ADDR` в порядке передачи*]),
+  [Read, Page Program], [Смещение от начала основной области LUN], [`COLUMN`, затем `ROW`],
+  [Block Erase], [Адрес начала блока], [Только `ROW` первой страницы блока],
+  [Change Read Column], [Смещение в открытой странице], [Только `COLUMN`],
+  [Read ID, Set Features, Get Features], [Селектор], [Один байт селектора],
+)
 
-Для Read и Page Program FSM записывает в поле #text(font: "Consolas", size: 0.85em)[ADDR] #text(font: "Consolas", size: 0.85em)[COL\_CYCLES] байтов #text(font: "Consolas", size: 0.85em)[COLUMN], затем #text(font: "Consolas", size: 0.85em)[ROW\_CYCLES] байтов #text(font: "Consolas", size: 0.85em)[ROW]. В каждом поле первым идёт младший байт: например, при двух байтах #text(font: "Consolas", size: 0.85em)[COLUMN] и трёх байтах #text(font: "Consolas", size: 0.85em)[ROW] порядок такой: #text(font: "Consolas", size: 0.85em)[COLUMN\[7:0\]], #text(font: "Consolas", size: 0.85em)[COLUMN\[15:8\]], #text(font: "Consolas", size: 0.85em)[ROW\[7:0\]], #text(font: "Consolas", size: 0.85em)[ROW\[15:8\]], #text(font: "Consolas", size: 0.85em)[ROW\[23:16\]]. Первый байт занимает #text(font: "Consolas", size: 0.85em)[\[7:0\]] поля #text(font: "Consolas", size: 0.85em)[ADDR]. Данные Page Program передаются отдельно в #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN].
+Число байтов `COLUMN` и `ROW` задают `COL_CYCLES` и `ROW_CYCLES` соответственно. Каждое поле начинается с младшего байта. Первый байт адреса занимает биты `ADDR[7:0]`.
 
-Block Erase принимает линейный адрес начала блока. FSM вычисляет для него #text(font: "Consolas", size: 0.85em)[ROW] первой страницы блока и передаёт только байты #text(font: "Consolas", size: 0.85em)[ROW], начиная с младшего; #text(font: "Consolas", size: 0.85em)[COLUMN] не передаётся. Для Change Read Column поле #text(font: "Consolas", size: 0.85em)[ADDRESS] уже задаёт смещение в открытой странице: FSM передаёт его как #text(font: "Consolas", size: 0.85em)[COLUMN] без #text(font: "Consolas", size: 0.85em)[ROW]. Адреса Read ID и Features являются селекторами, а не линейными адресами памяти.
+*#link(<page-program>)[Пример Page Program].* При размере страницы 2048 байт адресу `00012345h` соответствуют `COLUMN = 0345h` и `ROW = 000024h`. Данные записи передаются отдельно в `PAYLOAD_IN`.
 
-Пример преобразования и упаковки Page Program приведён в разделе @page-program.
-
-Для Read, Page Program и Block Erase FSM допускает только адреса основной области LUN. Для Read и Page Program она проверяет #text(font: "Consolas", size: 0.85em)[1 \<= LENGTH] и #text(font: "Consolas", size: 0.85em)[LENGTH \<= PAGE\_DATA\_BYTES - (ADDRESS mod PAGE\_DATA\_BYTES)]. Для Block Erase FSM проверяет, что #text(font: "Consolas", size: 0.85em)[ADDRESS] кратен #text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES \* PAGES\_PER\_BLOCK]. Для Change Read Column FSM проверяет #text(font: "Consolas", size: 0.85em)[ADDRESS \< PAGE\_DATA\_BYTES] и #text(font: "Consolas", size: 0.85em)[1 \<= LENGTH \<= PAGE\_DATA\_BYTES - ADDRESS]. Общий предел нагрузки равен #text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G].
-
-При настройке проекта диапазоны #text(font: "Consolas", size: 0.85em)[column] и #text(font: "Consolas", size: 0.85em)[row] должны целиком помещаться в указанные адресные циклы. Линейный адрес занимает 48 бит; допустимый диапазон определяется геометрией NAND, полученной из Parameter Page. Текущая реализация контроллера поддерживает размер основной области LUN не более 2\*\*48 байт.
+#fields((1.5fr, 1fr, 1fr, 1fr, 1fr, 1fr),
+  table.header([*Биты `ADDR`*], [*`[7:0]`*], [*`[15:8]`*], [*`[23:16]`*], [*`[31:24]`*], [*`[39:32]`*]),
+  [Поле], [`COLUMN`], [`COLUMN`], [`ROW`], [`ROW`], [`ROW`],
+  [Значение], [`45h`], [`03h`], [`24h`], [`00h`], [`00h`],
+)
 
 == Интерфейс ONFI PHY
 
@@ -306,6 +358,7 @@ Block Erase принимает линейный адрес начала блок
 ]
 #set par(first-line-indent: (amount: 1.5cm, all: true))
 
+#block(breakable: false)[
 #set par(first-line-indent: 0pt)
 #text(size: 9pt)[
 #table(columns: (1.55fr, 0.65fr, 0.65fr, 0.9fr, 0.9fr, 0.9fr, 1fr, 1.45fr,), inset: 4pt,
@@ -401,9 +454,10 @@ table.header(
 [—],
 )
 ]
+]
 #set par(first-line-indent: (amount: 1.5cm, all: true))
 
-Для многоразрядных COLUMN и ROW младший байт идёт первым. В поле #text(font: "Consolas", size: 0.85em)[ADDR] помещается до восьми адресных байтов, остальные байты поля равны нулю. В #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] идут только данные записи. В последнем слове используются младшие байты, старшие заполняются нулями. PHY сам выдаёт команды и обрабатывает Repeat Bytes. Для Read Parameter Page FSM задаёт #text(font: "Consolas", size: 0.85em)[COL\_CNT = 0] и #text(font: "Consolas", size: 0.85em)[ROW\_CNT = 0] и оставляет #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] пустым. PHY выдаёт на шину NAND команду #text(font: "Consolas", size: 0.85em)[ECh], затем сам выполняет адресный цикл с байтом #text(font: "Consolas", size: 0.85em)[00h] по ONFI 2.0, рисунок 49, и ждёт готовности NAND.
+Для многоразрядных COLUMN и ROW младший байт идёт первым. В поле #text(font: "Consolas", size: 0.85em)[ADDR] помещается до восьми адресных байтов, остальные байты поля равны нулю. В #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] идут только данные записи. В последнем слове используются младшие байты, старшие заполняются нулями. PHY сам выдаёт команды и обрабатывает Repeat Bytes. Для Read Parameter Page (`ECh`) FSM задаёт #text(font: "Consolas", size: 0.85em)[COL\_CNT = 0] и #text(font: "Consolas", size: 0.85em)[ROW\_CNT = 0] и оставляет #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] пустым. PHY передаёт команду в NAND, выполняет адресный цикл с байтом #text(font: "Consolas", size: 0.85em)[00h] по рисунку 49 #link("https://raw.githubusercontent.com/mephi-s24501/digital-circuitry-2026/b38544b42c696151c5a8ef93f8b3fdc8ff9c53c7/docs/specifications/onfi_2_0_gold.pdf#page=98")[\[1, с. 93\]] и ждёт готовности NAND.
 
 === Выходной дескриптор и данные
 
@@ -469,7 +523,7 @@ table.header(
 [Эхо идентификатора запроса],
 [#text(font: "Consolas", size: 0.85em)[\[33:24\]]],
 [#text(font: "Consolas", size: 0.85em)[LENGTH]],
-[Фактическая длина публикуемых данных, 0 для ответа без нагрузки],
+[Код длины данных ответа (см. раздел 1.5). Без данных код равен 0],
 [#text(font: "Consolas", size: 0.85em)[\[41:34\]]],
 [#text(font: "Consolas", size: 0.85em)[ERROR\_CODE]],
 [0 при успехе, код из таблицы ошибок в остальных случаях],
@@ -552,7 +606,7 @@ table.header(
 [Адрес вне диапазона, недопустимый селектор или адрес не выровнен на начало блока для Erase],
 [#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_LEN\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Bh]],
-[Недопустимая длина, в том числе превышение общего предела или выход за конец страницы],
+[Недопустимая длина запроса],
 [#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_DATA\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Ch]],
 [Недопустимые байты данных Set Features],
@@ -719,41 +773,100 @@ table.header([FIFO], [Слово], [Содержимое]),
 #pagebreak()
 == Временные диаграммы
 
-Временная диаграмма показывает, как меняются сигналы во время симуляции. Читайте её слева направо. По горизонтали отложено время в наносекундах. Высокий уровень соответствует `1`, низкий — `0`. У сигналов с суффиксом `_N`, например `RESET_N` и `RE_N`, активен низкий уровень.
+На стенде `tb_onfi_fsm_control` FSM читает и записывает слова FIFO на восходящем фронте такта. В таблицах указаны полные значения слов из тестов. Выбор копии Parameter Page проверяет `tb_onfi_parameter_page`.
 
-Шина объединяет несколько битов. Значения на шинах показаны в шестнадцатеричном виде без суффикса `h`. Символ `X` означает неизвестное значение. Когда передатчик отпускает шину `DQ`, она переходит в состояние `Z`, которое показано одиночной линией. Для FIFO, очереди слов, передача происходит на восходящем фронте такта с `WRITE = 1` или `READ = 1`. В Avalon-ST слово принято на восходящем фронте при одновременных `VALID = 1` и `READY = 1`. `SOP` отмечает первое слово пакета, `EOP` — последнее. Значение может оставаться на шине после передачи, поэтому считайте операции по управляющим сигналам.
-
-Кадры экспортированы из ModelSim 2020.1 по сохранённым трассам. Стенд `tb_onfi_fsm_control` подаёт контролируемые ответы PHY, в том числе ошибочные. Стенд `tb_onfi_parameter_page` проверяет выбор копии Parameter Page. Стенд `tb_fsm_phy_pins` включает RTL PHY и подаёт заранее заданные сигналы на его выводы. Модель памяти NAND в этом стенде не используется.
-
-#let timing_diagram(file, caption, notes) = block(breakable: false, above: 10pt, below: 12pt)[
-  #dozen_image(file, width: 100%, caption: caption)
-  #par(first-line-indent: 0pt)[#notes]
+#let trace(file, caption, body) = block(breakable: false, above: 16pt, below: 12pt)[
+  #set par(first-line-indent: 0pt, leading: 0.62em, spacing: 0.72em)
+  #set text(size: 11pt)
+  #dozen_image("timing/" + file + ".png", width: 100%, caption: caption)
+  #body
 ]
 
-#timing_diagram("timing/01-startup.png", [Запуск FSM и разрешение приёма запросов], [Начните с подъёма `RESET_N`. Запрос хоста уже лежит в FIFO (`HOST_FIFO_EMPTY = 0`), однако `HOST_FIFO_READ` остаётся нулём. Когда очередь в сторону PHY освобождается, импульс `PHY_HDR_WRITE` передаёт внутренний Reset `FFh`. После чтения его ответа FSM передаёт Read Parameter Page `ECh` и вычитывает данные. Только после проверки страницы около 2405 нс поднимается `STARTUP_DONE`, а FSM начинает читать запрос хоста.])
+#trace("01-startup", [Запуск FSM и разрешение приёма запросов])[
+  После снятия сброса (`RESET_N = 1`) запрос уже в очереди. FSM не читает его до завершения двух внутренних команд.
 
-#timing_diagram("timing/02-page-program.png", [Пять байтов записи и внутреннее чтение статуса], [Найдите запрос с ID `1234h`. Пока `PAYLOAD_FULL = 1`, импульса записи нагрузки нет. Затем `PAYLOAD_WRITE` передаёт `0000005544332211h` — пять полезных байтов с нулевым заполнением. Следующий импульс `PHY_HDR_WRITE` передаёт дескриптор `80h/10h`. После завершения записи FSM отправляет `70h` с тем же ID, читает статус и публикует два слова ответа. Во втором слове `00000000FFFF4000h` байт статуса равен `40h`.])
+  #fields((1.9fr, 1.4fr, 0.53fr, 0.68fr),
+    table.header([*`PHY_HDR_IN` на импульсе `PHY_HDR_WRITE`*], [*`CMD1`*], [*`ID`*], [*`DATA_LEN`*]),
+    [`00000000000000000000000000FF0000h`], [Reset `FFh`], [`0000h`], [0 байт],
+    [`00000000000000000006000000EC0000h`], [Read Parameter Page `ECh`], [`0000h`], [768 байт],
+  )
 
-#timing_diagram("timing/03-read-flow.png", [Чтение двух запросов при заполненной очереди ответа], [Сначала PHY возвращает данные запроса `ABCDh`, но заполненная очередь удерживает их в FSM (`RESP_DATA_FULL = 1`). За время паузы PHY принимает и завершает следующий запрос `4567h`. После освобождения места FSM записывает данные первого запроса. Для каждого ответа импульсы `RESP_DATA_WRITE` идут перед `RESP_HDR_WRITE`, поэтому Master получает заголовок после записи всей соответствующей нагрузки.])
+  После проверки трёх копий по 256 байт FSM поднимает `STARTUP_DONE` и начинает читать заголовок хоста (около 2405 нс).
+]
 
-#timing_diagram("timing/04a-data-timeout.png", [Таймаут данных после частичного ответа PHY], [Для ID `0002h` PHY объявляет 9 байтов, то есть два слова FIFO, но передаёт только одно. После импульса `PHY_DATA_READ` очередь остаётся пустой. Счётчик `RDATA_WAIT_COUNT` отсчитывает паузу в четыре такта, заданную в стенде. Частичный результат не публикуется. После освобождения очереди ошибок появляется `ERR_FIFO_WRITE`, а первое слово `0000021000000200h` кодирует ошибку `FSM_ERR_PHY_CONTRACT_C` для исходного ID.])
+#trace("05-parameter-page", [Выбор исправной копии Parameter Page])[
+  Импульс `DONE` отмечает конец проверки копии. В первой копии стенд исказил данные. Вторая проходит проверку CRC, и FSM устанавливает `VALID = 1`.
 
-#timing_diagram("timing/04b-header-timeout.png", [Таймаут заголовка и восстановление после общего сброса], [В начале кадра для ID `0354h` PHY успевает вернуть заголовок на последнем разрешённом такте. Для следующего запроса `0355h` очередь `PHY_HDR_OUT` остаётся пустой, и FSM выдаёт `FSM_ERR_HDR_OUT_TIMEOUT_C`. Запрос `0356h` получает `FSM_ERR_NEED_RESTART_C` без импульса записи нового дескриптора в PHY. После общего сброса повторяется стартовая инициализация. Когда `STARTUP_DONE` снова поднимается, запрос `0357h` выполняется успешно.])
+  #fields((1fr, 0.8fr, 1fr, 1.2fr),
+    table.header([*Сигнал*], [*До `START`*], [*После второй копии*], [*Значение*]),
+    [`PAGE_BYTES`], [`00000800h`], [`00004000h`], [16 384 байта в странице],
+    [`PAGES_PER_BLOCK`], [`00000040h`], [`00000200h`], [512 страниц в блоке],
+    [`BLOCKS_PER_LUN`], [`00000400h`], [`00000890h`], [2192 блока в LUN],
+  )
 
-#timing_diagram("timing/05-parameter-page.png", [Выбор исправной копии Parameter Page], [После `START` стенд подаёт три копии страницы. Каждый импульс `DONE` отмечает завершение проверки одной копии. Около 8585 нс первая копия отклоняется (`VALID = 0`). Около 9225 нс вторая проходит проверку и задаёт `PAGE_BYTES = 4000h`, то есть 16 384 байта. Импульс `DONE` для третьей копии не меняет выбранную геометрию.])
+  При третьем импульсе `DONE` выбранные параметры сохраняются.
+]
 
-#timing_diagram("timing/06-avalon-backpressure.png", [Удержание первого слова ответа Avalon-ST], [При `VALID = 1` и `READY = 0` Master удерживает первое слово `0000000000010180h` и признак `SOP = 1`. Приём происходит на первом восходящем фронте `MASTER_CLK`, на котором оба сигнала равны единице. Второе слово содержит статус `E0h` и передаётся с `EOP = 1`.])
+#pagebreak(weak: true)
+#trace("02-page-program", [Page Program и внутреннее чтение статуса])[
+  Пока `PAYLOAD_FULL = 1`, FSM ждёт. После снятия блокировки она передаёт пять байтов `11h 22h 33h 44h 55h` и только затем выдаёт дескриптор Page Program.
 
-#timing_diagram("timing/07a-async-read.png", [Асинхронное чтение с реальным PHY], [Для запроса `0102h` PHY отправляет `00h`, адрес и подтверждение `30h`. Уровень `CLE = 1` отмечает команду на `DQ`, а `ALE = 1` — байты адреса. После подтверждения стенд опускает `RB_N`, обозначая занятость, и поднимает его при готовности. Затем низкие импульсы `RE_N` задают моменты выдачи байтов на `DQ`. На Avalon-ST девять байтов появляются в двух словах `EFCDAB8967452381h` и `000000000000005Ah`. Первый байт каждого слова находится справа, в младших разрядах.])
+  #fields((0.7fr, 1.77fr, 1.78fr),
+    table.header([*Сигнал*], [*Значение на диаграмме*], [*Поля*]),
+    [`HOST_HDR`], [`FFFF000000012345h`], [Обе маски `FFh`, адрес `000000012345h`],
+    [`PAYLOAD_IN`], [`0000005544332211h`], [Биты [39:0] содержат пять байтов, старшие 24 бита равны нулю],
+    [`PHY_HDR_IN`], [`00000000000048068A000A6510801234h`], [Page Program `80h/10h`, 5 байт, `ID = 1234h`],
+    [`PHY_HDR_IN`], [`00000000000000000000020000701234h`], [Read Status `70h`, 1 байт, `ID = 1234h`],
+  )
 
-#timing_diagram("timing/07b-async-bytes.png", [Девять байтов на DQ при асинхронном чтении], [На увеличенном участке виден один байт на каждый низкий импульс `RE_N`. Читайте байты слева направо — от `81h` до `5Ah`. Между импульсами стенд отпускает шину, что соответствует состоянию `Z`.])
+  Во втором слове ответа `00000000FFFF4000h` байт `40h` задаёт статус NAND (`RDY = 1`, `FAIL = 0`), младший байт `00h` соответствует `FSM_RESULT_SUCCESS_C`.
+]
 
-#timing_diagram("timing/08-sync-switch.png", [Переход в синхронный режим и Get Features], [Хост отправляет Set Features `EFh` с ID `0103h` и параметром `15h`. FSM поднимает `SYNC_MODE` после успешного ответа PHY. Следующий запрос Get Features `EEh` с ID `0104h` выполняется в синхронном режиме. Стенд подаёт на `DQ` четыре заданных байта `3Ch`, `A5h`, `00h`, `7Eh`. Master выдаёт их упакованными в слово `000000007E00A53Ch`.])
+#trace("03-read-flow", [Два чтения при заполненной очереди ответа])[
+  При `RESP_DATA_FULL = 1` первый результат остаётся в буфере FSM. Второй запрос выполняется до освобождения очереди. Ответы выходят в порядке приёма.
 
-#timing_diagram("timing/08b-sync-bytes.png", [Четыре байта Get Features на DQ в синхронном режиме], [На этом участке верхняя линия показывает такт PHY. Каждый байт на `DQ` удерживается один полный период. Это соответствует режиму Repeat Bytes, в котором два полутакта относятся к одному логическому байту.])
+  #fields((1.38fr, 1fr, 0.7fr, 0.87fr, 0.8fr),
+    table.header([*`RESP_HDR`, первое слово*], [*`LENGTH` [33:24]*], [*`ID` [23:8]*], [*`OPCODE` [7:0]*], [*Слов данных*]),
+    [`0000000011ABCD00h`], [`11h` = 17 байт], [`ABCDh`], [Read `00h`], [3],
+    [`0000000008456700h`], [`08h` = 8 байт], [`4567h`], [Read `00h`], [1],
+  )
 
+  Для каждого запроса импульсы `RESP_DATA_WRITE` предшествуют `RESP_HDR_WRITE`. В третьем слове первого ответа полезен только младший байт `55h`.
+]
+
+#pagebreak(weak: true)
+#trace("04a-data-timeout", [Таймаут после первого слова данных])[
+  Для `ID = 0002h` PHY объявляет 9 байтов, но передаёт только одно 64-битное слово. После четырёх тактов ожидания FSM отбрасывает частичный результат.
+
+  #fields((0.87fr, 1.08fr, 2fr),
+    table.header([*Сигнал*], [*Слово*], [*Расшифровка*]),
+    [`PHY_HDR_OUT`], [`0000000000120002h`], [`BYTE_CNT [32:17] = 9`, `STATUS = 0`, `ID = 0002h`],
+    [`ERR_FIFO_DATA`], [`0000021000000200h`], [`ERROR_CODE [41:34] = 84h`, `LENGTH = 0`, `ID = 0002h`, Read `00h`],
+    [`ERR_FIFO_DATA`], [`00000000FFFF0003h`], [`RESULT [7:0] = 03h` (`FSM_RESULT_ERROR_C`)],
+  )
+
+  При `ERR_FIFO_FULL = 0` FSM публикует `FSM_ERR_PHY_CONTRACT_C`. Импульсов `RESP_DATA_WRITE` для этого запроса нет.
+]
+
+#trace("04b-header-timeout", [Таймаут заголовка и восстановление после общего сброса])[
+  Стенд задаёт предел ожидания `HDR_OUT` в 32 такта и отправляет четыре запроса Reset (`FFh`).
+
+  #fields((0.5fr, 2.2fr, 1.7fr),
+    table.header([*`ID`*], [*Событие*], [*Результат FSM*]),
+    [`0354h`], [Ответ на 32-м такте], [`FSM_RESULT_SUCCESS_C`],
+    [`0355h`], [За 32 такта ответ не получен], [`FSM_ERR_HDR_OUT_TIMEOUT_C`],
+    [`0356h`], [Запрос заблокирован до общего сброса], [`FSM_ERR_NEED_RESTART_C`],
+    [`0357h`], [После сброса и повторной инициализации], [`FSM_RESULT_SUCCESS_C`],
+  )
+
+  Для `0356h` нет импульса `PHY_HDR_WRITE`. После общего сброса FSM вновь выполняет стартовые команды и поднимает `STARTUP_DONE`.
+]
 
 #pagebreak()
 == Заключение
 
 В рамках проекта разработан модуль ONFI FSM and Control: созданы автоматы приёма запросов, обмена с PHY и публикации ответов, а также проверочные стенды. Подготовлены структурная схема, схемы состояний и временные диаграммы. На рисунке в разделе «Компиляция и синтез» показан успешный результат компиляции модуля в Quartus.
+
+== Список использованных источников
+
++ #link("https://raw.githubusercontent.com/mephi-s24501/digital-circuitry-2026/b38544b42c696151c5a8ef93f8b3fdc8ff9c53c7/docs/specifications/onfi_2_0_gold.pdf")[Open NAND Flash Interface Specification. Rev. 2.0]. [Б. м.] : ONFI Workgroup, 2008. 174 с.
