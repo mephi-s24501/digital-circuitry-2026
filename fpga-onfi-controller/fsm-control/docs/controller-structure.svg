@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1450" height="640" viewBox="0 0 1450 640" role="img" aria-labelledby="title desc">
+<title id="title">Структурная схема FPGA ONFI Controller</title>
+<desc id="desc">Пути запросов и ответов между хостом, Slave, FSM, PHY, Master и NAND через отдельные очереди FIFO.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#182b3a"/></marker></defs>
+<rect width="1450" height="640" fill="white"/>
+<rect x="113" y="60" width="1165" height="550" fill="white" stroke="#475569" stroke-width="2" stroke-dasharray="12 8"/>
+<text x="695" y="46" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" font-weight="bold" fill="#172334">FPGA ONFI Controller (ПЛИС)</text>
+<g stroke="#334155" stroke-width="2" fill="#f3f6fa">
+<rect x="148" y="125" width="170" height="150" rx="8"/>
+<rect x="148" y="355" width="170" height="205" rx="8"/>
+<rect x="620" y="132" width="180" height="432" rx="8" fill="#dbeafe" stroke="#1d4ed8"/>
+<rect x="1090" y="172" width="155" height="280" rx="8"/>
+<rect x="1300" y="228" width="135" height="145" rx="8"/>
+</g>
+<g stroke="#64748b" stroke-width="2" fill="#fff">
+<rect x="379" y="150" width="190" height="52" rx="4"/><rect x="379" y="220" width="190" height="52" rx="4"/>
+<rect x="379" y="355" width="190" height="52" rx="4"/><rect x="379" y="425" width="190" height="52" rx="4"/><rect x="379" y="495" width="190" height="52" rx="4"/>
+<rect x="150" y="291" width="168" height="52" rx="4"/>
+<rect x="853" y="144" width="190" height="52" rx="4"/><rect x="853" y="214" width="190" height="52" rx="4"/><rect x="853" y="284" width="190" height="52" rx="4"/><rect x="853" y="354" width="190" height="52" rx="4"/>
+</g>
+<g fill="none" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)">
+<path d="M17 192 H148"/><path d="M148 466 H17"/>
+<path d="M318 176 H379"/><path d="M569 176 H620"/><path d="M318 246 H379"/><path d="M569 246 H620"/>
+<path d="M620 381 H569"/><path d="M379 381 H318"/><path d="M620 451 H569"/><path d="M379 451 H318"/><path d="M620 521 H569"/><path d="M379 521 H318"/>
+<path d="M234 275 V291"/><path d="M234 343 V355"/>
+<path d="M800 170 H853"/><path d="M1043 170 H1064 V215 H1090"/>
+<path d="M800 240 H853"/><path d="M1043 240 H1090"/>
+<path d="M1090 310 H1043"/><path d="M853 310 H800"/>
+<path d="M1090 380 H1043"/><path d="M853 380 H800"/>
+</g>
+<g fill="none" stroke="#334155" stroke-width="2.5" marker-start="url(#arrow)" marker-end="url(#arrow)"><path d="M1245 300 H1300"/></g>
+<g font-family="Arial, sans-serif" text-anchor="middle" fill="#172334">
+<g font-size="22" font-weight="bold"><text x="232" y="178">Avalon-ST</text><text x="232" y="206">Slave</text><text x="232" y="439">Avalon-ST</text><text x="232" y="467">Master</text><text x="710" y="314">ONFI FSM</text><text x="710" y="342">and Control</text><text x="1167" y="300">ONFI PHY</text><text x="1367" y="293">NAND</text><text x="1367" y="322">память</text></g>
+<g font-size="15"><text x="66" y="165">Запрос</text><text x="66" y="186">хоста</text><text x="66" y="432">Ответ</text><text x="66" y="453">хосту</text>
+<text x="474" y="171" font-weight="bold">REQ_HDR</text><text x="474" y="191">заголовок · 64 бита</text><text x="474" y="241" font-weight="bold">REQ_WDATA</text><text x="474" y="261">данные записи · 64 бита</text>
+<text x="474" y="376" font-weight="bold">RESP_HDR</text><text x="474" y="396">заголовок ответа · 64 бита</text><text x="474" y="446" font-weight="bold">RESP_RDATA</text><text x="474" y="466">данные чтения · 64 бита</text><text x="474" y="516" font-weight="bold">RESP_ERR</text><text x="474" y="536">ошибка FSM · 64 бита</text>
+<text x="234" y="312" font-weight="bold">ERR FIFO</text><text x="234" y="332">ошибка Slave · 64 бита</text>
+<text x="948" y="165" font-weight="bold">HDR_IN</text><text x="948" y="185">дескриптор · 128 бит</text><text x="948" y="235" font-weight="bold">PAYLOAD_IN</text><text x="948" y="255">данные записи · 64 бита</text><text x="948" y="305" font-weight="bold">HDR_OUT</text><text x="948" y="325">завершение · 64 бита</text><text x="948" y="375" font-weight="bold">RDATA</text><text x="948" y="395">данные PHY · 64 бита</text>
+</g></g>
+</svg>
