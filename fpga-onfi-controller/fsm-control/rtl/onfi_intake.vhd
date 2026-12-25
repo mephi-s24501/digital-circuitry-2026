@@ -8,7 +8,7 @@ use work.onfi_fsm_pkg.all;
 -- Intake читает запрос из FIFO, проверяет его и готовит данные для exchange.
 entity onfi_intake is
   generic (
-    MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023
+    MAX_DATA_BYTES_G     : positive range 768 to request_length_t'high := request_length_t'high
   );
   port (
     clk_i               : in  std_logic;
@@ -46,7 +46,7 @@ architecture rtl of onfi_intake is
   constant DATA_WORDS_C     : positive := words(MAX_DATA_BYTES_G);
   constant REQ_WORDS_C      : positive := words(request_length_t'high);
   constant LENGTH_LSB_C     : natural := 24;
-  constant LENGTH_MSB_C     : natural := LENGTH_LSB_C + request_length_vector_t'length - 1;
+  constant LENGTH_MSB_C     : natural := LENGTH_LSB_C + AVLST_LENGTH_WIDTH_C - 1;
   -- Два слова заголовка, затем при необходимости чтение или отбрасывание нагрузки.
   type intake_state_t is (wait_word_0, capture_word_0, wait_word_1, capture_word_1,
                           read_write_data, capture_write_data, discard_write_data, request_ready);
@@ -250,11 +250,15 @@ begin
 
   -- Комбинационная логика рассчитывает следующие значения, не ожидая фронта.
   actions : process (all) is
+    variable command_v : onfi_command_t;
+    variable length_code_v : avlst_length_t;
     variable validation_error_v : byte_t;
     variable write_length_v : request_length_vector_t;
     variable phy_address_v : word_t;
   begin
     -- По умолчанию сохраняем все значения; ветки ниже меняют нужные из них.
+    command_v := ONFI_EMPTY;
+    length_code_v := (others => '0');
     intake_state_nr <= intake_state_r;
     intake_request_nr <= intake_request_r;
     intake_header_nr <= intake_header_r;
@@ -277,14 +281,19 @@ begin
         -- Из первого слова извлекаем код операции, ID и длину и проверяем резерв.
         intake_request_nr.opcode <= req_hdr_data_i(7 downto 0);
         intake_request_nr.id <= req_hdr_data_i(23 downto 8);
-        intake_request_nr.length <= req_hdr_data_i(LENGTH_MSB_C downto LENGTH_LSB_C);
+        command_v := internal_id_to_command(req_hdr_data_i(7 downto 0));
+        intake_request_nr.command <= command_v;
+        length_code_v := req_hdr_data_i(LENGTH_MSB_C downto LENGTH_LSB_C);
+        if length_code_v = 0 and command_v /= ONFI_RESET and command_v /= ONFI_BLOCK_ERASE then
+          intake_request_nr.length <= '1' & length_code_v;
+        else
+          intake_request_nr.length <= '0' & length_code_v;
+        end if;
         if req_hdr_data_i(63 downto LENGTH_MSB_C + 1) /= (63 downto LENGTH_MSB_C + 1 => '0') then
           intake_request_nr.validation_error <= FSM_ERR_REQUEST_RSV_C;
         else
           intake_request_nr.validation_error <= FSM_RESULT_SUCCESS_C;
         end if;
-        -- Декодируем код операции, который уже проверил Slave.
-        intake_request_nr.command <= internal_id_to_command(req_hdr_data_i(7 downto 0));
         intake_state_nr <= wait_word_1;
 
       when wait_word_1 =>

@@ -101,6 +101,7 @@ begin
 
   slave : entity work.avalon_stream_input
     generic map (
+      DATA_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(REQUEST_DATA_FIFO_C),
       HDR_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(REQUEST_HEADER_C),
       ERR_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(SLAVE_ERROR_C)
     )
@@ -113,6 +114,7 @@ begin
       avl_st_end_of_packet_i => in_eop_s,
       avl_st_ready_o => in_ready_s,
       data_fifo_full_i => fifo_full_s(REQUEST_DATA_FIFO_C),
+      data_fifo_wr_usedw_i => fifo_write_counts_s(REQUEST_DATA_FIFO_C)(fifo_address_bits(REQUEST_DATA_FIFO_C) downto 0),
       data_fifo_write_data_o => fifo_in_s(REQUEST_DATA_FIFO_C),
       data_fifo_write_en_o => fifo_write_s(REQUEST_DATA_FIFO_C),
       hdr_fifo_wr_usedw_i => fifo_write_counts_s(REQUEST_HEADER_C)(fifo_address_bits(REQUEST_HEADER_C) downto 0),
@@ -163,7 +165,7 @@ begin
       BLOCKS_PER_LUN_G => 1024,
       COL_CYCLES_G => 2,
       ROW_CYCLES_G => 3,
-      MAX_DATA_BYTES_G => 1023,
+      MAX_DATA_BYTES_G => 1024,
       HDR_OUT_WAIT_CYCLES_G => 6000000,
       RDATA_WAIT_CYCLES_G => 1000000
     )

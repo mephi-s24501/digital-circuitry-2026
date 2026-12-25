@@ -12,7 +12,7 @@ use work.onfi_fsm_pkg.all;
 entity onfi_publish is
   generic (
     -- Параметр блока: максимальная длина данных ответа в байтах.
-    MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023
+    MAX_DATA_BYTES_G     : positive range 768 to request_length_t'high := request_length_t'high
   );
   port (
     -- Тактовый сигнал и асинхронный сброс: rst_ni = '0' сбрасывает регистры.
@@ -159,7 +159,7 @@ begin
         if result_valid_i = '1' then
           -- & объединяет поля в одно 64-битное слово: слева старшие биты.
           response_word_0_nr <= (63 downto 42 => '0') & error_code_i &
-                               response_length_s &
+                               response_length_s(avlst_length_t'range) &
                                result_request_i.id & result_request_i.opcode;
           publish_error_nr <= '0';
           -- /= означает «не равно». Ошибки и успешные ответы идут в разные FIFO.

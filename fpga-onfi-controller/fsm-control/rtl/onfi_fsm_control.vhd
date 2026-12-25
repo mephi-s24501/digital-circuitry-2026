@@ -14,7 +14,7 @@ entity onfi_fsm_control is
     BLOCKS_PER_LUN_G      : positive := 2192;
     COL_CYCLES_G          : positive range 1 to 4;
     ROW_CYCLES_G          : positive range 1 to 4;
-    MAX_DATA_BYTES_G      : positive range 768 to 1023;
+    MAX_DATA_BYTES_G      : positive range 768 to request_length_t'high;
     HDR_OUT_WAIT_CYCLES_G : positive;
     RDATA_WAIT_CYCLES_G   : positive;
     ENABLE_READ_PARAM_PAGE_G : boolean := true

@@ -7,7 +7,7 @@ use work.onfi_test_pages.all;
 
 entity tb_onfi_fsm_control is
   generic (
-    MAX_DATA_BYTES_G : positive range 768 to 1023 := 1023
+    MAX_DATA_BYTES_G : positive range 768 to 1024 := 1024
   );
 end entity;
 
@@ -272,6 +272,23 @@ begin
       expect_error(opcode, id, code);
     end procedure;
 
+    procedure read_1024_bytes(opcode : std_logic_vector(7 downto 0); id : std_logic_vector(15 downto 0);
+                                  header : word_t) is
+    begin
+      command(opcode, id, 0, x"00000400");
+      expect_header(header, x"0000000000000400");
+      complete(x"000000000800" & id);
+      for i in 0 to 127 loop
+        pop(rdata_s, rdata_empty_s, rdata_rd_s, x"FFEEDDCCBBAA99" & conv_std_logic_vector(i, 8));
+      end loop;
+      stall(resp_data_full_s);
+      for i in 0 to 127 loop
+        expect("00100", resp_data_s, x"FFEEDDCCBBAA99" & conv_std_logic_vector(i, 8));
+      end loop;
+      expect("00010", resp_s, x"0000000000" & id & opcode);
+      expect("00010", resp_s, x"00000000FFFF0000");
+    end procedure;
+
     procedure successful_read(
       id : std_logic_vector(15 downto 0);
       length : positive;
@@ -388,7 +405,7 @@ begin
     request(x"0000000001102300", x"00FF800000000000");
     expect_error(x"00", x"1023", 16#8A#);
 
-    if MAX_DATA_BYTES_G = 1023 then
+    if MAX_DATA_BYTES_G >= 1023 then
       -- 1023 байта: 128 слов нагрузки; адрес передаётся в заголовке.
       wdata_s <= x"0011223344556677";
       wdata_empty_s <= '0';
@@ -412,6 +429,27 @@ begin
       end loop;
       expect_error(x"80", x"5678", 16#8B#);
       reject_request(x"00", x"5679", 1023, x"00000000", 16#8B#);
+    end if;
+
+    request(x"0000000000568080", x"F00F000000000400");
+    for i in 0 to 127 loop
+      pop(wdata_s, wdata_empty_s, wdata_rd_s, x"FF1122334455" & conv_std_logic_vector(i, 8) & x"FF");
+    end loop;
+    if MAX_DATA_BYTES_G = 1024 then
+      expect("10000", payload_s, x"FF1122334455000F");
+      for i in 1 to 126 loop
+        expect("10000", payload_s, x"FF1122334455" & conv_std_logic_vector(i, 8) & x"FF");
+      end loop;
+      stall(payload_full_s);
+      expect("10000", payload_s, x"F011223344557FFF");
+      expect_header(x"0008006510805680", x"0000000000000400");
+      program_done(x"5680");
+
+      read_1024_bytes(x"00", x"5681", x"0008006530005681");
+      read_1024_bytes(x"05", x"5682", x"00080005E0055682");
+    else
+      expect_error(x"80", x"5680", 16#8B#);
+      reject_request(x"00", x"5681", 0, x"00000400", 16#8B#);
     end if;
 
     -- Read: блокируем RESP_RDATA независимо от свободной RESP_HDR.
@@ -481,7 +519,7 @@ begin
     reject_request(x"EC", x"0318", 256, x"00000001", 16#8A#);
     reject_request(x"EE", x"0319", 4, x"00000101", 16#8A#);
     reject_request(x"EE", x"031A", 3, x"00000001", 16#8B#);
-    reject_request(x"00", x"031B", 0, x"00000000", 16#8B#);
+    reject_request(x"00", x"031B", 0, x"00000401", 16#8B#);
     reject_request(x"00", x"031C", 2, x"000007FF", 16#8B#);
     reject_request(x"00", x"031D", 1, x"08000000", 16#8A#);
     reject_request(x"00", x"031E", 1, x"FFFFFFFF", 16#8A#);
@@ -490,7 +528,11 @@ begin
     reject_request(x"05", x"0321", 1, x"00000800", 16#8A#);
     reject_request(x"05", x"0322", 2, x"000007FF", 16#8B#);
     reject_request(x"05", x"0323", 2, x"00000000", 16#88#);
-    reject_request(x"80", x"0324", 0, x"00000000", 16#8B#);
+    command(x"80", x"0324", 0, x"00000401");
+    for i in 0 to 127 loop
+      pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AAAAAAAAAAAAAAAA");
+    end loop;
+    expect_error(x"80", x"0324", 16#8B#);
     reject_request(x"70", x"0350", 2, x"00000000", 16#8B#);
     reject_request(x"70", x"0351", 1, x"00000001", 16#8A#);
 

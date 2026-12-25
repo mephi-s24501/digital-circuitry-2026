@@ -21,7 +21,7 @@ VSIM_BIN=/path/to/vsim bash fpga-onfi-controller/fsm-control/test/integration/re
 
 Если `vsim` доступен в PATH, `VSIM_BIN` можно опустить. Скрипт берёт FSM из
 рабочего дерева и выводит хеши RTL из локальных ссылок `origin/phy/team`,
-`origin/avalonst-slave/team`, `origin/avalonst-master/team` и `origin/buffering/team`.
+`origin/develop`, `origin/avalonst-master/team` и `origin/buffering/team`.
 Ссылки можно переопределить через `PHY_REF`, `SLAVE_REF`, `MASTER_REF` и `FIFO_REF`.
 Успешный прогон выводит `PASS: real PHY pin integration`.
 

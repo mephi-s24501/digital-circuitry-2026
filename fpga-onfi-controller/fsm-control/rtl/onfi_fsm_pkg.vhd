@@ -10,8 +10,8 @@ package onfi_fsm_pkg is
   -- subtype задаёт удобные имена существующим типам и диапазонам битов.
   subtype id_t is std_logic_vector(15 downto 0);
   subtype word_t is std_logic_vector(63 downto 0);
-  subtype request_length_vector_t is std_logic_vector(9 downto 0);
-  subtype request_length_t is natural range 0 to 2 ** request_length_vector_t'length - 1;
+  subtype request_length_vector_t is std_logic_vector(AVLST_LENGTH_WIDTH_C downto 0);
+  subtype request_length_t is natural range 0 to 2 ** AVLST_LENGTH_WIDTH_C;
 
   -- record объединяет поля одного запроса; доступ к полю записывается через точку.
   type request_t is record

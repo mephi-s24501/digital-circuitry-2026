@@ -15,7 +15,7 @@ entity onfi_exchange is
     BLOCKS_PER_LUN_G      : positive;
     COL_CYCLES_G          : positive range 1 to 4;
     ROW_CYCLES_G          : positive range 1 to 4;
-    MAX_DATA_BYTES_G      : positive range 768 to 1023 := 1023;
+    MAX_DATA_BYTES_G      : positive range 768 to request_length_t'high := request_length_t'high;
     HDR_OUT_WAIT_CYCLES_G : positive;
     RDATA_WAIT_CYCLES_G   : positive
   );
