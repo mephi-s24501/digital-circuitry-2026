@@ -71,7 +71,7 @@ ONFI FSM and Control — модуль управления на основе к�
 [Идентификатор запроса],
 [#text(font: "Consolas", size: 0.85em)[\[33:24\]]],
 [#text(font: "Consolas", size: 0.85em)[LENGTH]],
-[Длина данных операции в байтах, 0…1023],
+[Код длины данных операции (см. раздел 1.5)],
 [#text(font: "Consolas", size: 0.85em)[\[63:34\]]],
 [#text(font: "Consolas", size: 0.85em)[RSV]],
 [Нули в запросе],
@@ -252,44 +252,48 @@ ONFI FSM and Control — модуль управления на основе к�
 #pagebreak(weak: true)
 == Параметры и преобразование адреса
 
-#set par(first-line-indent: 0pt)
-#text(size: 9pt)[
-#table(columns: (1fr, 1fr, 1fr,), inset: 4pt,
-[Generic],
-[Допустимое значение],
-[Назначение],
-[#text(font: "Consolas", size: 0.85em)[ENABLE\_READ\_PARAM\_PAGE\_G]],
-[true по умолчанию],
-[При true FSM определяет геометрию через Parameter Page после Reset],
-[#text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES\_G], #text(font: "Consolas", size: 0.85em)[PAGES\_PER\_BLOCK\_G], #text(font: "Consolas", size: 0.85em)[BLOCKS\_PER\_LUN\_G], #text(font: "Consolas", size: 0.85em)[COL\_CYCLES\_G], #text(font: "Consolas", size: 0.85em)[ROW\_CYCLES\_G]],
-[задаются при подключении],
-[Фиксированный профиль текущей NAND при ENABLE\_READ\_PARAM\_PAGE\_G = false],
-[#text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G]],
-[768…1023, задаётся при подключении],
-[Максимальная нагрузка запроса или ответа],
-[#text(font: "Consolas", size: 0.85em)[HDR\_OUT\_WAIT\_CYCLES\_G]],
-[Положительное, задаёт интеграция],
-[Предельное число тактов #text(font: "Consolas", size: 0.85em)[clk\_i] ожидания #text(font: "Consolas", size: 0.85em)[HDR\_OUT] после записи #text(font: "Consolas", size: 0.85em)[HDR\_IN]],
-[#text(font: "Consolas", size: 0.85em)[RDATA\_WAIT\_CYCLES\_G]],
-[Положительное, задаёт интеграция],
-[Предельное число подряд идущих тактов #text(font: "Consolas", size: 0.85em)[clk\_i] без принятого слова #text(font: "Consolas", size: 0.85em)[RDATA] при ожидании данных по полученному #text(font: "Consolas", size: 0.85em)[HDR\_OUT]],
-)
+#block(breakable: false, width: 100%)[
+  #set par(first-line-indent: 0pt, leading: 0.36em, justify: false)
+  #set text(size: 9.5pt)
+  #table(
+    columns: (1.11fr, 0.96fr, 1.33fr),
+    inset: (x: 4pt, y: 3.5pt),
+    align: left + horizon,
+    stroke: 0.55pt,
+    fill: (_, y) => if y == 0 { rgb("e8edf2") },
+    table.header([*Generic*], [*Допустимое значение*], [*Назначение*]),
+    [#text(font: "Consolas", size: 0.85em)[ENABLE\_READ\_PARAM\_PAGE\_G]],
+    [true по умолчанию],
+    [При true FSM определяет геометрию через Parameter Page после Reset],
+    [#text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES\_G], #text(font: "Consolas", size: 0.85em)[PAGES\_PER\_BLOCK\_G], #text(font: "Consolas", size: 0.85em)[BLOCKS\_PER\_LUN\_G], #text(font: "Consolas", size: 0.85em)[COL\_CYCLES\_G], #text(font: "Consolas", size: 0.85em)[ROW\_CYCLES\_G]],
+    [задаются при подключении],
+    [Фиксированный профиль текущей NAND при ENABLE\_READ\_PARAM\_PAGE\_G = false],
+    [#text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G]],
+    [768…1024, задаётся при подключении],
+    [Максимальная нагрузка запроса или ответа],
+    [#text(font: "Consolas", size: 0.85em)[HDR\_OUT\_WAIT\_CYCLES\_G]],
+    [Положительное, задаёт интеграция],
+    [Предельное число тактов #text(font: "Consolas", size: 0.85em)[clk\_i] ожидания #text(font: "Consolas", size: 0.85em)[HDR\_OUT] после записи #text(font: "Consolas", size: 0.85em)[HDR\_IN]],
+    [#text(font: "Consolas", size: 0.85em)[RDATA\_WAIT\_CYCLES\_G]],
+    [Положительное, задаёт интеграция],
+    [Предельное число подряд идущих тактов #text(font: "Consolas", size: 0.85em)[clk\_i] без принятого слова #text(font: "Consolas", size: 0.85em)[RDATA] при ожидании данных по полученному #text(font: "Consolas", size: 0.85em)[HDR\_OUT]],
+  )
 ]
-#set par(first-line-indent: (amount: 1.5cm, all: true))
 
-При включённом чтении Parameter Page FSM проверяет сигнатуру #text(font: "Consolas", size: 0.85em)[ONFI] и CRC каждой из трёх
-256-байтных копий Parameter Page. Используется первая копия, прошедшая
-проверки целостности и поддерживаемой геометрии. CRC-16 вычисляется по байтам
-0–253 с начальным значением #text(font: "Consolas", size: 0.85em)[4F4Eh] и полиномом #text(font: "Consolas", size: 0.85em)[8005h], результат сравнивается
-с байтами 254–255. Из выбранной копии сохраняются число байтов
-страницы, страниц в блоке, блоков в LUN, а также число адресных циклов COLUMN и
-ROW. Все числа из страницы собираются младшим байтом первым. Используется LUN 0.
+*Кодирование длины.* Коды `LENGTH` от 1 до 1023 равны числу байтов. Код `0` означает 1024 байта для операций с данными и 0 байтов для Reset, Block Erase и ответов без данных. В формулах `LENGTH` обозначает длину в байтах.
 
-Поддерживаются страницы от 512 до 65536 байтов и число страниц в блоке от 32,
-оба значения — степени двойки. Число блоков и LUN должно быть ненулевым;
-COLUMN и ROW используют по 1–4 байта; число циклов должно вмещать геометрию. При фиксированной геометрии также проверяются размер страницы, число страниц в блоке и вместимость адреса. Геометрия должна помещаться в
-адресные циклы и 48-битный линейный адрес. Значения вне этого профиля, включая
-допустимое ONFI число страниц в блоке не степень двойки, отклоняются.
+*Структура каждой копии Parameter Page* (256 байт) #link("../../../docs/specifications/onfi_2_0_gold.pdf#page=110")[\[1, с. 105\]]
+
+#fields((1.6fr, 1fr),
+  table.header([*Байты 0–253*], [*Байты 254–255*]),
+  [Данные Parameter Page], [CRC-16 по байтам 0–253],
+)
+
+При чтении Parameter Page FSM проверяет сигнатуру `ONFI` и CRC-16 каждой из трёх копий (начальное значение `4F4Eh`, полином `8005h`). FSM выбирает первую копию, прошедшую обе проверки и содержащую поддерживаемую геометрию.
+
+FSM читает числа с младшего байта и сохраняет размер страницы в байтах, число страниц в блоке, блоков в LUN и адресных циклов COLUMN и ROW. Используется LUN 0.
+
+FSM принимает только степени двойки для размера страницы (512…65536 байтов) и числа страниц в блоке (от 32), даже если ONFI допускает иные значения. Число блоков и число LUN положительны. Для COLUMN и ROW отводится по 1–4 байта. Адрес должен помещаться в заданное число циклов и в 48 бит. При фиксированной геометрии FSM также проверяет размер страницы, число страниц в блоке и вместимость адреса.
 
 === Преобразование линейного адреса в адрес NAND
 
@@ -307,7 +311,7 @@ COLUMN = ADDRESS mod PAGE_DATA_BYTES
 
 Block Erase принимает линейный адрес начала блока. FSM вычисляет для него #text(font: "Consolas", size: 0.85em)[ROW] первой страницы блока и передаёт только байты #text(font: "Consolas", size: 0.85em)[ROW], начиная с младшего; #text(font: "Consolas", size: 0.85em)[COLUMN] не передаётся. Для Change Read Column поле #text(font: "Consolas", size: 0.85em)[ADDRESS] уже задаёт смещение в открытой странице: FSM передаёт его как #text(font: "Consolas", size: 0.85em)[COLUMN] без #text(font: "Consolas", size: 0.85em)[ROW]. Адреса Read ID и Features являются селекторами, а не линейными адресами памяти.
 
-Пример преобразования и упаковки Page Program приведён в разделе @page-program.
+Пример преобразования и упаковки Page Program приведён в разделе #ref(<page-program>, supplement: none).
 
 Для Read, Page Program и Block Erase FSM допускает только адреса основной области LUN. Для Read и Page Program она проверяет #text(font: "Consolas", size: 0.85em)[1 \<= LENGTH] и #text(font: "Consolas", size: 0.85em)[LENGTH \<= PAGE\_DATA\_BYTES - (ADDRESS mod PAGE\_DATA\_BYTES)]. Для Block Erase FSM проверяет, что #text(font: "Consolas", size: 0.85em)[ADDRESS] кратен #text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES \* PAGES\_PER\_BLOCK]. Для Change Read Column FSM проверяет #text(font: "Consolas", size: 0.85em)[ADDRESS \< PAGE\_DATA\_BYTES] и #text(font: "Consolas", size: 0.85em)[1 \<= LENGTH \<= PAGE\_DATA\_BYTES - ADDRESS]. Общий предел нагрузки равен #text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G].
 
@@ -519,7 +523,7 @@ table.header(
 [Эхо идентификатора запроса],
 [#text(font: "Consolas", size: 0.85em)[\[33:24\]]],
 [#text(font: "Consolas", size: 0.85em)[LENGTH]],
-[Фактическая длина публикуемых данных, 0 для ответа без нагрузки],
+[Код длины данных ответа (см. раздел 1.5). Без данных код равен 0],
 [#text(font: "Consolas", size: 0.85em)[\[41:34\]]],
 [#text(font: "Consolas", size: 0.85em)[ERROR\_CODE]],
 [0 при успехе, код из таблицы ошибок в остальных случаях],
