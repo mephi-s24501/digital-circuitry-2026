@@ -430,6 +430,10 @@ begin
       request(x"FF", x"0002", 0, x"00000000", NO_PAYLOAD_C);
       response(x"FF", x"0002");
     elsif SCENARIO_G = "opcodes" then
+      -- Неизвестный код отклоняет Slave. Любой дескриптор с этим ID на PHY вызовет отказ стенда.
+      request(x"0C", x"0019", 4, x"00000000", NO_PAYLOAD_C);
+      receive(word_0(x"0C", x"0019", 4, 16#02#), '1', '0');
+      receive(x"FFFF000000000000", '0', '1');
       request(x"60", x"0010", 0, x"00020000", NO_PAYLOAD_C);
       response(x"60", x"0010", 0, x"00000000FFFF4000");
       request(x"EC", x"0011", 256, x"00000000", NO_PAYLOAD_C);

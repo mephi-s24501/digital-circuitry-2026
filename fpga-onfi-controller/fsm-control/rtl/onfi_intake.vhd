@@ -122,7 +122,8 @@ architecture rtl of onfi_intake is
           return REQUEST_LEN_C;
         end if;
       when others =>
-        return REQUEST_OPCODE_C;
+        -- Коды операций на входе проверяет Slave.
+        null;
     end case;
     return SUCCESS_C;
   end function check_parameters;
@@ -282,7 +283,7 @@ begin
         else
           intake_request_nr.validation_error <= SUCCESS_C;
         end if;
-        -- Передаём неподдерживаемый ID в штатную проверку запроса FSM.
+        -- Декодируем код операции, который уже проверил Slave.
         intake_request_nr.command <= internal_id_to_command(req_hdr_data_i(7 downto 0));
         intake_state_nr <= wait_word_1;
 
