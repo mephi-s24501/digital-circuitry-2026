@@ -194,16 +194,19 @@ begin
   prepare_address : process (clk_i) is
   begin
     if rising_edge(clk_i) then
+      -- До приёма адреса готовим сдвиг и маски. Размер страницы и число страниц в блоке равны степеням двойки.
       if intake_state_r = wait_word_0 then
         page_shift_r <= page_shift(geometry_page_i);
         column_mask_r <= geometry_page_i(15 downto 0) - 1;
         block_mask_r <= x"0000" & (geometry_pages_i - 1);
       end if;
       if intake_state_r = read_write_data then
+        -- Пока FIFO выдаёт слово, вычисляем остаток в байтах. На следующем такте он задаст маску.
         remaining_r <= intake_request_r.length - (intake_index_r & "000");
       end if;
       if intake_state_r = capture_word_1 then
         address_r <= req_hdr_data_i(47 downto 0);
+        -- Для страницы из 2**k байтов старшие биты адреса задают ROW, а младшие k бит задают COLUMN.
         row_r <= shr(req_hdr_data_i(47 downto 0), page_shift_r);
         column_r <= x"00000000" & (req_hdr_data_i(15 downto 0) and column_mask_r);
       end if;
@@ -298,6 +301,7 @@ begin
         command_v := internal_id_to_command(req_hdr_data_i(7 downto 0));
         intake_request_nr.command <= command_v;
         length_code_v := req_hdr_data_i(LENGTH_MSB_C downto LENGTH_LSB_C);
+        -- Нулевой код для команд с данными означает 1024 байта. У Reset и Block Erase данных нет.
         if length_code_v = 0 and command_v /= ONFI_RESET and command_v /= ONFI_BLOCK_ERASE then
           intake_request_nr.length <= '1' & length_code_v;
         else
@@ -319,7 +323,7 @@ begin
         intake_state_nr <= check_request;
 
       when check_request =>
-        -- Второе слово содержит адрес и маску; проверяем поля с учётом команды.
+        -- Проверяем адрес и длину параллельно с формированием дескриптора PHY.
         intake_request_nr.odd_column <= column_r(0);
         if intake_request_r.command = ONFI_CHANGE_READ_COLUMN then
           intake_request_nr.odd_column <= address_r(0);
@@ -337,6 +341,7 @@ begin
         case intake_request_r.command is
           when ONFI_READ | ONFI_PAGE_PROGRAM =>
             phy_address_v(15 downto 0) := column_r(15 downto 0);
+            -- В дескрипторе ROW следует за всеми байтами COLUMN, включая нулевые старшие байты.
             case geometry_col_i is
               when x"2" => phy_address_v(47 downto 16) := row_r(31 downto 0);
               when x"3" => phy_address_v(55 downto 24) := row_r(31 downto 0);
@@ -356,6 +361,8 @@ begin
         );
         intake_state_nr <= dispatch_request;
 
+      -- Результат проверки уже в регистре. При ошибке заголовок PHY не нужен,
+      -- но слова записи надо вычитать, чтобы следующий запрос получил свои данные.
       when dispatch_request =>
         if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES or
            intake_request_r.command = ONFI_CHANGE_WRITE_COLUMN then

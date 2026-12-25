@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="296" viewBox="0 0 1100 296">
+<g font-family="Arial, sans-serif" font-size="19" fill="#284c66">
+<path d="M245.0 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="245.0" y="289" text-anchor="middle">21300</text>
+<path d="M405.4 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="405.4" y="289" text-anchor="middle">21400</text>
+<path d="M565.79 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="565.79" y="289" text-anchor="middle">21500</text>
+<path d="M726.19 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="726.19" y="289" text-anchor="middle">21600</text>
+<path d="M886.58 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="886.58" y="289" text-anchor="middle">21700</text>
+<path d="M1046.98 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="1046.98" y="289" text-anchor="middle">21800</text>
+<text x="0" y="289">Время, нс</text>
+<text x="373.32" y="23" text-anchor="middle" font-weight="bold">ID = ABCDh</text><path d="M373.32 28L373.32 42V265" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="645.99" y="23" text-anchor="middle" font-weight="bold">ID = 4567h</text><path d="M645.99 28L645.99 42V265" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="929.89" y="23" text-anchor="middle" font-weight="bold">Выдача ответов</text><path d="M929.89 28L929.89 42V265" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="0" y="70" font-family="Consolas, monospace" font-size="22" fill="#106c63">REQ_HDR_READ</text>
+<rect x="253.02" y="53" width="16.04" height="20" fill="#d3edea"/>
+<rect x="285.1" y="53" width="16.04" height="20" fill="#d3edea"/>
+<rect x="525.69" y="53" width="16.04" height="20" fill="#d3edea"/>
+<rect x="557.77" y="53" width="16.04" height="20" fill="#d3edea"/>
+<path d="M245 73H253.02V53H269.06V73H285.1V53H301.14V73H525.69V53H541.73V73H557.77V53H573.81V73H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="106" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_HDR_WRITE</text>
+<rect x="365.3" y="89" width="16.04" height="20" fill="#d3edea"/>
+<rect x="637.97" y="89" width="16.04" height="20" fill="#d3edea"/>
+<path d="M245 109H365.3V89H381.34V109H637.97V89H654.01V109H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="142" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_DATA_READ</text>
+<rect x="445.5" y="125" width="16.03" height="20" fill="#d3edea"/>
+<rect x="477.57" y="125" width="16.04" height="20" fill="#d3edea"/>
+<rect x="509.65" y="125" width="16.04" height="20" fill="#d3edea"/>
+<rect x="686.09" y="125" width="16.04" height="20" fill="#d3edea"/>
+<path d="M245 145H445.5V125H461.53V145H477.57V125H493.61V145H509.65V125H525.69V145H686.09V125H702.13V145H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="178" font-family="Consolas, monospace" font-size="22" fill="#315573">RESP_DATA_FULL</text>
+<rect x="525.69" y="161" width="240.60" height="20" fill="#d3edea"/>
+<rect x="782.33" y="161" width="48.12" height="20" fill="#d3edea"/>
+<path d="M245 181H525.69V161H766.29V181H782.33V161H830.45V181H1055.0" fill="none" stroke="#315573" stroke-width="2.6"/>
+<text x="0" y="214" font-family="Consolas, monospace" font-size="22" fill="#106c63">RESP_DATA_WRITE</text>
+<rect x="766.29" y="197" width="16.04" height="20" fill="#d3edea"/>
+<rect x="830.45" y="197" width="32.07" height="20" fill="#d3edea"/>
+<rect x="1006.88" y="197" width="16.04" height="20" fill="#d3edea"/>
+<path d="M245 217H766.29V197H782.33V217H830.45V197H862.52V217H1006.88V197H1022.92V217H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="250" font-family="Consolas, monospace" font-size="22" fill="#106c63">RESP_HDR_WRITE</text>
+<rect x="245.0" y="233" width="8.02" height="20" fill="#d3edea"/>
+<rect x="910.64" y="233" width="16.04" height="20" fill="#d3edea"/>
+<rect x="974.8" y="233" width="16.04" height="20" fill="#d3edea"/>
+<rect x="1022.92" y="233" width="32.08" height="20" fill="#d3edea"/>
+<path d="M245 233H253.02V253H910.64V233H926.68V253H974.8V233H990.84V253H1022.92V233H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+</g>
+</svg>

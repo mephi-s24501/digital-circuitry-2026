@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="368" viewBox="0 0 1100 368">
+<g font-family="Arial, sans-serif" font-size="19" fill="#284c66">
+<path d="M245.0 36V337" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="245.0" y="361" text-anchor="middle">2400</text>
+<path d="M351.23 36V337" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="351.23" y="361" text-anchor="middle">2440</text>
+<path d="M457.46 36V337" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="457.46" y="361" text-anchor="middle">2480</text>
+<path d="M563.69 36V337" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="563.69" y="361" text-anchor="middle">2520</text>
+<path d="M669.92 36V337" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="669.92" y="361" text-anchor="middle">2560</text>
+<path d="M776.15 36V337" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="776.15" y="361" text-anchor="middle">2600</text>
+<path d="M882.38 36V337" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="882.38" y="361" text-anchor="middle">2640</text>
+<path d="M988.61 36V337" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="988.61" y="361" text-anchor="middle">2680</text>
+<text x="0" y="361">Время, нс</text>
+<text x="590.25" y="23" text-anchor="middle" font-weight="bold">Данные</text><path d="M590.25 28L590.25 42V337" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="696.48" y="23" text-anchor="middle" font-weight="bold">Program</text><path d="M696.48 28L696.48 42V337" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="802.7" y="23" text-anchor="middle" font-weight="bold">Status</text><path d="M802.7 28L802.7 42V337" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="1028.44" y="23" text-anchor="middle" font-weight="bold">Ответ</text><path d="M1028.44 28L1028.44 42V337" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="0" y="70" font-family="Consolas, monospace" font-size="22" fill="#106c63">REQ_HDR_READ</text>
+<rect x="258.28" y="53" width="26.56" height="20" fill="#d3edea"/>
+<rect x="311.39" y="53" width="26.56" height="20" fill="#d3edea"/>
+<path d="M245 73H258.28V53H284.84V73H311.39V53H337.95V73H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="106" font-family="Consolas, monospace" font-size="22" fill="#106c63">REQ_WDATA_READ</text>
+<rect x="417.62" y="89" width="26.56" height="20" fill="#d3edea"/>
+<path d="M245 109H417.62V89H444.18V109H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="142" font-family="Consolas, monospace" font-size="22" fill="#315573">PAYLOAD_FULL</text>
+<rect x="444.18" y="125" width="132.79" height="20" fill="#d3edea"/>
+<path d="M245 145H444.18V125H576.97V145H1055.0" fill="none" stroke="#315573" stroke-width="2.6"/>
+<text x="0" y="178" font-family="Consolas, monospace" font-size="22" fill="#106c63">PAYLOAD_WRITE</text>
+<rect x="576.97" y="161" width="26.55" height="20" fill="#d3edea"/>
+<path d="M245 181H576.97V161H603.52V181H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="214" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_HDR_WRITE</text>
+<rect x="683.2" y="197" width="26.55" height="20" fill="#d3edea"/>
+<rect x="789.43" y="197" width="26.55" height="20" fill="#d3edea"/>
+<path d="M245 217H683.2V197H709.75V217H789.43V197H815.98V217H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="250" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_HDR_READ</text>
+<rect x="709.75" y="233" width="26.56" height="20" fill="#d3edea"/>
+<rect x="842.54" y="233" width="26.56" height="20" fill="#d3edea"/>
+<path d="M245 253H709.75V233H736.31V253H842.54V233H869.1V253H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="286" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_DATA_READ</text>
+<rect x="895.66" y="269" width="26.55" height="20" fill="#d3edea"/>
+<path d="M245 289H895.66V269H922.21V289H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="322" font-family="Consolas, monospace" font-size="22" fill="#106c63">RESP_HDR_WRITE</text>
+<rect x="1001.89" y="305" width="53.11" height="20" fill="#d3edea"/>
+<path d="M245 325H1001.89V305H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+</g>
+</svg>

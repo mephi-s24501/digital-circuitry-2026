@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="260" viewBox="0 0 1100 260">
+<g font-family="Arial, sans-serif" font-size="19" fill="#284c66">
+<path d="M245.0 36V229" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="245.0" y="253" text-anchor="middle">0</text>
+<path d="M407.0 36V229" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="407.0" y="253" text-anchor="middle">500</text>
+<path d="M569.0 36V229" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="569.0" y="253" text-anchor="middle">1000</text>
+<path d="M731.0 36V229" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="731.0" y="253" text-anchor="middle">1500</text>
+<path d="M893.0 36V229" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="893.0" y="253" text-anchor="middle">2000</text>
+<path d="M1055.0 36V229" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="1055.0" y="253" text-anchor="middle">2500</text>
+<text x="0" y="253">Время, нс</text>
+<text x="314.66" y="23" text-anchor="middle" font-weight="bold">Reset</text><path d="M314.66 28L364.88 42V229" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="478.28" y="23" text-anchor="middle" font-weight="bold">Read Parameter Page</text><path d="M478.28 28L390.8 42V229" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="970.76" y="23" text-anchor="middle" font-weight="bold">Приём запроса</text><path d="M970.76 28L1024.22 42V229" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="0" y="70" font-family="Consolas, monospace" font-size="22" fill="#315573">RESET_N</text>
+<rect x="249.86" y="53" width="805.14" height="20" fill="#d3edea"/>
+<path d="M245 73H249.86V53H1055.0" fill="none" stroke="#315573" stroke-width="2.6"/>
+<text x="0" y="106" font-family="Consolas, monospace" font-size="22" fill="#315573">REQ_HDR_EMPTY</text>
+<rect x="245.0" y="89" width="4.86" height="20" fill="#d3edea"/>
+<rect x="1033.94" y="89" width="21.06" height="20" fill="#d3edea"/>
+<path d="M245 89H249.86V109H1033.94V89H1055.0" fill="none" stroke="#315573" stroke-width="2.6"/>
+<text x="0" y="142" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_HDR_WRITE</text>
+<rect x="363.26" y="125" width="3.24" height="20" fill="#d3edea"/>
+<rect x="389.18" y="125" width="3.24" height="20" fill="#d3edea"/>
+<path d="M245 145H363.26V125H366.5V145H389.18V125H392.42V145H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="178" font-family="Consolas, monospace" font-size="22" fill="#106c63">STARTUP_DONE</text>
+<rect x="1024.22" y="161" width="30.78" height="20" fill="#d3edea"/>
+<path d="M245 181H1024.22V161H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="214" font-family="Consolas, monospace" font-size="22" fill="#106c63">REQ_HDR_READ</text>
+<rect x="1024.22" y="197" width="3.24" height="20" fill="#d3edea"/>
+<rect x="1030.7" y="197" width="3.24" height="20" fill="#d3edea"/>
+<path d="M245 217H1024.22V197H1027.46V217H1030.7V197H1033.94V217H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+</g>
+</svg>

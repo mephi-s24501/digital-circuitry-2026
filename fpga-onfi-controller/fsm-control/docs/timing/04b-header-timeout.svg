@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="332" viewBox="0 0 1100 332">
+<g font-family="Arial, sans-serif" font-size="19" fill="#284c66">
+<path d="M245.0 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="245.0" y="325" text-anchor="middle">39400</text>
+<path d="M346.25 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="346.25" y="325" text-anchor="middle">39800</text>
+<path d="M447.5 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="447.5" y="325" text-anchor="middle">40200</text>
+<path d="M548.75 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="548.75" y="325" text-anchor="middle">40600</text>
+<path d="M650.0 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="650.0" y="325" text-anchor="middle">41000</text>
+<path d="M751.25 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="751.25" y="325" text-anchor="middle">41400</text>
+<path d="M852.5 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="852.5" y="325" text-anchor="middle">41800</text>
+<path d="M953.75 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="953.75" y="325" text-anchor="middle">42200</text>
+<path d="M1055.0 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="1055.0" y="325" text-anchor="middle">42600</text>
+<text x="0" y="325">Время, нс</text>
+<text x="277.91" y="23" text-anchor="middle" font-weight="bold">0354h</text><path d="M277.91 28L250.06 42V301" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="381.69" y="23" text-anchor="middle" font-weight="bold">0355h</text><path d="M381.69 28L363.97 42V301" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="475.34" y="23" text-anchor="middle" font-weight="bold">0356h</text><path d="M475.34 28L475.34 42V301" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="751.25" y="23" text-anchor="middle" font-weight="bold">Повторный запуск</text><path d="M751.25 28L751.25 42V301" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="1019.56" y="23" text-anchor="middle" font-weight="bold">0357h</text><path d="M1019.56 28L1011.97 42V301" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="0" y="70" font-family="Consolas, monospace" font-size="22" fill="#315573">RESET_N</text>
+<rect x="245.0" y="53" width="254.39" height="20" fill="#d3edea"/>
+<rect x="504.45" y="53" width="550.55" height="20" fill="#d3edea"/>
+<path d="M245 53H499.39V73H504.45V53H1055.0" fill="none" stroke="#315573" stroke-width="2.6"/>
+<text x="0" y="106" font-family="Consolas, monospace" font-size="22" fill="#106c63">STARTUP_DONE</text>
+<rect x="248.8" y="89" width="250.59" height="20" fill="#d3edea"/>
+<rect x="1010.7" y="89" width="44.30" height="20" fill="#d3edea"/>
+<path d="M245 109H248.8V89H499.39V109H1010.7V89H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="142" font-family="Consolas, monospace" font-size="22" fill="#106c63">REQ_HDR_READ</text>
+<rect x="248.8" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="253.86" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="362.7" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="367.77" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="474.08" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="479.14" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="1010.7" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="1015.77" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="1046.14" y="125" width="2.53" height="20" fill="#d3edea"/>
+<rect x="1051.2" y="125" width="2.53" height="20" fill="#d3edea"/>
+<path d="M245 145H248.8V125H251.33V145H253.86V125H256.39V145H362.7V125H365.23V145H367.77V125H370.3V145H474.08V125H476.61V145H479.14V125H481.67V145H1010.7V125H1013.23V145H1015.77V125H1018.3V145H1046.14V125H1048.67V145H1051.2V125H1053.73V145H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="178" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_HDR_WRITE</text>
+<rect x="266.52" y="161" width="2.53" height="20" fill="#d3edea"/>
+<rect x="380.42" y="161" width="2.53" height="20" fill="#d3edea"/>
+<rect x="504.45" y="161" width="2.53" height="20" fill="#d3edea"/>
+<rect x="514.58" y="161" width="2.53" height="20" fill="#d3edea"/>
+<rect x="1028.42" y="161" width="2.53" height="20" fill="#d3edea"/>
+<path d="M245 181H266.52V161H269.05V181H380.42V161H382.95V181H504.45V161H506.98V181H514.58V161H517.11V181H1028.42V161H1030.95V181H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="214" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_HDR_READ</text>
+<rect x="347.52" y="197" width="2.53" height="20" fill="#d3edea"/>
+<rect x="506.98" y="197" width="2.54" height="20" fill="#d3edea"/>
+<rect x="517.11" y="197" width="2.53" height="20" fill="#d3edea"/>
+<rect x="1030.95" y="197" width="2.53" height="20" fill="#d3edea"/>
+<path d="M245 217H347.52V197H350.05V217H506.98V197H509.52V217H517.11V197H519.64V217H1030.95V197H1033.48V217H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="250" font-family="Consolas, monospace" font-size="22" fill="#106c63">ERR_FIFO_WRITE</text>
+<rect x="469.02" y="233" width="5.06" height="20" fill="#d3edea"/>
+<rect x="494.33" y="233" width="5.06" height="20" fill="#d3edea"/>
+<path d="M245 253H469.02V233H474.08V253H494.33V233H499.39V253H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="286" font-family="Consolas, monospace" font-size="22" fill="#106c63">RESP_HDR_WRITE</text>
+<rect x="357.64" y="269" width="5.06" height="20" fill="#d3edea"/>
+<rect x="1041.08" y="269" width="5.06" height="20" fill="#d3edea"/>
+<path d="M245 289H357.64V269H362.7V289H1041.08V269H1046.14V289H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+</g>
+</svg>

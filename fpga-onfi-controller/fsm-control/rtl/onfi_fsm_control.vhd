@@ -72,6 +72,7 @@ architecture rtl of onfi_fsm_control is
   signal startup_done_s : std_logic;
   signal geometry_page_s : std_logic_vector(31 downto 0);
   signal geometry_pages_s : std_logic_vector(31 downto 0);
+  -- Для 32-битного номера страницы предельное число страниц равно 2**32. Счётчику нужен 33-й бит.
   signal geometry_lun_pages_s : std_logic_vector(32 downto 0);
   signal geometry_col_s : std_logic_vector(3 downto 0);
   signal geometry_row_s : std_logic_vector(3 downto 0);

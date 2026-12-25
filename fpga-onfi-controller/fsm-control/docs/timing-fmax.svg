@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="228" viewBox="0 0 860 228">
+<g font-family="Arial, sans-serif" fill="#213e53" font-size="21">
+  <text x="0" y="27" font-weight="bold">Максимальная частота, МГц</text>
+  <text x="722" y="27" text-anchor="end" fill="#235773" font-weight="bold">Цель 125 МГц</text>
+  <path d="M155 45V198M380 45V198M605 45V198M830 45V198" stroke="#cfdae2" stroke-width="1.5"/>
+  <text x="0" y="93">До</text>
+  <text x="0" y="169">После</text>
+  <rect x="155" y="61" width="194.04" height="47" fill="#68849c"/>
+  <rect x="155" y="137" width="600.3" height="47" fill="#12756b"/>
+  <text x="364" y="93" font-size="24" font-weight="bold">43,12</text>
+  <text x="771" y="169" font-size="24" font-weight="bold" fill="#095b53">133,40</text>
+  <path d="M717.5 38V198" stroke="#1b384f" stroke-width="3" stroke-dasharray="7 5"/>
+  <path d="M717.5 137V184" stroke="white" stroke-width="3" stroke-dasharray="7 5"/>
+  <g font-size="18" text-anchor="middle">
+    <text x="155" y="220">0</text>
+    <text x="380" y="220">50</text>
+    <text x="605" y="220">100</text>
+    <text x="830" y="220">150</text>
+  </g>
+</g>
+</svg>

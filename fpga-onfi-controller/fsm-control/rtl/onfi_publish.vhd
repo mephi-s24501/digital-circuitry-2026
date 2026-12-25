@@ -158,6 +158,8 @@ begin
         -- Здесь ready уже равен '1', поэтому valid разрешает принять результат.
         if result_valid_i = '1' then
           -- & объединяет поля в одно 64-битное слово: слева старшие биты.
+          -- В заголовок помещаются младшие 10 бит длины. Для 1024 байтов код равен нулю,
+          -- а число слов для отправки вычисляем по полной длине.
           response_word_0_nr <= (63 downto 42 => '0') & error_code_i &
                                response_length_s(avlst_length_t'range) &
                                result_request_i.id & result_request_i.opcode;

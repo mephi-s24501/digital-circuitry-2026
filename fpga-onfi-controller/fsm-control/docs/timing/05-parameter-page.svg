@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="296" viewBox="0 0 1100 296">
+<g font-family="Arial, sans-serif" font-size="19" fill="#284c66">
+<path d="M265.98 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="265.98" y="289" text-anchor="middle">8000</text>
+<path d="M433.86 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="433.86" y="289" text-anchor="middle">8400</text>
+<path d="M601.74 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="601.74" y="289" text-anchor="middle">8800</text>
+<path d="M769.61 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="769.61" y="289" text-anchor="middle">9200</text>
+<path d="M937.49 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="937.49" y="289" text-anchor="middle">9600</text>
+<path d="M1055.0 36V265" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="1055.0" y="289" text-anchor="middle">9880</text>
+<text x="0" y="289">Время, нс</text>
+<text x="511.5" y="23" text-anchor="middle" font-weight="bold">1. Ошибка CRC</text><path d="M511.5 28L511.5 42V265" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="780.1" y="23" text-anchor="middle" font-weight="bold">2. Выбор копии</text><path d="M780.1 28L780.1 42V265" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="987.85" y="23" text-anchor="middle" font-weight="bold">3. Проверка</text><path d="M987.85 28L1050.8 42V265" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="0" y="70" font-family="Consolas, monospace" font-size="22" fill="#106c63">DONE</text>
+<rect x="511.5" y="53" width="4.20" height="20" fill="#d3edea"/>
+<rect x="780.1" y="53" width="4.20" height="20" fill="#d3edea"/>
+<rect x="1048.7" y="53" width="4.20" height="20" fill="#d3edea"/>
+<path d="M245 73H511.5V53H515.7V73H780.1V53H784.3V73H1048.7V53H1052.9V73H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="106" font-family="Consolas, monospace" font-size="22" fill="#106c63">VALID</text>
+<rect x="780.1" y="89" width="274.90" height="20" fill="#d3edea"/>
+<path d="M245 109H780.1V89H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="142" font-family="Consolas, monospace" font-size="22" fill="#315573">PAGE_BYTES</text>
+<path d="M245.0 135l7 -14H773.1l7 14 -7 14H252.0Z" fill="#edf4f8" stroke="#315573" stroke-width="1.7"/><text x="512.55" y="142" font-family="Consolas, monospace" font-size="21" text-anchor="middle">800h</text>
+<path d="M780.1 135l7 -14H1048.0l7 14 -7 14H787.1Z" fill="#edf4f8" stroke="#315573" stroke-width="1.7"/><text x="917.55" y="142" font-family="Consolas, monospace" font-size="21" text-anchor="middle">4000h</text>
+<text x="0" y="178" font-family="Consolas, monospace" font-size="22" fill="#315573">PAGES_PER_BLOCK</text>
+<path d="M245.0 171l7 -14H773.1l7 14 -7 14H252.0Z" fill="#edf4f8" stroke="#315573" stroke-width="1.7"/><text x="512.55" y="178" font-family="Consolas, monospace" font-size="21" text-anchor="middle">40h</text>
+<path d="M780.1 171l7 -14H1048.0l7 14 -7 14H787.1Z" fill="#edf4f8" stroke="#315573" stroke-width="1.7"/><text x="917.55" y="178" font-family="Consolas, monospace" font-size="21" text-anchor="middle">200h</text>
+<text x="0" y="214" font-family="Consolas, monospace" font-size="22" fill="#315573">BLOCKS_PER_LUN</text>
+<path d="M245.0 207l7 -14H773.1l7 14 -7 14H252.0Z" fill="#edf4f8" stroke="#315573" stroke-width="1.7"/><text x="512.55" y="214" font-family="Consolas, monospace" font-size="21" text-anchor="middle">400h</text>
+<path d="M780.1 207l7 -14H1048.0l7 14 -7 14H787.1Z" fill="#edf4f8" stroke="#315573" stroke-width="1.7"/><text x="917.55" y="214" font-family="Consolas, monospace" font-size="21" text-anchor="middle">890h</text>
+<text x="0" y="250" font-family="Consolas, monospace" font-size="22" fill="#315573">LUN_PAGES</text>
+<path d="M245.0 243l7 -14H773.1l7 14 -7 14H252.0Z" fill="#edf4f8" stroke="#315573" stroke-width="1.7"/><text x="512.55" y="250" font-family="Consolas, monospace" font-size="21" text-anchor="middle">10000h</text>
+<path d="M780.1 243l7 -14H1048.0l7 14 -7 14H787.1Z" fill="#edf4f8" stroke="#315573" stroke-width="1.7"/><text x="917.55" y="250" font-family="Consolas, monospace" font-size="21" text-anchor="middle">112000h</text>
+</g>
+</svg>

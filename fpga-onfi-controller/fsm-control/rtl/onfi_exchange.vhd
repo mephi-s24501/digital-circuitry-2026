@@ -160,6 +160,7 @@ begin
     constant FIXED_PAGE_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(PAGE_DATA_BYTES_G, 32);
     constant FIXED_PAGES_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(PAGES_PER_BLOCK_G, 32);
     constant FIXED_BLOCKS_C : std_logic_vector(31 downto 0) := conv_std_logic_vector(BLOCKS_PER_LUN_G, 32);
+    -- При фиксированной геометрии произведение известно при синтезе и не требует умножителя в тракте запроса.
     constant FIXED_LUN_PAGES_C : std_logic_vector(63 downto 0) := FIXED_PAGES_C * FIXED_BLOCKS_C;
     constant FIXED_ROW_LIMIT_C : std_logic_vector(63 downto 0) :=
       shl(conv_std_logic_vector(1, 64), conv_std_logic_vector(8 * ROW_CYCLES_G, 8));
@@ -234,6 +235,7 @@ begin
   begin
     if rising_edge(clk_i) then
       if exchange_state_r = read_result_data then
+        -- Пока FIFO выдаёт данные, готовим число оставшихся байтов для маски последнего слова.
         read_bytes_r <= expected_bytes_r - (read_index_r & "000");
       end if;
     end if;

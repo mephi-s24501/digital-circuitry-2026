@@ -10,6 +10,7 @@ package onfi_fsm_pkg is
   -- subtype задаёт удобные имена существующим типам и диапазонам битов.
   subtype id_t is std_logic_vector(15 downto 0);
   subtype word_t is std_logic_vector(63 downto 0);
+  -- Внутри FSM дополнительный бит отличает 1024 байта данных от пустой передачи.
   subtype request_length_vector_t is std_logic_vector(AVLST_LENGTH_WIDTH_C downto 0);
   subtype request_length_t is natural range 0 to 2 ** AVLST_LENGTH_WIDTH_C;
 

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="332" viewBox="0 0 1100 332">
+<g font-family="Arial, sans-serif" font-size="19" fill="#284c66">
+<path d="M245.0 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="245.0" y="325" text-anchor="middle">32400</text>
+<path d="M392.27 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="392.27" y="325" text-anchor="middle">32430</text>
+<path d="M539.55 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="539.55" y="325" text-anchor="middle">32460</text>
+<path d="M686.82 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="686.82" y="325" text-anchor="middle">32490</text>
+<path d="M834.09 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="834.09" y="325" text-anchor="middle">32520</text>
+<path d="M981.36 36V301" stroke="#c6d6de" stroke-dasharray="4 4" stroke-width="1.5"/><text x="981.36" y="325" text-anchor="middle">32550</text>
+<text x="0" y="325">Время, нс</text>
+<text x="490.45" y="23" text-anchor="middle" font-weight="bold">Первое слово</text><path d="M490.45 28L490.45 42V301" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="760.45" y="23" text-anchor="middle" font-weight="bold">Таймаут</text><path d="M760.45 28L760.45 42V301" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="1005.91" y="23" text-anchor="middle" font-weight="bold">Ошибка</text><path d="M1005.91 28L1005.91 42V301" fill="none" stroke="#7798ab" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="0" y="70" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_HDR_WRITE</text>
+<rect x="318.64" y="53" width="49.09" height="20" fill="#d3edea"/>
+<path d="M245 73H318.64V53H367.73V73H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="106" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_HDR_READ</text>
+<rect x="367.73" y="89" width="49.09" height="20" fill="#d3edea"/>
+<path d="M245 109H367.73V89H416.82V109H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="142" font-family="Consolas, monospace" font-size="22" fill="#315573">PHY_DATA_EMPTY</text>
+<rect x="245.0" y="125" width="171.82" height="20" fill="#d3edea"/>
+<rect x="515.0" y="125" width="540.00" height="20" fill="#d3edea"/>
+<path d="M245 125H416.82V145H515.0V125H1055.0" fill="none" stroke="#315573" stroke-width="2.6"/>
+<text x="0" y="178" font-family="Consolas, monospace" font-size="22" fill="#106c63">PHY_DATA_READ</text>
+<rect x="465.91" y="161" width="49.09" height="20" fill="#d3edea"/>
+<path d="M245 181H465.91V161H515.0V181H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="214" font-family="Consolas, monospace" font-size="22" fill="#315573">ERR_FIFO_FULL</text>
+<rect x="711.36" y="197" width="245.46" height="20" fill="#d3edea"/>
+<path d="M245 217H711.36V197H956.82V217H1055.0" fill="none" stroke="#315573" stroke-width="2.6"/>
+<text x="0" y="250" font-family="Consolas, monospace" font-size="22" fill="#106c63">ERR_FIFO_WRITE</text>
+<rect x="956.82" y="233" width="98.18" height="20" fill="#d3edea"/>
+<path d="M245 253H956.82V233H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+<text x="0" y="286" font-family="Consolas, monospace" font-size="22" fill="#106c63">RESP_DATA_WRITE</text>
+<path d="M245 289H1055.0" fill="none" stroke="#106c63" stroke-width="2.6"/>
+</g>
+</svg>

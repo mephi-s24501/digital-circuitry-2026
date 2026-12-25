@@ -115,6 +115,8 @@ begin
         valid_r <= '0';
       elsif word_valid_i = '1' and index_r < 32 then
         crc_v := crc_r;
+        -- В последнем слове байты 248..253 завершают расчёт CRC. Байты 254 и 255 содержат саму сумму.
+        -- Для остальных слов в crc_r записываем результат после всех восьми байтов.
         for i in 0 to 5 loop
           crc_v := crc_byte(crc_v, word_i(i * 8 + 7 downto i * 8));
         end loop;
@@ -130,6 +132,7 @@ begin
             if word_i(31 downto 0) = x"49464E4F" then
               signature_r <= '1';
             end if;
+          -- Индекс отсчитывается от нуля. Поля геометрии занимают байты 80..83 и 92..101.
           when 10 => page_r <= word_i(31 downto 0);
           when 11 => pages_r <= word_i(63 downto 32);
           when 12 =>
@@ -141,12 +144,16 @@ begin
             pages_mask_r <= pages_r - 1;
             factor_r <= pages_r;
             count_r <= x"00000000" & word_i(31 downto 0);
+            -- Для N байтов ROW допустимо ровно 2**(8*N) страниц, включая страницу с номером ноль.
             case word_i(43 downto 40) is
               when x"1" => row_limit_r <= (8 => '1', others => '0');
               when x"2" => row_limit_r <= (16 => '1', others => '0');
               when x"3" => row_limit_r <= (24 => '1', others => '0');
               when others => row_limit_r <= (32 => '1', others => '0');
             end case;
+          -- Число страниц в блоке должно быть степенью двойки. Пока приходят следующие 16 слов,
+          -- делим factor_r на 4 или 2 и во столько же раз увеличиваем count_r. При factor_r = 1
+          -- в count_r уже хранится число страниц в LUN. Для 32-битного множителя хватит 31 сдвига.
           when 13 to 28 =>
             if factor_r(1) = '1' then
               count_r <= count_r(62 downto 0) & '0';
@@ -155,6 +162,7 @@ begin
               count_r <= count_r(61 downto 0) & "00";
               factor_r <= "00" & factor_r(31 downto 2);
             end if;
+          -- Сначала проверяем поля, затем вместимость ROW. На последнем слове остаётся сверить CRC.
           when 29 =>
             if supported(page_r, pages_r, blocks_r, page_mask_r, pages_mask_r, luns_r, col_r, row_r) then
               geometry_valid_r <= '1';
@@ -167,6 +175,7 @@ begin
             end if;
           when 31 =>
             done_r <= '1';
+            -- Следующие копии проверяем до конца, но сохраняем геометрию первой пригодной копии.
             if valid_r = '0' and signature_r = '1' and word_i(63 downto 48) = crc_v and
                geometry_valid_r = '1' then
               selected_page_r <= page_r;
