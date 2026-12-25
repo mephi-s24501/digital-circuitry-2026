@@ -163,7 +163,7 @@
     </mxGraphModel>
   </diagram>
   <diagram id="clocks" name="2. Схема тактирования и сброса">
-    <mxGraphModel dx="1634" dy="904" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1660" pageHeight="1120" math="0" shadow="0">
+    <mxGraphModel dx="2046" dy="1140" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1660" pageHeight="1120" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -176,7 +176,7 @@
         <mxCell id="rst" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;Внешний сброс&lt;/b&gt;&lt;br&gt;rst_ext_ni (активный 0)" vertex="1">
           <mxGeometry height="100" width="240" x="40" y="565" as="geometry" />
         </mxCell>
-        <mxCell id="clockgen" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;clock_manager&lt;/b&gt;&lt;br&gt;&lt;br&gt;PLL: pll_core&lt;br&gt;c0 / c1 / c2&lt;br&gt;&lt;br&gt;Снятие сброса после захвата PLL&lt;br&gt;и задержки 10 тактов clk_ref_i" vertex="1">
+        <mxCell id="clockgen" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;clock_manager&lt;/b&gt;&lt;br&gt;&lt;br&gt;PLL: pll_core&lt;br&gt;c0 / c1 / c2 / c3&lt;br&gt;&lt;br&gt;Снятие сброса после захвата PLL" vertex="1">
           <mxGeometry height="575" width="270" x="350" y="115" as="geometry" />
         </mxCell>
         <mxCell id="av_out" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;clk_avalon_o - 50 МГц&lt;/b&gt;&lt;br&gt;c0; clk_avalon_s" vertex="1">
@@ -203,28 +203,33 @@
         <mxCell id="fsm_to_users" edge="1" parent="1" source="fsm_out" style="html=1;fontFamily=Arial;fontSize=15;fontColor=#181a1d;fontStyle=1;edgeStyle=none;noEdgeStyle=1;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;labelBackgroundColor=#ffffff;" target="fsm_users" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="phy_out" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;clk_phy_o - 100 МГц&lt;/b&gt;&lt;br&gt;c2; clk_phy_s" vertex="1">
+        <mxCell id="phy_out" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;clk_phy_o - 100 МГц&lt;/b&gt;&lt;br&gt;c2; clk_phy_s&lt;br&gt;Фаза 0°" vertex="1">
           <mxGeometry height="100" width="330" x="730" y="415" as="geometry" />
         </mxCell>
-        <mxCell id="phy_users" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;Домен PHY (+ Command Display)&lt;/b&gt;" vertex="1">
-          <mxGeometry height="100" width="450" x="1170" y="415" as="geometry" />
+        <mxCell id="phy_users" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;Домен PHY&lt;/b&gt;" vertex="1">
+          <mxGeometry height="100" width="450" x="1170" y="550" as="geometry" />
         </mxCell>
-        <mxCell id="clkgen_phy" edge="1" parent="1" source="clockgen" style="html=1;fontFamily=Arial;fontSize=15;fontColor=#181a1d;fontStyle=1;edgeStyle=none;noEdgeStyle=1;rounded=0;exitX=1;exitY=0.6086956521739131;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;labelBackgroundColor=#ffffff;" target="phy_out" value="">
+        <mxCell id="clkgen_phy" edge="1" parent="1" source="clockgen" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.6086956522;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;" target="phy_out" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="phy_to_users" edge="1" parent="1" source="phy_out" style="html=1;fontFamily=Arial;fontSize=15;fontColor=#181a1d;fontStyle=1;edgeStyle=none;noEdgeStyle=1;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;labelBackgroundColor=#ffffff;" target="phy_users" value="">
+        <mxCell id="phy_to_users" edge="1" parent="1" source="phy_out" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;" target="display_clock_users" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="core_rst_out" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;rst_core_no&lt;/b&gt;&lt;br&gt;rst_core_ns; активный 0" vertex="1">
-          <mxGeometry height="100" width="330" x="730" y="550" as="geometry" />
+          <mxGeometry height="100" width="330" x="730" y="685" as="geometry" />
         </mxCell>
         <mxCell id="core_rst_users" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;Общий сброс&lt;/b&gt;" vertex="1">
-          <mxGeometry height="100" width="450" x="1170" y="550" as="geometry" />
+          <mxGeometry height="100" width="450" x="1170" y="685" as="geometry" />
         </mxCell>
-        <mxCell id="clkgen_core_rst" edge="1" parent="1" source="clockgen" style="html=1;fontFamily=Arial;fontSize=15;fontColor=#181a1d;fontStyle=1;edgeStyle=none;noEdgeStyle=1;rounded=0;exitX=1;exitY=0.8434782608695652;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;labelBackgroundColor=#ffffff;" target="core_rst_out" value="">
-          <mxGeometry relative="1" as="geometry" />
+        <mxCell id="clkgen_core_rst" edge="1" parent="1" source="clockgen" style="html=1;fontFamily=Arial;fontSize=15;fontColor=#181a1d;fontStyle=1;edgeStyle=none;noEdgeStyle=1;rounded=0;exitX=1.007;exitY=0.922;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;labelBackgroundColor=#ffffff;exitDx=0;exitDy=0;" target="core_rst_out" value="">
+          <mxGeometry relative="1" x="-0.2284" as="geometry">
+            <Array as="points">
+              <mxPoint x="680" y="645.15" />
+              <mxPoint x="680" y="735" />
+            </Array>
+          </mxGeometry>
         </mxCell>
-        <mxCell id="core_rst_to_users" edge="1" parent="1" source="core_rst_out" style="html=1;fontFamily=Arial;fontSize=15;fontColor=#181a1d;fontStyle=1;edgeStyle=none;noEdgeStyle=1;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;labelBackgroundColor=#ffffff;" target="core_rst_users" value="">
+        <mxCell id="core_rst_to_users" edge="1" parent="1" source="core_rst_out" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;" target="core_rst_users" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="ref_in" edge="1" parent="1" source="ref" style="html=1;fontFamily=Arial;fontSize=15;fontColor=#181a1d;fontStyle=1;edgeStyle=none;noEdgeStyle=1;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.1565217391304348;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;labelBackgroundColor=#ffffff;" target="clockgen" value="">
@@ -232,6 +237,31 @@
         </mxCell>
         <mxCell id="reset_in" edge="1" parent="1" source="rst" style="html=1;fontFamily=Arial;fontSize=15;fontColor=#181a1d;fontStyle=1;edgeStyle=none;noEdgeStyle=1;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.8695652173913043;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;labelBackgroundColor=#ffffff;" target="clockgen" value="">
           <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="39Wpp_X0Lvq0lF6lC9wB-1" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;clk_phy_90_o - 100 МГц&lt;/b&gt;&lt;br&gt;c3; clk_phy_90_s&lt;br&gt;Фаза +90°" vertex="1">
+          <mxGeometry height="100" width="330" x="730" y="550" as="geometry" />
+        </mxCell>
+        <mxCell id="39Wpp_X0Lvq0lF6lC9wB-2" edge="1" parent="1" source="clockgen" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.847;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;" target="39Wpp_X0Lvq0lF6lC9wB-1" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="660" y="602" />
+              <mxPoint x="690" y="602" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="39Wpp_X0Lvq0lF6lC9wB-3" edge="1" parent="1" source="39Wpp_X0Lvq0lF6lC9wB-1" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.7;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;" target="phy_users" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="display_clock_users" parent="1" style="html=1;fontFamily=Arial;fontSize=17;fontColor=#181a1d;fontStyle=0;whiteSpace=wrap;verticalAlign=middle;align=center;spacing=6;fillColor=#ffffff;strokeColor=#454b51;strokeWidth=2;rounded=1;arcSize=12;" value="&lt;b&gt;Command Display&lt;/b&gt;" vertex="1">
+          <mxGeometry height="100" width="450" x="1170" y="415" as="geometry" />
+        </mxCell>
+        <mxCell id="phy0_to_phy" edge="1" parent="1" source="phy_out" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=1;exitY=0.7;entryX=0;entryY=0.25;exitPerimeter=0;entryPerimeter=0;endArrow=block;endFill=1;endSize=8;strokeWidth=2;strokeColor=#454b51;" target="phy_users" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1090" y="485" />
+              <mxPoint x="1090" y="575" />
+            </Array>
+          </mxGeometry>
         </mxCell>
       </root>
     </mxGraphModel>

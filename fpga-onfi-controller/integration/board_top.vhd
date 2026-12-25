@@ -30,10 +30,11 @@ end entity board_top;
 
 architecture rtl of board_top is
   -- Clocks and reset.
-  signal clk_avalon_s : std_logic;
-  signal clk_fsm_s    : std_logic;
-  signal clk_phy_s    : std_logic;
-  signal rst_core_ns  : std_logic;
+  signal clk_avalon_s    : std_logic;
+  signal clk_fsm_s       : std_logic;
+  signal clk_phy_s       : std_logic;
+  signal clk_phy_phase_s : std_logic;
+  signal rst_core_ns     : std_logic;
 
   -- Avalon-ST requests.
   signal req_data_s  : avlst_word_t;
@@ -52,12 +53,13 @@ architecture rtl of board_top is
 begin
   u_clock_manager : entity work.clock_manager(rtl)
     port map (
-      clk_ref_i    => clk_ref_i,
-      rst_ext_ni   => rst_ext_ni,
-      clk_avalon_o => clk_avalon_s,
-      clk_fsm_o    => clk_fsm_s,
-      clk_phy_o    => clk_phy_s,
-      rst_core_no  => rst_core_ns
+      clk_ref_i       => clk_ref_i,
+      rst_ext_ni      => rst_ext_ni,
+      clk_avalon_o    => clk_avalon_s,
+      clk_fsm_o       => clk_fsm_s,
+      clk_phy_o       => clk_phy_s,
+      clk_phy_phase_o => clk_phy_phase_s,
+      rst_core_no     => rst_core_ns
     );
 
   u_host_stub : entity work.host_stub(rtl)
@@ -80,10 +82,11 @@ begin
 
   u_onfi_controller : entity work.onfi_controller(rtl)
     port map (
-      clk_avalon_i => clk_avalon_s,
-      clk_fsm_i    => clk_fsm_s,
-      clk_phy_i    => clk_phy_s,
-      rst_ni       => rst_core_ns,
+      clk_avalon_i    => clk_avalon_s,
+      clk_fsm_i       => clk_fsm_s,
+      clk_phy_i       => clk_phy_s,
+      clk_phy_phase_i => clk_phy_phase_s,
+      rst_ni          => rst_core_ns,
 
       avlsts_din_i   => req_data_s,
       avlsts_valid_i => req_valid_s,

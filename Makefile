@@ -21,4 +21,10 @@ assemble:
 krosevoe: assemble
 
 clean:
-	@rm -rf -- "$(ROOT_DIR)$(OUT_DIR)"
+	@if [[ -d "$(ROOT_DIR)$(OUT_DIR)" ]]; then \
+	    find "$(ROOT_DIR)$(OUT_DIR)" -mindepth 1 -maxdepth 1 \
+	        ! -name "$(OUT_NAME).qpf" \
+	        ! -name "$(OUT_NAME).qsf" \
+	        ! -name "$(OUT_NAME).qws" \
+	        -exec rm -rf -- {} +; \
+	fi
