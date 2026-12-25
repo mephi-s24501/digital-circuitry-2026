@@ -438,12 +438,12 @@ begin
         bus_r.wr <= '1';
       end if;
 
-      bus_r.dq_out_h  <= x"FF";
-      bus_r.dq_out_l  <= x"FF";
-      bus_r.dq_oe     <= '0';
-      bus_r.dqs_out_h <= '0';
-      bus_r.dqs_out_l <= '0';
-      bus_r.dqs_oe    <= '0';
+      --bus_r.dq_out_h  <= x"FF";
+      --bus_r.dq_out_l  <= x"FF";
+      --bus_r.dq_oe     <= '0';
+      --bus_r.dqs_out_h <= '0';
+      --bus_r.dqs_out_l <= '0';
+      --bus_r.dqs_oe    <= '0';
     end if;
   end process bus_clock;
 
