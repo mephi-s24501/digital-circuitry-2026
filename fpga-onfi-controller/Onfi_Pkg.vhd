@@ -37,6 +37,8 @@
 --   - header_in_vector_t расширен до 128 бит, для выходного хедера введён
 --     header_out_vector_t (64 бита).
 --   - Изменение не обладает обратной совместимостью с v7.
+--  v9 :
+--   - Добавлены константы значений поля RESULT для ответов FSM.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -171,6 +173,10 @@ package Onfi_Pkg is
 
   -- Response WORD0: OPCODE[7:0], ID[23:8], LENGTH[33:24], ERROR_CODE[41:34], RSV[63:42].
   -- Response WORD1 (normal/FSM): RESULT[7:0], NAND_SR[15:8], FIRST_MASK[23:16], LAST_MASK[31:24], RSV[63:32].
+  --
+  -- Values of RESULT in normal and FSM error responses; distinct from ERROR_CODE.
+  constant RESULT_FSM_SUCCESS_C   : byte_t := x"00";
+  constant RESULT_FSM_ERROR_C : byte_t := x"03";
   --
   -- For Slave errors, WORD1 is passed through unchanged.
   -- Decoded WORD1 fields are not meaningful in this case;
@@ -350,13 +356,13 @@ package body Onfi_Pkg is
   function fsm_header_to_vector(h : fsm_header_in_t) return header_in_vector_t is
     variable vector_v : header_in_vector_t := (others => '0');
   begin
-    vector_v(15 downto 0)  := h.id;
-    vector_v(23 downto 16) := h.cmd1;
-    vector_v(31 downto 24) := h.cmd2;
-    vector_v(32)           := h.cmd2_en;
-    vector_v(36 downto 33) := h.col_cnt;
-    vector_v(40 downto 37) := h.row_cnt;
-    vector_v(56 downto 41) := h.data_len;
+    vector_v(15 downto 0)   := h.id;
+    vector_v(23 downto 16)  := h.cmd1;
+    vector_v(31 downto 24)  := h.cmd2;
+    vector_v(32)            := h.cmd2_en;
+    vector_v(36 downto 33)  := h.col_cnt;
+    vector_v(40 downto 37)  := h.row_cnt;
+    vector_v(56 downto 41)  := h.data_len;
     vector_v(120 downto 57) := h.addr;
     return vector_v;
   end function;

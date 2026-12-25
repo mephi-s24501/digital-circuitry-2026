@@ -1,0 +1,27 @@
+# Абсолютные пути передаются скриптом run_questa.sh.
+onerror {quit -code 1 -f}
+vmap -c
+vlib work
+vmap work work
+set phy $env(PHY_DIR)
+set fsm $env(FSM_DIR)
+set bench $env(BENCH_DIR)
+vcom -2008 -work work $env(FIFO_FILE) $env(MASTER_FILE) $env(SLAVE_FILE)
+set qsf [open "$fsm/onfi_fsm_control.qsf" r]
+while {[gets $qsf line] >= 0} {
+    if {[regexp {^-?set_global_assignment -name VHDL_FILE (\S+)} $line -> source]} {
+        vcom -2008 -work work [file normalize [file join $fsm $source]]
+    }
+}
+close $qsf
+vcom -2008 -work work $phy/src/onfi_phy_pkg.vhd $phy/src/onfi_timings.vhd
+vcom -2008 -work work $phy/src/cycles/async/async_addr_cycle_fsm.vhd $phy/src/cycles/async/async_cmd_cycle_fsm.vhd $phy/src/cycles/async/async_din_cycle_fsm.vhd $phy/src/cycles/async/async_dout_cycle_fsm.vhd $phy/src/cycles/async/async_idle_cycle_fsm.vhd $phy/src/cycles/async/cycle_async.vhd
+vcom -2008 -work work $phy/src/cycles/sync/sync_cmd_adr_cycle_fsm.vhd $phy/src/cycles/sync/sync_din_cycle_fsm.vhd $phy/src/cycles/sync/sync_dout_cycle_fsm.vhd $phy/src/cycles/sync/sync_idle_cycle_fsm.vhd $phy/src/cycles/sync/cycle_sync.vhd
+vcom -2008 -work work $phy/src/queues/payload_reader.vhd $phy/src/queues/payload_writer.vhd $phy/src/fsm/rb_wait.vhd $phy/src/fsm/mode_ctrl.vhd $phy/src/fsm/phy_fsm.vhd
+vcom -2008 -work work $phy/ip/ALTDDIO_BIDIR_IP_1.vhd $phy/ip/ALTDDIO_BIDIR_IP_8.vhd $phy/src/io/onfi_io.vhd $phy/src/onfi_phy.vhd
+vcom -2008 -work work $bench/fsm_phy_tester.vhd $bench/tb_fsm_real_phy.vhd $bench/tb_fsm_phy_pins.vhd
+vsim -onfinish exit -t 1ps -voptargs=+acc -L altera_mf work.tb_fsm_phy_pins
+onbreak {quit -code 1 -f}
+set BreakOnAssertion 2
+run -all
+quit -code 1 -f

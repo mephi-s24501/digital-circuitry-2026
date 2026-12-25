@@ -6,17 +6,22 @@ package=(
 
 rtl=(
   rtl/onfi_intake.vhd
+  rtl/onfi_parameter_page.vhd
   rtl/onfi_exchange.vhd
   rtl/onfi_publish.vhd
   rtl/onfi_fsm_control.vhd
 )
 
 tester=(
-  test/integration/model/slave_model.vhd
+  test/onfi_test_pages.vhd
+  test/integration/real_phy/fsm_phy_tester.vhd
 )
 
 bench=(
+  test/tb_onfi_parameter_page.vhd
   test/tb_onfi_fsm_control.vhd
   test/tb_onfi_fsm_large_geometry.vhd
   test/integration/tb_onfi_slave_fsm.vhd
+  test/integration/real_phy/tb_fsm_real_phy.vhd
+  test/integration/real_phy/tb_fsm_phy_pins.vhd
 )
