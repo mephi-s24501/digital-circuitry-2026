@@ -31,7 +31,6 @@
 --   - Добавлена функция применения побитовой маски на выбранный байт в avlst_word_t.
 --   - Добавлены типы заголовков Avalon-ST, упаковка запроса и распаковка ответа.
 --  v7 :
---   - Входной дескриптор PHY расширен до 128 бит и содержит адрес NAND.
 --   - Добавлена функция получения командных циклов NAND для команды контроллера.
 --  v8 : BREAKING CHANGE
 --   - Входной хедер из FSM в PHY расширен до 128 бит: добавлено поле ADDR[63:0].
@@ -99,7 +98,6 @@ package Onfi_Pkg is
     col_cnt  : std_logic_vector(3 downto 0);
     row_cnt  : std_logic_vector(3 downto 0);
     data_len : std_logic_vector(15 downto 0);
-    -- До 8 байт адреса: байты COL, затем ROW, младший байт первым.
     addr     : std_logic_vector(63 downto 0);
   end record;
 

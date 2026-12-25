@@ -65,7 +65,7 @@ set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
 set_global_assignment -name QIP_FILE ip/ALTDDIO_BIDIR_IP_8.qip
 set_global_assignment -name QIP_FILE ip/ALTDDIO_BIDIR_IP_1.qip
 set_global_assignment -name QIP_FILE ip/ALTPLL_IP.qip
-set_global_assignment -name VHDL_FILE src/Onfi_Pkg.vhd
+set_global_assignment -name VHDL_FILE ../Onfi_Pkg.vhd
 set_global_assignment -name VHDL_FILE src/onfi_timings.vhd
 set_global_assignment -name VHDL_FILE src/onfi_phy_pkg.vhd
 set_global_assignment -name VHDL_FILE src/queues/payload_reader.vhd
@@ -76,7 +76,6 @@ set_global_assignment -name VHDL_FILE src/cycles/async/async_din_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/async/async_dout_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/async/async_idle_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/async/cycle_async.vhd
-set_global_assignment -name VHDL_FILE src/cycles/onfi_phase_gen.vhd
 set_global_assignment -name VHDL_FILE src/cycles/sync/sync_cmd_adr_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/sync/sync_din_cycle_fsm.vhd
 set_global_assignment -name VHDL_FILE src/cycles/sync/sync_dout_cycle_fsm.vhd

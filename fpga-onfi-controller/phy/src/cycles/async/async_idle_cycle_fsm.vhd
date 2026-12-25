@@ -35,45 +35,45 @@ architecture rtl of AsyncIdleCycleFsm is
     WAIT_STATE,
     DONE_STATE
   );
-  signal state_s : fsm_t;
+  signal state_r : fsm_t;
 
-  signal timer_s : std_logic_vector(13 downto 0) := (others => '0');
-  signal done_s  : std_logic;
+  signal timer_count_r : std_logic_vector(13 downto 0) := (others => '0');
+  signal done_flag_r  : std_logic;
 
   signal timer_done_cmb_s : std_logic;
   signal zero_delay_cmb_s : std_logic;
 
 begin
 
-  timer_done_cmb_s <= '1' when (timer_s = 0) else '0';
+  timer_done_cmb_s <= '1' when (timer_count_r = 0) else '0';
   zero_delay_cmb_s <= '1' when (delay_ns_i = 0) else '0';
 
-  done_o <= done_s;
+  done_o <= done_flag_r;
   bus_o  <= C_BUS_IDLE_C;
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      state_s <= IDLE_STATE;
+      state_r <= IDLE_STATE;
     elsif rising_edge(clk_i) then
-      case state_s is
+      case state_r is
         when IDLE_STATE =>
           if (start_i = '1') then
             if (zero_delay_cmb_s = '1') then
-              state_s <= DONE_STATE;
+              state_r <= DONE_STATE;
             else
-              state_s <= WAIT_STATE;
+              state_r <= WAIT_STATE;
             end if;
           end if;
 
         when WAIT_STATE =>
           if (timer_done_cmb_s = '1') then
-            state_s <= DONE_STATE;
+            state_r <= DONE_STATE;
           end if;
 
         when DONE_STATE =>
-          state_s <= IDLE_STATE;
+          state_r <= IDLE_STATE;
       end case;
     end if;
   end process fsm;
@@ -87,14 +87,14 @@ begin
     end function ns_to_cycles;
   begin
     if (rst_ni = '0') then
-      timer_s <= (others => '0');
+      timer_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
-      if timer_s = 0 then
-        if (state_s = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '0') then
-          timer_s <= conv_std_logic_vector(ns_to_cycles(conv_integer(delay_ns_i)) - 1, timer_s'length);
+      if timer_count_r = 0 then
+        if (state_r = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '0') then
+          timer_count_r <= conv_std_logic_vector(ns_to_cycles(conv_integer(delay_ns_i)) - 1, timer_count_r'length);
         end if;
       else
-        timer_s <= timer_s - 1;
+        timer_count_r <= timer_count_r - 1;
       end if;
     end if;
   end process timer_clock;
@@ -103,13 +103,13 @@ begin
   done_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      done_s <= '0';
+      done_flag_r <= '0';
     elsif rising_edge(clk_i) then
-      if ((state_s = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '1') or
-          (state_s = WAIT_STATE and timer_done_cmb_s = '1')) then
-        done_s <= '1';
+      if ((state_r = IDLE_STATE and start_i = '1' and zero_delay_cmb_s = '1') or
+          (state_r = WAIT_STATE and timer_done_cmb_s = '1')) then
+        done_flag_r <= '1';
       else
-        done_s <= '0';
+        done_flag_r <= '0';
       end if;
     end if;
   end process done_clock;

@@ -30,15 +30,16 @@ package onfi_test_pkg is
     cmd2_en   : std_logic;
     col_cnt   : natural;
     row_cnt   : natural;
-    data_len  : natural
+    data_len  : natural;
+    addr      : byte_array_t
   ) return fsm_header_in_t;
 
   procedure push_hdr_word(
     signal clk_i     : in  std_logic;
-    signal wr_data_o : out std_logic_vector(63 downto 0);
+    signal wr_data_o : out std_logic_vector(127 downto 0);
     signal wr_en_o   : out std_logic;
     signal full_i    : in  std_logic;
-    constant word_i  : in  std_logic_vector(63 downto 0)
+    constant word_i  : in  std_logic_vector(127 downto 0)
   );
 
   procedure push_payload_word(
@@ -52,7 +53,7 @@ package onfi_test_pkg is
   -- Отправить запрос без payload: только заголовок в HDR_IN.
   procedure send_header_request(
     signal clk_i         : in  std_logic;
-    signal hdr_wr_data_o : out std_logic_vector(63 downto 0);
+    signal hdr_wr_data_o : out std_logic_vector(127 downto 0);
     signal hdr_wr_en_o   : out std_logic;
     signal hdr_full_i    : in  std_logic;
     constant header_i    : in  fsm_header_in_t
@@ -61,7 +62,7 @@ package onfi_test_pkg is
   -- Отправить запрос: сначала payload в PAYLOAD_IN, затем заголовок в HDR_IN.
   procedure send_request(
     signal clk_i              : in  std_logic;
-    signal hdr_wr_data_o      : out std_logic_vector(63 downto 0);
+    signal hdr_wr_data_o      : out std_logic_vector(127 downto 0);
     signal hdr_wr_en_o        : out std_logic;
     signal hdr_full_i         : in  std_logic;
     signal payload_wr_data_o  : out std_logic_vector(63 downto 0);
@@ -76,7 +77,7 @@ package onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable word_o   : out std_logic_vector(63 downto 0);
+    variable word_out_v   : out std_logic_vector(63 downto 0);
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   );
 
@@ -85,7 +86,7 @@ package onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable header_o : out fsm_header_out_t;
+    variable header_out_v : out fsm_header_out_t;
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   );
 
@@ -94,7 +95,7 @@ package onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable word_o   : out std_logic_vector(63 downto 0);
+    variable word_out_v   : out std_logic_vector(63 downto 0);
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   );
 
@@ -208,10 +209,17 @@ package body onfi_test_pkg is
     cmd2_en   : std_logic;
     col_cnt   : natural;
     row_cnt   : natural;
-    data_len  : natural
+    data_len  : natural;
+    addr      : byte_array_t
   ) return fsm_header_in_t is
-    variable hdr_v : fsm_header_in_t;
+    variable hdr_v  : fsm_header_in_t;
+    variable addr_v : std_logic_vector(63 downto 0) := (others => '0');
   begin
+    assert addr'length <= 8
+      report "Header ADDR supports at most 8 bytes" severity failure;
+    for i in 0 to addr'length - 1 loop
+      addr_v(i * 8 + 7 downto i * 8) := addr(addr'low + i);
+    end loop;
     hdr_v.id       := conv_std_logic_vector(id, 16);
     hdr_v.cmd1     := cmd1;
     hdr_v.cmd2     := cmd2;
@@ -219,15 +227,16 @@ package body onfi_test_pkg is
     hdr_v.col_cnt  := conv_std_logic_vector(col_cnt, 4);
     hdr_v.row_cnt  := conv_std_logic_vector(row_cnt, 4);
     hdr_v.data_len := conv_std_logic_vector(data_len, 16);
+    hdr_v.addr     := addr_v;
     return hdr_v;
   end function make_header;
 
   procedure push_hdr_word(
     signal clk_i     : in  std_logic;
-    signal wr_data_o : out std_logic_vector(63 downto 0);
+    signal wr_data_o : out std_logic_vector(127 downto 0);
     signal wr_en_o   : out std_logic;
     signal full_i    : in  std_logic;
-    constant word_i  : in  std_logic_vector(63 downto 0)
+    constant word_i  : in  std_logic_vector(127 downto 0)
   ) is
   begin
     while full_i = '1' loop
@@ -260,7 +269,7 @@ package body onfi_test_pkg is
 
   procedure send_header_request(
     signal clk_i         : in  std_logic;
-    signal hdr_wr_data_o : out std_logic_vector(63 downto 0);
+    signal hdr_wr_data_o : out std_logic_vector(127 downto 0);
     signal hdr_wr_en_o   : out std_logic;
     signal hdr_full_i    : in  std_logic;
     constant header_i    : in  fsm_header_in_t
@@ -272,7 +281,7 @@ package body onfi_test_pkg is
 
   procedure send_request(
     signal clk_i              : in  std_logic;
-    signal hdr_wr_data_o      : out std_logic_vector(63 downto 0);
+    signal hdr_wr_data_o      : out std_logic_vector(127 downto 0);
     signal hdr_wr_en_o        : out std_logic;
     signal hdr_full_i         : in  std_logic;
     signal payload_wr_data_o  : out std_logic_vector(63 downto 0);
@@ -309,7 +318,7 @@ package body onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable word_o   : out std_logic_vector(63 downto 0);
+    variable word_out_v   : out std_logic_vector(63 downto 0);
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   ) is
     variable start_v : time;
@@ -324,7 +333,7 @@ package body onfi_test_pkg is
     wait until rising_edge(clk_i);
     wait for 200 ps;
     rd_en_o <= '0';
-    word_o := rd_data_i;
+    word_out_v := rd_data_i;
   end procedure read_hdr_word;
 
   procedure read_header(
@@ -332,13 +341,13 @@ package body onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable header_o : out fsm_header_out_t;
+    variable header_out_v : out fsm_header_out_t;
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   ) is
     variable word_v : std_logic_vector(63 downto 0);
   begin
     read_hdr_word(clk_i, rd_data_i, rd_en_o, empty_i, word_v, timeout_i);
-    header_o := vector_to_fsm_header_out(word_v);
+    header_out_v := vector_to_fsm_header_out(word_v);
   end procedure read_header;
 
   procedure read_rdata_word(
@@ -346,7 +355,7 @@ package body onfi_test_pkg is
     signal rd_data_i  : in  std_logic_vector(63 downto 0);
     signal rd_en_o    : out std_logic;
     signal empty_i    : in  std_logic;
-    variable word_o   : out std_logic_vector(63 downto 0);
+    variable word_out_v   : out std_logic_vector(63 downto 0);
     constant timeout_i : in time := C_TXN_TIMEOUT_C
   ) is
     variable start_v : time;
@@ -361,7 +370,7 @@ package body onfi_test_pkg is
     wait until rising_edge(clk_i);
     wait for 200 ps;
     rd_en_o <= '0';
-    word_o := rd_data_i;
+    word_out_v := rd_data_i;
   end procedure read_rdata_word;
 
   procedure read_rdata_bytes(

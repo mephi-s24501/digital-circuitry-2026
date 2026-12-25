@@ -8,7 +8,7 @@
 #   `do {<path/to/phy_top_tb_compile.do>}`
 # Используйте прямые слеши (/) в путях на любой ОС.
 # Каталог сборки должен существовать, быть пустым и находиться вне репозитория.
-# В каталоге phy должны находиться src/ и ip/.
+# В каталоге phy должны находиться src/ и ip/, а общий Onfi_Pkg.vhd — в родительском каталоге.
 #
 # Распакуйте предоставленный архив NAND-модели в отдельный локальный каталог.
 # Непосредственно в каталоге nand должны находиться файлы:
@@ -30,7 +30,7 @@ foreach var {phy nand} {
         error "Set $var in the Questa Transcript before running this script."
     }
 }
-foreach path [list $phy/src/Onfi_Pkg.vhd \
+foreach path [list $phy/../Onfi_Pkg.vhd \
                    $nand/nand_model.v \
                    $nand/nand_die_model.v \
                    $nand/nand_defines.vh \
@@ -57,7 +57,7 @@ vlog -sv -work nand_sim \
 
 # Common packages.
 vcom -2008 -work work \
-    $phy/src/Onfi_Pkg.vhd \
+    $phy/../Onfi_Pkg.vhd \
     $phy/src/onfi_phy_pkg.vhd \
     $phy/src/onfi_timings.vhd
 
@@ -72,7 +72,6 @@ vcom -2008 -work work \
 
 # Source synchronous cycles.
 vcom -2008 -work work \
-    $phy/src/cycles/onfi_phase_gen.vhd \
     $phy/src/cycles/sync/sync_cmd_adr_cycle_fsm.vhd \
     $phy/src/cycles/sync/sync_din_cycle_fsm.vhd \
     $phy/src/cycles/sync/sync_dout_cycle_fsm.vhd \

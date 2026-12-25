@@ -24,8 +24,8 @@ package onfi_phy_pkg is
   );
 
   -- Запрос от PhyFsm к CycleAsync/CycleSync.
-  -- Данные CMD/ADDR/DIN приходят отдельным потоком tx_data/tx_valid/tx_ready,
-  -- данные DOUT уходят потоком rx_data/rx_valid/rx_ready.
+  -- Данные CMD/ADDR/DIN приходят отдельным потоком wr_byte_data/wr_byte_valid/wr_byte_ready,
+  -- данные DOUT уходят потоком rd_byte_data/rd_byte_valid/rd_byte_ready.
   -- Корректность kind/len/repeat (чётность DDR, COL[0], длина) гарантирует
   -- внешний ONFI FSM; cycle-движок эти параметры не проверяет.
   type onfi_cycle_req_t is record
