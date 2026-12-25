@@ -5,15 +5,15 @@ set root [file normalize ../..]
 set fsm $root/fsm-control/rtl
 set phy $root/phy
 set disp $root/command-display
-set nand $tests/../../../../nand_model_nda
+set nand {D:/models/nand}
 
 if {![file exists modelsim.ini]} {vmap -c}
 
-file delete -force work
+file delete -force work nand_sim
 vlib work
 vmap work work
-vlib work/nand_sim
-vmap nand_sim work/nand_sim
+vlib nand_sim
+vmap nand_sim nand_sim
 
 vlog -sv -work nand_sim +define+SHORT_RESET +incdir+$nand \
     $nand/nand_die_model.v \
