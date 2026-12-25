@@ -124,7 +124,7 @@ architecture behavioral of onfi_controller_tester is
 
   constant TIMING_MODE_ADDRESS_C : std_logic_vector(47 downto 0) := x"000000000001";
 
-  constant SYNC_TIMING_MODE_C : feature_data_t := (x"10", x"00", x"00", x"00");
+  constant SYNC_TIMING_MODE_C : feature_data_t := (x"15", x"00", x"00", x"00");
 
   signal checked_s : std_logic_vector(clog2(TESTS_C'high + 1) - 1 downto 0);
 

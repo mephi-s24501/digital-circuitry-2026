@@ -89,7 +89,7 @@ architecture rtl of host_stub is
   signal response_word0_r : avlst_word_t;
 
   signal tx_length_s : avlst_length_t;
-  signal rx_length_s : avlst_length_t;
+  -- signal rx_length_s : avlst_length_t;
 
   signal req_fire_s : std_logic;
   signal rsp_fire_s : std_logic;
@@ -317,7 +317,7 @@ architecture rtl of host_stub is
 
 begin
   tx_length_s <= get_tx_length(test_index_count);
-  rx_length_s <= get_rx_length(test_index_count);
+  -- rx_length_s <= get_rx_length(test_index_count);
 
   req_fire_s <= avlsts_valid_o and avlsts_ready_i;
   rsp_fire_s <= avlstm_valid_i and avlstm_ready_o;

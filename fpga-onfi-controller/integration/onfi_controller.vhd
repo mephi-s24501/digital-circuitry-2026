@@ -3,6 +3,14 @@ library ieee;
   use work.Onfi_Pkg.all;
 
 entity onfi_controller is
+  generic (
+    ENABLE_READ_PARAM_PAGE_G  : boolean := true;
+    PAGE_DATA_BYTES_G         : positive := 16384;
+    PAGES_PER_BLOCK_G         : positive := 512;
+    BLOCKS_PER_LUN_G          : positive := 2192;
+    COL_CYCLES_G              : positive range 1 to 4 := 2;
+    ROW_CYCLES_G              : positive range 1 to 4 := 3
+  );
   port (
     -- Clocks and reset.
     clk_avalon_i    : in std_logic; -- 50 MHz
@@ -94,14 +102,12 @@ architecture rtl of onfi_controller is
   constant PHY_PAYLOAD_IN_CAPACITY_BYTES_C : positive :=
     2 ** PHY_PAYLOAD_IN_ADDR_WIDTH_C * PHY_PAYLOAD_BYTES_PER_WORD_C;
 
-  constant PHY_PAYLOAD_OUT_CAPACITY_BYTES_C : positive :=
-    2 ** PHY_PAYLOAD_OUT_ADDR_WIDTH_C * PHY_PAYLOAD_BYTES_PER_WORD_C;
-
   -- PHY -> Command Display read notifications.
   signal display_header_req_s  : std_logic;
 
   -- Avalon-ST Slave FIFO occupancy counters.
   signal req_header_wr_usedw_s  : std_logic_vector(AVLST_HEADER_ADDR_WIDTH_C downto 0);
+  signal req_data_wr_usedw_s    : std_logic_vector(AVLST_DATA_ADDR_WIDTH_C downto 0);
   signal slave_error_wr_usedw_s : std_logic_vector(AVLST_HEADER_ADDR_WIDTH_C downto 0);
 
   -- Avalon-ST Master FIFO occupancy counters.
@@ -162,16 +168,13 @@ begin
     report "PHY payload input FIFO cannot hold a maximum-size transaction"
     severity failure;
 
-  assert PHY_PAYLOAD_OUT_CAPACITY_BYTES_C >= MAX_TRANSACTION_DATA_BYTES_C
-    report "PHY payload output FIFO cannot hold a maximum-size transaction"
-    severity failure;
-
   -- Avalon Stream Slave.
 
-  u_slave : entity work.avalon_stream_input(rtl)
+  u_slave : entity work.avalon_stream_slave(rtl)
     generic map (
-      HDR_FIFO_ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C,
-      ERR_FIFO_ADDRESS_WIDTH_G => AVLST_HEADER_ADDR_WIDTH_C
+      HDR_FIFO_ADDRESS_WIDTH_G  => AVLST_HEADER_ADDR_WIDTH_C,
+      DATA_FIFO_ADDRESS_WIDTH_G => AVLST_DATA_ADDR_WIDTH_C,
+      ERR_FIFO_ADDRESS_WIDTH_G  => AVLST_HEADER_ADDR_WIDTH_C
     )
     port map (
       sys_clock_i              => clk_avalon_i,
@@ -182,6 +185,7 @@ begin
       avl_st_end_of_packet_i   => avlsts_eop_i,
       avl_st_ready_o           => avlsts_ready_o,
       data_fifo_full_i         => req_data_ctrl_s.wr_full,
+      data_fifo_wr_usedw_i     => req_data_wr_usedw_s,
       data_fifo_write_data_o   => req_data_wr_s,
       data_fifo_write_en_o     => req_data_ctrl_s.wr_req,
       hdr_fifo_wr_usedw_i      => req_header_wr_usedw_s,
@@ -229,12 +233,12 @@ begin
 
   u_fsm : entity work.onfi_fsm_control(rtl)
     generic map (
-      ENABLE_READ_PARAM_PAGE_G => false,
-      PAGE_DATA_BYTES_G         => 2048,
-      PAGES_PER_BLOCK_G         => 64,
-      BLOCKS_PER_LUN_G          => 1024,
-      COL_CYCLES_G              => 2,
-      ROW_CYCLES_G              => 3,
+      ENABLE_READ_PARAM_PAGE_G  => ENABLE_READ_PARAM_PAGE_G,
+      PAGE_DATA_BYTES_G         => PAGE_DATA_BYTES_G,
+      PAGES_PER_BLOCK_G         => PAGES_PER_BLOCK_G,
+      BLOCKS_PER_LUN_G          => BLOCKS_PER_LUN_G,
+      COL_CYCLES_G              => COL_CYCLES_G,
+      ROW_CYCLES_G              => ROW_CYCLES_G,
       MAX_DATA_BYTES_G          => MAX_TRANSACTION_DATA_BYTES_C,
       HDR_OUT_WAIT_CYCLES_G     => PHY_HEADER_OUT_WAIT_CYCLES_C,
       RDATA_WAIT_CYCLES_G       => PHY_PAYLOAD_OUT_WAIT_CYCLES_C
@@ -278,9 +282,6 @@ begin
   -- ONFI PHY.
 
   u_phy : entity work.OnfiPhy(rtl)
-    generic map (
-      MAX_READ_BYTES_G => PHY_PAYLOAD_OUT_CAPACITY_BYTES_C
-    )
     port map (
       clk_logic_i          => clk_phy_i,
       clk_logic_90_i       => clk_phy_phase_i,
@@ -388,7 +389,7 @@ begin
       read_data_o  => req_data_rd_s,
       wr_full_o    => req_data_ctrl_s.wr_full,
       rd_empty_o   => req_data_ctrl_s.rd_empty,
-      wr_usedw_o   => open,
+      wr_usedw_o   => req_data_wr_usedw_s,
       rd_usedw_o   => open
     );
 
