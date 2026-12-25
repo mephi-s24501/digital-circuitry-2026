@@ -261,41 +261,27 @@ begin
     if (rst_ni = '0') then
       bus_r <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
+      -- По умолчанию — idle; ниже переопределяются только нужные поля.
+      bus_r <= C_BUS_IDLE_C;
+
       if (state_r = WAIT_STATE or state_r = POST_STATE) then
         -- Преамбула/постамбула: DQS низкий, DQ не управляется.
-        bus_r.cle       <= '0';
-        bus_r.ale       <= '0';
-        bus_r.wr        <= '1';
-        bus_r.dq_out_h  <= x"FF";
-        bus_r.dq_out_l  <= x"FF";
-        bus_r.dq_oe     <= '0';
-        bus_r.dqs_out_h <= '0';
-        bus_r.dqs_out_l <= '0';
-        bus_r.dqs_oe    <= '1';
+        bus_r.dqs_oe <= '1';
       elsif (state_r = START_STATE) then
         -- Опережающий такт: CLE/ALE раньше данных на один NAND-период,
         -- чтобы первый фронт DQS пришёлся на tDQSS.
-        bus_r.cle       <= '1';
-        bus_r.ale       <= '1';
-        bus_r.wr        <= '1';
-        bus_r.dq_out_h  <= x"FF";
-        bus_r.dq_out_l  <= x"FF";
-        bus_r.dq_oe     <= '0';
-        bus_r.dqs_out_h <= '0';
-        bus_r.dqs_out_l <= '0';
-        bus_r.dqs_oe    <= '1';
+        bus_r.cle    <= '1';
+        bus_r.ale    <= '1';
+        bus_r.dqs_oe <= '1';
       elsif (state_r = DATA_STATE) then
         bus_r.cle       <= '1';
         bus_r.ale       <= '1';
-        bus_r.wr        <= '1';
         bus_r.dq_out_h  <= dq_out_h_r;
         bus_r.dq_out_l  <= dq_out_l_r;
         bus_r.dq_oe     <= '1';
         bus_r.dqs_out_h <= '1';
         bus_r.dqs_out_l <= '0';
         bus_r.dqs_oe    <= '1';
-      else
-        bus_r <= C_BUS_IDLE_C;
       end if;
     end if;
   end process bus_clock;
