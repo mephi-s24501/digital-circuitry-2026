@@ -111,13 +111,19 @@ ONFI FSM and Control — модуль управления на основе к�
 
 FSM проверяет нули в `RSV` слова `WORD_0`, предел `MAX_DATA_BYTES_G`, адрес, длину и их сочетание для каждой команды.
 
+Результаты `check_parameters`:
+
+#table(columns: (78mm, 1fr), inset: 4pt, [Константа], [Значение проверки], [`FSM_RESULT_SUCCESS_C`], [Параметры допустимы], [`FSM_ERR_REQUEST_ADDR_C`], [Адрес недопустим], [`FSM_ERR_REQUEST_LEN_C`], [Длина недопустима], [`FSM_ERR_NO_OPEN_PROGRAM_C`], [Change Write Column не выполняется как отдельная операция])
+
+Численные значения приведены в разделе «Ошибки».
+
 Функция `check_parameters` проверяет поля заголовка после проверки `RSV`. Она возвращает первую найденную ошибку. `ROW` — номер страницы в LUN, `COLUMN` — смещение байта внутри страницы, `page_bytes` — размер страницы в байтах, `lun_pages` — число страниц в LUN. Общий предел для всех команд: `LENGTH` не больше `MAX_DATA_BYTES_G`.
 
 Проверки по командам:
 
 - Read и Page Program: `ROW < lun_pages`, `LENGTH > 0`, `COLUMN + LENGTH ≤ page_bytes`.
 
-- Change Read Column и Change Write Column: `ADDRESS < page_bytes`, `LENGTH > 0`, `ADDRESS + LENGTH ≤ page_bytes`. При корректных полях Change Write Column всё равно отклоняется с кодом `90h`.
+- Change Read Column и Change Write Column: `ADDRESS < page_bytes`, `LENGTH > 0`, `ADDRESS + LENGTH ≤ page_bytes`. При корректных полях Change Write Column всё равно отклоняется с кодом `FSM_ERR_NO_OPEN_PROGRAM_C`.
 
 - Block Erase: `ROW < lun_pages`, `COLUMN = 0`, `ROW` указывает на первую страницу блока; `LENGTH = 0`.
 
@@ -129,7 +135,7 @@ FSM проверяет нули в `RSV` слова `WORD_0`, предел `MAX_
 
 - Set Features и Get Features: адрес 1, длина 4 байта.
 
-При нарушении общего предела или допустимой длины возвращается `8Bh`, при недопустимом адресе — `8Ah`. Slave проверяет допустимость `OPCODE` до передачи заголовка FSM.
+При нарушении общего предела или допустимой длины возвращается `FSM_ERR_REQUEST_LEN_C`, при недопустимом адресе — `FSM_ERR_REQUEST_ADDR_C`. Slave проверяет допустимость `OPCODE` до передачи заголовка FSM.
 
 Для допустимой операции записи FSM переносит данные из `REQ_WDATA` во внутренний буфер записи `write_buffer_r` в ПЛИС. Буфер временно хранит байты перед отправкой в PHY. Внешняя NAND — энергонезависимая флеш-память, куда PHY передаёт эти байты при выполнении команды записи.
 
@@ -157,7 +163,7 @@ FSM проверяет нули в `RSV` слова `WORD_0`, предел `MAX_
   [`FFh`], [Reset], [Сбрасывает NAND и возвращает обмен в исходный асинхронный режим. Нужна при запуске и восстановлении после некоторых ошибок.], [Адрес 0. Длина 0.], [—],
   [`70h`], [Read Status], [Показывает, готова ли NAND к следующей команде и завершилась ли последняя операция записи или стирания с ошибкой.], [Адрес 0. Длина 1 байт.], [Выход — 1 байт статуса.],
   [`05h`], [Change Read Column], [Читает другой участок той же страницы, которую NAND уже подготовила предыдущим чтением.], [Смещение в открытой странице. От 1 байта до её конца.], [Выход — `LENGTH` байт.],
-  [`85h`], [Change Write Column], [Задаёт новую позицию записи в уже начатой операции программирования.], [Смещение в странице. От 1 байта до её конца. Требуется незавершённое программирование.], [Вход — `LENGTH` байт. При допустимых параметрах FSM возвращает `90h`.],
+  [`85h`], [Change Write Column], [Задаёт новую позицию записи в уже начатой операции программирования.], [Смещение в странице. От 1 байта до её конца. Требуется незавершённое программирование.], [Вход — `LENGTH` байт. При допустимых параметрах FSM возвращает `FSM_ERR_NO_OPEN_PROGRAM_C`.],
   [`EFh`], [Set Features], [Задаёт режим обмена с NAND. В проекте переключает интерфейс в синхронный режим 5.], [`ADDRESS = 01h`. Длина 4 байта.], [Вход — `15h 00h 00h 00h`.],
   [`EEh`], [Get Features], [Читает настройки интерфейса NAND, чтобы хост мог проверить выбранный режим.], [`ADDRESS = 01h`. Длина 4 байта.], [Выход — 4 байта.],
 )
@@ -173,9 +179,9 @@ FSM проверяет нули в `RSV` слова `WORD_0`, предел `MAX_
 
 Avalon-ST Slave проверяет `OPCODE` по списку команд из таблицы и записывает в `REQ_HDR` только заголовки с допустимым кодом. FSM использует этот код, чтобы выбрать операцию и проверить её параметры.
 
-Change Read Column использует страницу, оставленную открытой последней успешно выполненной командой Read или Change Read Column. FSM проверяет смещение и длину по геометрии. FSM хранит признак открытой страницы, сбрасывает его при сбросе, после выполнения команды другого типа или при ошибке PHY, требующей восстановления. При отсутствии открытой страницы FSM возвращает #text(font: "Consolas", size: 0.85em)[88h] сразу, сохраняя порядок выполнения запросов.
+Change Read Column использует страницу, оставленную открытой последней успешно выполненной командой Read или Change Read Column. FSM проверяет смещение и длину по геометрии. FSM хранит признак открытой страницы, сбрасывает его при сбросе, после выполнения команды другого типа или при ошибке PHY, требующей восстановления. При отсутствии открытой страницы FSM возвращает `FSM_ERR_NO_OPEN_PAGE_C` сразу, сохраняя порядок выполнения запросов.
 
-Коды в таблице соответствуют #text(font: "Consolas", size: 0.85em)[command\_to\_internal\_id] в #text(font: "Consolas", size: 0.85em)[Onfi\_Pkg.vhd], включая добавленный идентификатор Read Status #text(font: "Consolas", size: 0.85em)[70h]. Page Program завершает последовательность командой NAND #text(font: "Consolas", size: 0.85em)[10h] в той же транзакции. Для Change Write Column #text(font: "Consolas", size: 0.85em)[85h] нужна отдельная последовательность открытия программирования, передачи фрагментов и подтверждения. Интерфейс проекта пока задаёт только завершённый Page Program. Поэтому FSM должна распознавать #text(font: "Consolas", size: 0.85em)[85h], проверять параметры и вычитывать всю нагрузку с ошибкой. Для допустимых параметров код ошибки #text(font: "Consolas", size: 0.85em)[90h]. Команда #text(font: "Consolas", size: 0.85em)[85h] при этом не отправляется.
+Коды в таблице соответствуют #text(font: "Consolas", size: 0.85em)[command\_to\_internal\_id] в #text(font: "Consolas", size: 0.85em)[Onfi\_Pkg.vhd], включая добавленный идентификатор Read Status #text(font: "Consolas", size: 0.85em)[70h]. Page Program завершает последовательность командой NAND #text(font: "Consolas", size: 0.85em)[10h] в той же транзакции. Для Change Write Column `85h` нужна отдельная последовательность открытия программирования, передачи фрагментов и подтверждения. Интерфейс проекта пока задаёт только завершённый Page Program. Поэтому FSM должна распознавать `85h`, проверять параметры и вычитывать всю нагрузку с ошибкой. Для допустимых параметров код ошибки `FSM_ERR_NO_OPEN_PROGRAM_C`. Команда `85h` при этом не отправляется.
 
 === Асинхронный и source-synchronous режимы
 
@@ -425,15 +431,15 @@ table.header(
 
 После #text(font: "Consolas", size: 0.85em)[HDR\_OUT] FSM считывает до #text(font: "Consolas", size: 0.85em)[words(BYTE\_CNT)] слов из #text(font: "Consolas", size: 0.85em)[RDATA]. При #text(font: "Consolas", size: 0.85em)[BYTE\_CNT = 0] FSM сразу обрабатывает завершение. Ответ считается успешным при совпадении #text(font: "Consolas", size: 0.85em)[ID], нулевых #text(font: "Consolas", size: 0.85em)[RSV], #text(font: "Consolas", size: 0.85em)[STATUS = 0], ожидаемом #text(font: "Consolas", size: 0.85em)[BYTE\_CNT] и получении всех объявленных слов. Для Read, Change Read Column, Read ID и Read Parameter Page ожидается #text(font: "Consolas", size: 0.85em)[LENGTH], для Get Features — 4, для Read Status — 1, для Page Program, Block Erase, Reset и Set Features — 0.
 
-При #text(font: "Consolas", size: 0.85em)[STATUS = 1] FSM вычитывает и отбрасывает объявленные данные, затем возвращает #text(font: "Consolas", size: 0.85em)[82h]. Неверный #text(font: "Consolas", size: 0.85em)[ID], ненулевые #text(font: "Consolas", size: 0.85em)[RSV], несовпадение ожидаемой длины при успехе дают ошибку контракта #text(font: "Consolas", size: 0.85em)[84h]. FSM пытается вычитать и отбросить все объявленные слова и при такой ошибке. В #text(font: "Consolas", size: 0.85em)[RESP\_RDATA] попадают только данные успешного ответа.
+При #text(font: "Consolas", size: 0.85em)[STATUS = 1] FSM вычитывает и отбрасывает объявленные данные, затем возвращает `FSM_ERR_PHY_TIMEOUT_C`. Неверный #text(font: "Consolas", size: 0.85em)[ID], ненулевые #text(font: "Consolas", size: 0.85em)[RSV], несовпадение ожидаемой длины при успехе дают ошибку контракта `FSM_ERR_PHY_CONTRACT_C`. FSM пытается вычитать и отбросить все объявленные слова и при такой ошибке. В #text(font: "Consolas", size: 0.85em)[RESP\_RDATA] попадают только данные успешного ответа.
 
-Если объявленные слова ещё остались, FSM считает подряд идущие такты в #text(font: "Consolas", size: 0.85em)[READ\_RESULT\_DATA], на которых слово не было принято. Счётчик начинается с нуля после чтения #text(font: "Consolas", size: 0.85em)[HDR\_OUT] и обнуляется при каждом принятом слове. Слово, принятое на предельном такте, имеет приоритет над истечением времени ожидания. После #text(font: "Consolas", size: 0.85em)[RDATA\_WAIT\_CYCLES\_G] тактов подряд без принятого слова FSM прекращает вычитку, отбрасывает накопленный результат и публикует ошибку #text(font: "Consolas", size: 0.85em)[84h] с исходным #text(font: "Consolas", size: 0.85em)[ID]. Это правило действует и при #text(font: "Consolas", size: 0.85em)[STATUS = 1]. При нарушении контракта последующие запросы завершаются ошибкой #text(font: "Consolas", size: 0.85em)[87h] до общего сброса. Запоздавшие слова остаются в #text(font: "Consolas", size: 0.85em)[RDATA] до сброса FIFO.
+Если объявленные слова ещё остались, FSM считает подряд идущие такты в #text(font: "Consolas", size: 0.85em)[READ\_RESULT\_DATA], на которых слово не было принято. Счётчик начинается с нуля после чтения #text(font: "Consolas", size: 0.85em)[HDR\_OUT] и обнуляется при каждом принятом слове. Слово, принятое на предельном такте, имеет приоритет над истечением времени ожидания. После #text(font: "Consolas", size: 0.85em)[RDATA\_WAIT\_CYCLES\_G] тактов подряд без принятого слова FSM прекращает вычитку, отбрасывает накопленный результат и публикует ошибку `FSM_ERR_PHY_CONTRACT_C` с исходным #text(font: "Consolas", size: 0.85em)[ID]. Это правило действует и при #text(font: "Consolas", size: 0.85em)[STATUS = 1]. При нарушении контракта последующие запросы завершаются ошибкой `FSM_ERR_NEED_RESTART_C` до общего сброса. Запоздавшие слова остаются в #text(font: "Consolas", size: 0.85em)[RDATA] до сброса FIFO.
 
 Интеграция задаёт предел с учётом допустимой задержки выдачи слов PHY и задержки асинхронной FIFO. Счётчик действует только при ожидании объявленных данных из #text(font: "Consolas", size: 0.85em)[RDATA]. Время ожидания физической готовности NAND по #text(font: "Consolas", size: 0.85em)[R/B\#] по-прежнему задаёт PHY.
 
 === Ожидание заголовка PHY
 
-После принятия #text(font: "Consolas", size: 0.85em)[HDR\_IN] FIFO FSM ждёт #text(font: "Consolas", size: 0.85em)[HDR\_OUT] не более #text(font: "Consolas", size: 0.85em)[HDR\_OUT\_WAIT\_CYCLES\_G] фронтов #text(font: "Consolas", size: 0.85em)[clk\_i]. Счётчик начинается с нуля при записи заголовка; чтение #text(font: "Consolas", size: 0.85em)[HDR\_OUT] на предельном фронте имеет приоритет. Если заголовок не принят за этот срок, FSM возвращает #text(font: "Consolas", size: 0.85em)[8Fh] с исходным ID, закрывает открытую страницу и блокирует последующие запросы ошибкой #text(font: "Consolas", size: 0.85em)[87h] до общего сброса FSM, PHY и связанных FIFO. Это относится и к внутреннему Read Status: результат Program или Erase неизвестен. Поздние ответы не используются; автоматического повтора нет.
+После принятия #text(font: "Consolas", size: 0.85em)[HDR\_IN] FIFO FSM ждёт #text(font: "Consolas", size: 0.85em)[HDR\_OUT] не более #text(font: "Consolas", size: 0.85em)[HDR\_OUT\_WAIT\_CYCLES\_G] фронтов #text(font: "Consolas", size: 0.85em)[clk\_i]. Счётчик начинается с нуля при записи заголовка; чтение #text(font: "Consolas", size: 0.85em)[HDR\_OUT] на предельном фронте имеет приоритет. Если заголовок не принят за этот срок, FSM возвращает `FSM_ERR_HDR_OUT_TIMEOUT_C` с исходным ID, закрывает открытую страницу и блокирует последующие запросы ошибкой `FSM_ERR_NEED_RESTART_C` до общего сброса FSM, PHY и связанных FIFO. Это относится и к внутреннему Read Status: результат Program или Erase неизвестен. Поздние ответы не используются; автоматического повтора нет.
 
 При таймауте любой стартовой команды действует блокировка из раздела «Сброс». Интеграция задаёт предел по максимальной длительности полной транзакции PHY, включая её собственные таймауты, передачу данных и задержки FIFO между доменами, с запасом. Фиксированный параметр проекта Quartus служит для отдельного синтеза и не определяет безопасное значение для интеграции.
 
@@ -484,7 +490,7 @@ table.header(
 [Значение],
 [#text(font: "Consolas", size: 0.85em)[\[7:0\]]],
 [#text(font: "Consolas", size: 0.85em)[RESULT]],
-[#text(font: "Consolas", size: 0.85em)[00h] при успехе, #text(font: "Consolas", size: 0.85em)[03h] при ошибке FSM],
+[`FSM_RESULT_SUCCESS_C` при успехе, `FSM_RESULT_ERROR_C` при ошибке FSM],
 [#text(font: "Consolas", size: 0.85em)[\[15:8\]]],
 [#text(font: "Consolas", size: 0.85em)[NAND\_SR]],
 [Байт статуса при корректном ответе Read Status, иначе #text(font: "Consolas", size: 0.85em)[00h]],
@@ -507,39 +513,59 @@ table.header(
 
 === Ошибки
 
+#table(columns: (80mm, 20mm, 1fr), inset: 4pt, [Константа], [Значение], [Назначение], [`FSM_RESULT_SUCCESS_C`], [`00h`], [Успех], [`FSM_RESULT_ERROR_C`], [`03h`], [Ошибка FSM])
+
 Предлагаемый префикс FSM в #text(font: "Consolas", size: 0.85em)[ERROR\_CODE\[7:6\]] — #text(font: "Consolas", size: 0.85em)[10b], шесть младших бит задают причину.
 
 #set par(first-line-indent: 0pt)
 #text(size: 9pt)[
-#table(columns: (1fr, 1fr,), inset: 4pt,
+#table(columns: (72mm, 15mm, 1fr), inset: 3pt,
+[Константа],
 [Код],
 [Причина],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_PHY\_TIMEOUT\_C]],
 [#text(font: "Consolas", size: 0.85em)[82h]],
 [PHY сообщил о таймауте ожидания #text(font: "Consolas", size: 0.85em)[R/B\#] или ожидаемых фронтов #text(font: "Consolas", size: 0.85em)[DQS]],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_NAND\_FAIL\_C]],
 [#text(font: "Consolas", size: 0.85em)[83h]],
 [NAND вернула #text(font: "Consolas", size: 0.85em)[FAIL = 1] при #text(font: "Consolas", size: 0.85em)[RDY = 1]],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_PHY\_CONTRACT\_C]],
 [#text(font: "Consolas", size: 0.85em)[84h]],
 [Недопустимый ответ PHY или истечение ожидания объявленного слова #text(font: "Consolas", size: 0.85em)[RDATA]],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_NAND\_NOT\_RDY\_C]],
 [#text(font: "Consolas", size: 0.85em)[85h]],
 [NAND вернула #text(font: "Consolas", size: 0.85em)[RDY = 0] после завершения Program или Erase по мнению PHY],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_NEED\_RESET\_C]],
 [#text(font: "Consolas", size: 0.85em)[86h]],
 [Для продолжения требуется успешная команда Reset],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_NEED\_RESTART\_C]],
 [#text(font: "Consolas", size: 0.85em)[87h]],
 [Для продолжения требуется общий сброс FSM, PHY и FIFO],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_NO\_OPEN\_PAGE\_C]],
 [#text(font: "Consolas", size: 0.85em)[88h]],
 [Для Change Read Column требуется открытая страница после Read],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_RSV\_C]],
 [#text(font: "Consolas", size: 0.85em)[89h]],
 [Ненулевое поле #text(font: "Consolas", size: 0.85em)[RSV] в запросе],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_ADDR\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Ah]],
 [Адрес вне диапазона, недопустимый селектор или адрес не выровнен на начало блока для Erase],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_LEN\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Bh]],
 [Недопустимая длина, в том числе превышение общего предела или выход за конец страницы],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_DATA\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Ch]],
 [Недопустимые байты данных Set Features],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_DDR\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Dh]],
 [Нечётный столбец или длина для Read, Page Program или Change Read Column в source-synchronous режиме],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_OPCODE\_C]],
+[`8Eh`],
+[Зарезервирован для протокола; допустимость OPCODE проверяет Slave, FSM этот код не возвращает],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_HDR\_OUT\_TIMEOUT\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Fh]],
 [Истекло ожидание заголовка #text(font: "Consolas", size: 0.85em)[HDR\_OUT] от PHY],
+[#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_NO\_OPEN\_PROGRAM\_C]],
 [#text(font: "Consolas", size: 0.85em)[90h]],
 [Для Change Write Column требуется открытая последовательность программирования],
 )
@@ -548,9 +574,9 @@ table.header(
 
 При отклонении FSM отдаёт два слова в #text(font: "Consolas", size: 0.85em)[RESP\_ERR] с исходными #text(font: "Consolas", size: 0.85em)[OPCODE] и #text(font: "Consolas", size: 0.85em)[ID], нулевой длиной ответа и #text(font: "Consolas", size: 0.85em)[NAND\_SR = 0]. Конвейер публикует результаты в порядке принятия запросов. Master сохраняет свой арбитраж между очередями, поэтому внешний порядок успехов и ошибок может отличаться. Отказ до обращения к PHY не изменяет открытую страницу, режим или состояние восстановления.
 
-Приоритет отказов на этапе обмена: #text(font: "Consolas", size: 0.85em)[87h], затем #text(font: "Consolas", size: 0.85em)[86h] для запросов, отличных от Reset, затем ошибка проверки входных полей, затем #text(font: "Consolas", size: 0.85em)[88h] и #text(font: "Consolas", size: 0.85em)[8Dh]. В статической проверке сначала проверяется #text(font: "Consolas", size: 0.85em)[RSV], затем общий предел длины, затем адрес и длина по команде. Reset с неверными параметрами тоже отклоняется и сохраняет блокировку.
+Приоритет отказов на этапе обмена: `FSM_ERR_NEED_RESTART_C`, затем `FSM_ERR_NEED_RESET_C` для запросов, отличных от Reset, затем ошибка проверки входных полей, затем `FSM_ERR_NO_OPEN_PAGE_C` и `FSM_ERR_REQUEST_DDR_C`. В статической проверке сначала проверяется #text(font: "Consolas", size: 0.85em)[RSV], затем общий предел длины, затем адрес и длина по команде. Reset с неверными параметрами тоже отклоняется и сохраняет блокировку.
 
-После таймаута, о котором сообщил PHY, или #text(font: "Consolas", size: 0.85em)[RDY = 0] во внутреннем Read Status FSM завершает последующие запросы ошибкой #text(font: "Consolas", size: 0.85em)[86h] до успешного выполнения Reset. После ошибки контракта PHY или истечения ожидания #text(font: "Consolas", size: 0.85em)[HDR\_OUT] FSM завершает последующие запросы ошибкой #text(font: "Consolas", size: 0.85em)[87h] до общего сброса. Это также относится к запросу, который был подготовлен параллельно с завершившейся ошибкой операцией. К моменту проверки состояния восстановления входной этап уже вычитал всю нагрузку Page Program, Change Write Column и Set Features, поэтому следующий запрос начинает чтение с границы своего пакета. Автоматического повтора Program и Erase нет. При #text(font: "Consolas", size: 0.85em)[FAIL = 1] и #text(font: "Consolas", size: 0.85em)[RDY = 1] следующий запрос может выполняться штатно.
+После таймаута, о котором сообщил PHY, или #text(font: "Consolas", size: 0.85em)[RDY = 0] во внутреннем Read Status FSM завершает последующие запросы ошибкой `FSM_ERR_NEED_RESET_C` до успешного выполнения Reset. После ошибки контракта PHY или истечения ожидания #text(font: "Consolas", size: 0.85em)[HDR\_OUT] FSM завершает последующие запросы ошибкой `FSM_ERR_NEED_RESTART_C` до общего сброса. Это также относится к запросу, который был подготовлен параллельно с завершившейся ошибкой операцией. К моменту проверки состояния восстановления входной этап уже вычитал всю нагрузку Page Program, Change Write Column и Set Features, поэтому следующий запрос начинает чтение с границы своего пакета. Автоматического повтора Program и Erase нет. При #text(font: "Consolas", size: 0.85em)[FAIL = 1] и #text(font: "Consolas", size: 0.85em)[RDY = 1] следующий запрос может выполняться штатно.
 
 == Параллельная работа и управление потоком
 
@@ -710,9 +736,9 @@ table.header([FIFO], [Слово], [Содержимое]),
 
 #timing_diagram("timing/03-read-flow.png", [Чтение двух запросов при заполненной очереди ответа], [Сначала PHY возвращает данные запроса `ABCDh`, но заполненная очередь удерживает их в FSM (`RESP_DATA_FULL = 1`). За время паузы PHY принимает и завершает следующий запрос `4567h`. После освобождения места FSM записывает данные первого запроса. Для каждого ответа импульсы `RESP_DATA_WRITE` идут перед `RESP_HDR_WRITE`, поэтому Master получает заголовок после записи всей соответствующей нагрузки.])
 
-#timing_diagram("timing/04a-data-timeout.png", [Таймаут данных после частичного ответа PHY], [Для ID `0002h` PHY объявляет 9 байтов, то есть два слова FIFO, но передаёт только одно. После импульса `PHY_DATA_READ` очередь остаётся пустой. Счётчик `RDATA_WAIT_COUNT` отсчитывает паузу в четыре такта, заданную в стенде. Частичный результат не публикуется. После освобождения очереди ошибок появляется `ERR_FIFO_WRITE`, а первое слово `0000021000000200h` кодирует ошибку `84h` для исходного ID.])
+#timing_diagram("timing/04a-data-timeout.png", [Таймаут данных после частичного ответа PHY], [Для ID `0002h` PHY объявляет 9 байтов, то есть два слова FIFO, но передаёт только одно. После импульса `PHY_DATA_READ` очередь остаётся пустой. Счётчик `RDATA_WAIT_COUNT` отсчитывает паузу в четыре такта, заданную в стенде. Частичный результат не публикуется. После освобождения очереди ошибок появляется `ERR_FIFO_WRITE`, а первое слово `0000021000000200h` кодирует ошибку `FSM_ERR_PHY_CONTRACT_C` для исходного ID.])
 
-#timing_diagram("timing/04b-header-timeout.png", [Таймаут заголовка и восстановление после общего сброса], [В начале кадра для ID `0354h` PHY успевает вернуть заголовок на последнем разрешённом такте. Для следующего запроса `0355h` очередь `PHY_HDR_OUT` остаётся пустой, и FSM выдаёт `8Fh`. Запрос `0356h` получает `87h` без импульса записи нового дескриптора в PHY. После общего сброса повторяется стартовая инициализация. Когда `STARTUP_DONE` снова поднимается, запрос `0357h` выполняется успешно.])
+#timing_diagram("timing/04b-header-timeout.png", [Таймаут заголовка и восстановление после общего сброса], [В начале кадра для ID `0354h` PHY успевает вернуть заголовок на последнем разрешённом такте. Для следующего запроса `0355h` очередь `PHY_HDR_OUT` остаётся пустой, и FSM выдаёт `FSM_ERR_HDR_OUT_TIMEOUT_C`. Запрос `0356h` получает `FSM_ERR_NEED_RESTART_C` без импульса записи нового дескриптора в PHY. После общего сброса повторяется стартовая инициализация. Когда `STARTUP_DONE` снова поднимается, запрос `0357h` выполняется успешно.])
 
 #timing_diagram("timing/05-parameter-page.png", [Выбор исправной копии Parameter Page], [После `START` стенд подаёт три копии страницы. Каждый импульс `DONE` отмечает завершение проверки одной копии. Около 8585 нс первая копия отклоняется (`VALID = 0`). Около 9225 нс вторая проходит проверку и задаёт `PAGE_BYTES = 4000h`, то есть 16 384 байта. Импульс `DONE` для третьей копии не меняет выбранную геометрию.])
 
