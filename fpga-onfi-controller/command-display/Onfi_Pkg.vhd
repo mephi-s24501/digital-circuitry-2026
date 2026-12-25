@@ -37,6 +37,12 @@
 --   - header_in_vector_t расширен до 128 бит, для выходного хедера введён
 --     header_out_vector_t (64 бита).
 --   - Изменение не обладает обратной совместимостью с v7.
+--  v9 :
+--   - Добавлены константы значений поля RESULT для ответов FSM.
+--  v10 : BREAKING CHANGE
+--   - Переименованы значения поля RESULT в word1 ответа FSM.
+--   - Добавлены значения поля ERROR_CODE в word0 ответа FSM.
+--   - Изменение не обладает обратной совместимостью с v9.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -194,6 +200,28 @@ package Onfi_Pkg is
     w : avlst_header_words_t
   ) return avlst_response_header_t;
 
+  -- RESULT in WORD1 of FSM responses.
+  constant FSM_RESULT_SUCCESS_C : byte_t := x"00";
+  constant FSM_RESULT_ERROR_C   : byte_t := x"03";
+
+  -- ERROR_CODE in WORD0 of FSM responses.
+  constant FSM_ERR_PHY_TIMEOUT_C     : byte_t := x"82";
+  constant FSM_ERR_NAND_FAIL_C       : byte_t := x"83";
+  constant FSM_ERR_PHY_CONTRACT_C    : byte_t := x"84";
+  constant FSM_ERR_NAND_NOT_RDY_C    : byte_t := x"85";
+  constant FSM_ERR_NEED_RESET_C      : byte_t := x"86";
+  constant FSM_ERR_NEED_RESTART_C    : byte_t := x"87";
+  constant FSM_ERR_NO_OPEN_PAGE_C    : byte_t := x"88";
+  constant FSM_ERR_REQUEST_RSV_C     : byte_t := x"89";
+  constant FSM_ERR_REQUEST_ADDR_C    : byte_t := x"8A";
+  constant FSM_ERR_REQUEST_LEN_C     : byte_t := x"8B";
+  constant FSM_ERR_REQUEST_DATA_C    : byte_t := x"8C";
+  constant FSM_ERR_REQUEST_DDR_C     : byte_t := x"8D";
+  -- Kept for the protocol; Slave validates opcodes before forwarding requests.
+  constant FSM_ERR_REQUEST_OPCODE_C  : byte_t := x"8E";
+  constant FSM_ERR_HDR_OUT_TIMEOUT_C : byte_t := x"8F";
+  constant FSM_ERR_NO_OPEN_PROGRAM_C : byte_t := x"90";
+
   -- ceil(log2(n))
   function clog2(n : natural) return natural;
 
@@ -350,13 +378,13 @@ package body Onfi_Pkg is
   function fsm_header_to_vector(h : fsm_header_in_t) return header_in_vector_t is
     variable vector_v : header_in_vector_t := (others => '0');
   begin
-    vector_v(15 downto 0)  := h.id;
-    vector_v(23 downto 16) := h.cmd1;
-    vector_v(31 downto 24) := h.cmd2;
-    vector_v(32)           := h.cmd2_en;
-    vector_v(36 downto 33) := h.col_cnt;
-    vector_v(40 downto 37) := h.row_cnt;
-    vector_v(56 downto 41) := h.data_len;
+    vector_v(15 downto 0)   := h.id;
+    vector_v(23 downto 16)  := h.cmd1;
+    vector_v(31 downto 24)  := h.cmd2;
+    vector_v(32)            := h.cmd2_en;
+    vector_v(36 downto 33)  := h.col_cnt;
+    vector_v(40 downto 37)  := h.row_cnt;
+    vector_v(56 downto 41)  := h.data_len;
     vector_v(120 downto 57) := h.addr;
     return vector_v;
   end function;
