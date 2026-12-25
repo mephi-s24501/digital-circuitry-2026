@@ -99,7 +99,6 @@ architecture rtl of onfi_controller is
 
   -- PHY -> Command Display read notifications.
   signal display_header_req_s  : std_logic;
-  signal display_payload_req_s : std_logic;
 
   -- Avalon-ST Slave FIFO occupancy counters.
   signal req_header_wr_usedw_s  : std_logic_vector(AVLST_HEADER_ADDR_WIDTH_C downto 0);
@@ -315,7 +314,6 @@ begin
   -- Command Display.
 
   display_header_req_s  <= header_in_ctrl_s.rd_req and not header_in_ctrl_s.rd_empty;
-  display_payload_req_s <= payload_in_ctrl_s.rd_req and not payload_in_ctrl_s.rd_empty;
 
   u_display : entity work.Command_Display(behavioral)
     generic map (
@@ -327,8 +325,6 @@ begin
       ctrl_draw_ni   => ctrl_draw_ni,
       header_i       => header_in_rd_s,
       header_req_i   => display_header_req_s,
-      payload_i      => payload_in_rd_s,
-      payload_req_i  => display_payload_req_s,
       display_sda_io => display_sda_io,
       display_scl_io => display_scl_io,
       clk_i          => clk_phy_i,
