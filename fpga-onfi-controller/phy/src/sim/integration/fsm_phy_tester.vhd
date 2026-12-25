@@ -4,29 +4,45 @@ use ieee.std_logic_arith.all;
 use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 
--- Передаёт полные пакеты Avalon-ST и проверяет каждое принятое слово ответа.
+-- Формирует запросы напрямую в FIFO FSM и проверяет ответы из FIFO FSM.
 -- Сценарий повторяет верхнеуровневый тест PHY: async/sync страницы 18 и 100 байт,
 -- Parameter Page, Read Status/ID, Get/Set Features, Change Read Column и Reset.
 entity fsm_phy_tester is
   port (
-    slave_clk_i : in std_logic;
-    master_clk_i : in std_logic;
+    clk_i : in std_logic;
     rst_no : out std_logic;
-    input_o : out std_logic_vector(63 downto 0);
-    valid_o : out std_logic;
-    sop_o : out std_logic;
-    eop_o : out std_logic;
-    ready_i : in std_logic;
-    output_i : in std_logic_vector(63 downto 0);
-    out_valid_i : in std_logic;
-    out_ready_o : out std_logic;
-    out_sop_i : in std_logic;
-    out_eop_i : in std_logic
+
+    -- FIFO запросов тестер -> FSM.
+    req_hdr_wr_data_o : out std_logic_vector(63 downto 0);
+    req_hdr_wr_en_o : out std_logic;
+    req_hdr_full_i : in std_logic;
+    req_wdata_wr_data_o : out std_logic_vector(63 downto 0);
+    req_wdata_wr_en_o : out std_logic;
+    req_wdata_full_i : in std_logic;
+
+    -- FIFO ответов FSM -> тестер.
+    resp_hdr_rd_data_i : in std_logic_vector(63 downto 0);
+    resp_hdr_rd_en_o : out std_logic;
+    resp_hdr_empty_i : in std_logic;
+    resp_rdata_rd_data_i : in std_logic_vector(63 downto 0);
+    resp_rdata_rd_en_o : out std_logic;
+    resp_rdata_empty_i : in std_logic;
+    resp_err_empty_i : in std_logic
   );
 end entity;
 
 architecture sim of fsm_phy_tester is
   subtype word_t is std_logic_vector(63 downto 0);
+
+  constant C_PAGE_BYTES_C : natural := 16384;
+  constant C_PAGE_ROW_ASYNC_100_C : natural := 512;
+  constant C_PAGE_ROW_SYNC_100_C  : natural := 513;
+  constant C_PARAM_PAGE_LEN_C : natural := 256;
+  constant C_PARAM_PAGE_SUM_C : natural := 6129;
+  constant C_WAIT_CYCLES_C : natural := 2000000;
+  constant C_PARAM_PAGE_PREFIX_C : byte_array_t(0 to 7) := (
+    x"4F", x"4E", x"46", x"49", x"FE", x"03", x"FA", x"4D"
+  );
 
   function pattern(len : natural; first : natural) return byte_array_t is
     variable result_v : byte_array_t(0 to len - 1);
@@ -36,15 +52,6 @@ architecture sim of fsm_phy_tester is
     end loop;
     return result_v;
   end function;
-
-  constant C_PAGE_BYTES_C : natural := 16384;
-  constant C_PAGE_ROW_ASYNC_100_C : natural := 512;
-  constant C_PAGE_ROW_SYNC_100_C  : natural := 513;
-  constant C_PARAM_PAGE_LEN_C : natural := 256;
-  constant C_PARAM_PAGE_SUM_C : natural := 6129;
-  constant C_PARAM_PAGE_PREFIX_C : byte_array_t(0 to 7) := (
-    x"4F", x"4E", x"46", x"49", x"FE", x"03", x"FA", x"4D"
-  );
 
   constant C_PAGE_ASYNC_18_C : byte_array_t(0 to 17) := pattern(18, 16#40#);
   constant C_PAGE_SYNC_18_C  : byte_array_t(0 to 17) := pattern(18, 16#20#);
@@ -95,20 +102,60 @@ begin
   end process watchdog;
 
   stimulus : process
-    variable word_v : word_t;
-
-    procedure send_word(
-      constant data : word_t;
-      constant sop  : std_logic;
-      constant eop  : std_logic
-    ) is
+    procedure push_hdr_word(constant data : word_t) is
     begin
-      input_o <= data;
-      sop_o <= sop;
-      eop_o <= eop;
-      valid_o <= '1';
-      wait until rising_edge(slave_clk_i) and ready_i = '1';
-      valid_o <= '0';
+      while req_hdr_full_i = '1' loop
+        wait until rising_edge(clk_i);
+      end loop;
+      req_hdr_wr_data_o <= data;
+      req_hdr_wr_en_o <= '1';
+      wait until rising_edge(clk_i);
+      wait for 200 ps;
+      req_hdr_wr_en_o <= '0';
+    end procedure;
+
+    procedure push_wdata_word(constant data : word_t) is
+    begin
+      while req_wdata_full_i = '1' loop
+        wait until rising_edge(clk_i);
+      end loop;
+      req_wdata_wr_data_o <= data;
+      req_wdata_wr_en_o <= '1';
+      wait until rising_edge(clk_i);
+      wait for 200 ps;
+      req_wdata_wr_en_o <= '0';
+    end procedure;
+
+    procedure read_hdr_word(variable data_v : out word_t) is
+      variable timeout_v : natural := 0;
+    begin
+      while resp_hdr_empty_i = '1' loop
+        timeout_v := timeout_v + 1;
+        assert timeout_v < C_WAIT_CYCLES_C
+          report "Timeout waiting for FSM response header" severity failure;
+        wait until rising_edge(clk_i);
+      end loop;
+      resp_hdr_rd_en_o <= '1';
+      wait until rising_edge(clk_i);
+      wait for 200 ps;
+      resp_hdr_rd_en_o <= '0';
+      data_v := resp_hdr_rd_data_i;
+    end procedure;
+
+    procedure read_rdata_word(variable data_v : out word_t) is
+      variable timeout_v : natural := 0;
+    begin
+      while resp_rdata_empty_i = '1' loop
+        timeout_v := timeout_v + 1;
+        assert timeout_v < C_WAIT_CYCLES_C
+          report "Timeout waiting for FSM response data" severity failure;
+        wait until rising_edge(clk_i);
+      end loop;
+      resp_rdata_rd_en_o <= '1';
+      wait until rising_edge(clk_i);
+      wait for 200 ps;
+      resp_rdata_rd_en_o <= '0';
+      data_v := resp_rdata_rd_data_i;
     end procedure;
 
     procedure send_command(
@@ -118,8 +165,8 @@ begin
       address : natural
     ) is
     begin
-      send_word(make_word0(opcode, id, len), '1', '0');
-      send_word(make_request_word1(address), '0', '1');
+      push_hdr_word(make_word0(opcode, id, len));
+      push_hdr_word(make_request_word1(address));
     end procedure;
 
     procedure send_write(
@@ -132,42 +179,23 @@ begin
     begin
       assert payload'length > 0
         report "Write payload must not be empty" severity failure;
-      send_word(make_word0(opcode, id, payload'length), '1', '0');
-      send_word(make_request_word1(address), '0', '0');
       for w in 0 to words_v - 1 loop
-        if w = words_v - 1 then
-          send_word(payload_word(payload, w), '0', '1');
-        else
-          send_word(payload_word(payload, w), '0', '0');
-        end if;
+        push_wdata_word(payload_word(payload, w));
       end loop;
+      push_hdr_word(make_word0(opcode, id, payload'length));
+      push_hdr_word(make_request_word1(address));
     end procedure;
 
-    procedure receive_raw(
-      variable data_v : out word_t;
-      constant sop_i  : in  std_logic;
-      constant eop_i  : in  std_logic
-    ) is
-    begin
-      out_ready_o <= '1';
-      wait until rising_edge(master_clk_i) and out_valid_i = '1';
-      data_v := output_i;
-      assert out_sop_i = sop_i and out_eop_i = eop_i
-        report "Unexpected Avalon framing: SOP/EOP mismatch" severity failure;
-      out_ready_o <= '0';
-    end procedure;
-
-    procedure receive_word(
-      constant data : word_t;
-      constant sop  : std_logic;
-      constant eop  : std_logic
+    procedure expect_header_word(
+      constant expected : word_t;
+      constant msg      : string
     ) is
       variable actual_v : word_t;
     begin
-      receive_raw(actual_v, sop, eop);
-      assert actual_v = data
-        report "Unexpected Avalon response: " & to_hstring(actual_v) &
-               ", expected: " & to_hstring(data) severity failure;
+      read_hdr_word(actual_v);
+      assert actual_v = expected
+        report msg & ": unexpected response header " & to_hstring(actual_v) &
+               ", expected " & to_hstring(expected) severity failure;
     end procedure;
 
     procedure expect_empty_response(
@@ -176,8 +204,8 @@ begin
       nand_sr : byte_t
     ) is
     begin
-      receive_word(make_word0(opcode, id, 0), '1', '0');
-      receive_word(make_response_word1(nand_sr), '0', '1');
+      expect_header_word(make_word0(opcode, id, 0), "empty response word0");
+      expect_header_word(make_response_word1(nand_sr), "empty response word1");
     end procedure;
 
     procedure expect_data_response(
@@ -187,17 +215,20 @@ begin
       nand_sr : byte_t
     ) is
       variable words_v : natural := (expected'length + 7) / 8;
+      variable actual_v : word_t;
     begin
       assert expected'length > 0
         report "Expected data must not be empty" severity failure;
-      receive_word(make_word0(opcode, id, expected'length), '1', '0');
-      receive_word(make_response_word1(nand_sr), '0', '0');
+      expect_header_word(make_word0(opcode, id, expected'length),
+                         "data response word0");
+      expect_header_word(make_response_word1(nand_sr), "data response word1");
       for w in 0 to words_v - 1 loop
-        if w = words_v - 1 then
-          receive_word(payload_word(expected, w), '0', '1');
-        else
-          receive_word(payload_word(expected, w), '0', '0');
-        end if;
+        read_rdata_word(actual_v);
+        assert actual_v = payload_word(expected, w)
+          report "Unexpected response data word " & integer'image(w) &
+                 ": got " & to_hstring(actual_v) &
+                 ", expected " & to_hstring(payload_word(expected, w))
+          severity failure;
       end loop;
     end procedure;
 
@@ -205,15 +236,13 @@ begin
       variable sum_v : natural := 0;
       variable byte_v : byte_t;
       variable idx_v : natural := 0;
+      variable word_v : word_t;
     begin
-      receive_word(make_word0(x"EC", id, C_PARAM_PAGE_LEN_C), '1', '0');
-      receive_word(make_response_word1(x"00"), '0', '0');
+      expect_header_word(make_word0(x"EC", id, C_PARAM_PAGE_LEN_C),
+                         "parameter page word0");
+      expect_header_word(make_response_word1(x"00"), "parameter page word1");
       for w in 0 to (C_PARAM_PAGE_LEN_C / 8) - 1 loop
-        if w = (C_PARAM_PAGE_LEN_C / 8) - 1 then
-          receive_raw(word_v, '0', '1');
-        else
-          receive_raw(word_v, '0', '0');
-        end if;
+        read_rdata_word(word_v);
         for lane in 0 to 7 loop
           byte_v := word_v(lane * 8 + 7 downto lane * 8);
           if idx_v < C_PARAM_PAGE_PREFIX_C'length then
@@ -235,11 +264,12 @@ begin
 
   begin
     rst_no <= '0';
-    input_o <= (others => '0');
-    valid_o <= '0';
-    sop_o <= '0';
-    eop_o <= '0';
-    out_ready_o <= '0';
+    req_hdr_wr_data_o <= (others => '0');
+    req_hdr_wr_en_o <= '0';
+    req_wdata_wr_data_o <= (others => '0');
+    req_wdata_wr_en_o <= '0';
+    resp_hdr_rd_en_o <= '0';
+    resp_rdata_rd_en_o <= '0';
     wait for 1 us;
     rst_no <= '1';
 
@@ -314,11 +344,10 @@ begin
     send_command(x"70", 19, 1, 0);
     expect_data_response(x"70", 19, C_STATUS_READY_C, x"E0");
 
-    out_ready_o <= '1';
-    for i in 1 to 30 loop
-      wait until rising_edge(master_clk_i);
-      assert out_valid_i = '0' report "Unexpected extra response" severity failure;
-    end loop;
+    wait for 100 ns;
+    assert resp_hdr_empty_i = '1' and resp_rdata_empty_i = '1' and
+           resp_err_empty_i = '1'
+      report "Unexpected extra words left in FSM response FIFOs" severity failure;
     report "PASS: real PHY and NAND model" severity note;
     std.env.finish;
     wait;

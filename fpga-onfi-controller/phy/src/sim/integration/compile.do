@@ -63,8 +63,6 @@ foreach path [list \
     $nand/nand_parameters.vh \
     $phy_root/../Onfi_Pkg.vhd \
     $deps_dir/buffering/async_fifo.vhd \
-    $deps_dir/avalonst-slave/AvalonStreamInput.vhd \
-    $deps_dir/avalonst-master/avalon_stream_master.vhd \
     $fsm_dir/onfi_fsm_control.vhd \
     $phy_root/src/onfi_phy.vhd \
     $bench_dir/tb_fsm_phy_nand.vhd] {
@@ -88,9 +86,7 @@ vlog -sv -work nand_sim \
 
 # Зафиксированные зависимости теста (снимок из deps/).
 vcom -2008 -work work \
-    $deps_dir/buffering/async_fifo.vhd \
-    $deps_dir/avalonst-slave/AvalonStreamInput.vhd \
-    $deps_dir/avalonst-master/avalon_stream_master.vhd
+    $deps_dir/buffering/async_fifo.vhd
 
 # Общий пакет из рабочего дерева и снимок RTL FSM из deps/fsm.
 vcom -2008 -work work \
