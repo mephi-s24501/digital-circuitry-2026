@@ -2,6 +2,7 @@ library ieee;
   use ieee.std_logic_1164.all;
   use ieee.numeric_std.all;
   use work.Onfi_Pkg.all;
+  use work.onfi_test_pkg.all;
 
 -- Standalone Avalon-ST peer for the 29-request integration tester.
 entity onfi_tester_tb is
