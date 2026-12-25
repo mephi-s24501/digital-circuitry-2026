@@ -22,6 +22,7 @@ vsim -t 1ps -onfinish stop -voptargs=+acc \
     work.onfi_tester_tb
 
 add wave sim:/onfi_tester_tb/clk_s sim:/onfi_tester_tb/rst_ns
+add wave -radix unsigned sim:/onfi_tester_tb/test_id_s
 add wave -radix hexadecimal sim:/onfi_tester_tb/req_s sim:/onfi_tester_tb/rsp_s
 
 run -all
