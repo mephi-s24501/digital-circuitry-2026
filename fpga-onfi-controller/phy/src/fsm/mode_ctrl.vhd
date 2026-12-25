@@ -149,56 +149,30 @@ begin
 
   -- Процесс 3. Счётчик выдержек режима.
   left_count_clock : process (clk_i, rst_ni) is
+    variable settle_load_v : integer;
   begin
     if (rst_ni = '0') then
       settle_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
                                             settle_count_r'length);
     elsif rising_edge(clk_i) then
       if (state_r = ST_POWER_UP) then
-        if (settle_count_r = 1) then
-          settle_count_r <= conv_std_logic_vector(T_CS_CYCLES_C,
-                                                settle_count_r'length);
-        else
-          settle_count_r <= settle_count_r - "0000001";
-        end if;
-      elsif (state_r = ST_WAIT_STARTUP_CE) then
-        if (settle_count_r /= 1) then
-          settle_count_r <= settle_count_r - "0000001";
-        end if;
-      elsif (state_r = ST_IDLE) then
-        if (mode_req_valid_i = '1' and mode_r = mode_req_i) then
-          settle_count_r <= conv_std_logic_vector(
-            T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C,
-            settle_count_r'length
-          );
-        end if;
-      elsif (state_r = ST_WAIT_SAME_MODE) then
-        if (settle_count_r /= 1) then
-          settle_count_r <= settle_count_r - "0000001";
-        end if;
-      elsif (state_r = ST_DESELECT) then
-        settle_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
-                                              settle_count_r'length);
-      elsif (state_r = ST_PARK_CLK) then
-        if (settle_count_r /= 1) then
-          settle_count_r <= settle_count_r - "0000001";
-        end if;
-      elsif (state_r = ST_SELECT_CLOCK) then
-        settle_count_r <= conv_std_logic_vector(
-          T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C,
-          settle_count_r'length
-        );
-      elsif (state_r = ST_WAIT_INTERFACE) then
-        if (settle_count_r = 1) then
-          settle_count_r <= conv_std_logic_vector(MODE_SETTLE_CYCLES_C,
-                                                settle_count_r'length);
-        else
-          settle_count_r <= settle_count_r - "0000001";
-        end if;
-      elsif (state_r = ST_SELECT_NAND) then
-        if (settle_count_r /= 1) then
-          settle_count_r <= settle_count_r - "0000001";
-        end if;
+        settle_load_v := T_CS_CYCLES_C;
+      elsif (state_r = ST_IDLE or state_r = ST_SELECT_CLOCK) then
+        settle_load_v := T_ITC_CYCLES_C + MODE_SETTLE_CYCLES_C;
+      else
+        settle_load_v := MODE_SETTLE_CYCLES_C;
+      end if;
+
+      if (((state_r = ST_POWER_UP or state_r = ST_WAIT_INTERFACE) and
+           settle_count_r = 1) or
+          (state_r = ST_IDLE and mode_req_valid_i = '1' and mode_r = mode_req_i) or
+          state_r = ST_DESELECT or state_r = ST_SELECT_CLOCK) then
+        settle_count_r <= conv_std_logic_vector(settle_load_v, settle_count_r'length);
+      elsif (settle_count_r /= 1 and
+             (state_r = ST_POWER_UP or state_r = ST_WAIT_STARTUP_CE or
+              state_r = ST_WAIT_SAME_MODE or state_r = ST_PARK_CLK or
+              state_r = ST_WAIT_INTERFACE or state_r = ST_SELECT_NAND)) then
+        settle_count_r <= settle_count_r - 1;
       end if;
     end if;
   end process left_count_clock;
