@@ -40,38 +40,38 @@ architecture behavioral of onfi_controller_tester is
   type scenario_t is array (positive range <>) of transaction_t;
 
   constant TESTS_C : scenario_t := (
-    (ONFI_READ_ID, 0, 2, x"FF", x"FF", SUCCESS_C),
-    (ONFI_BLOCK_ERASE, 0, 0, x"FF", x"FF", SUCCESS_C),
-    (ONFI_SET_FEATURES, 0, 4, x"FF", x"FF", SUCCESS_C),
-    (ONFI_GET_FEATURES, 0, 4, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ_ID, 0, 2, x"FF", x"FF", SUCCESS_C),
-    (ONFI_PAGE_PROGRAM, 7, 8, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ, 7, 8, x"FF", x"FF", SUCCESS_C),
+    (ONFI_READ_ID, 0, 2, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_BLOCK_ERASE, 0, 0, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_SET_FEATURES, 0, 4, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_GET_FEATURES, 0, 4, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ_ID, 0, 2, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_PAGE_PROGRAM, 7, 8, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 7, 8, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
 
-    (ONFI_READ, 7, 7, x"FF", x"FF", REQUEST_DDR_C),
-    (ONFI_RESET, 0, 0, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ, 7, 7, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ_ID, 0, 2, x"FF", x"FF", SUCCESS_C),
+    (ONFI_READ, 7, 7, x"FF", x"FF", FSM_ERR_REQUEST_DDR_C),
+    (ONFI_RESET, 0, 0, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 7, 7, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ_ID, 0, 2, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
 
-    (ONFI_BLOCK_ERASE, 0, 0, x"FF", x"FF", SUCCESS_C),
-    (ONFI_PAGE_PROGRAM, 0, 1, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ, 0, 1, x"FF", x"FF", SUCCESS_C),
-    (ONFI_PAGE_PROGRAM, 1, 8, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ, 1, 8, x"FF", x"FF", SUCCESS_C),
-    (ONFI_PAGE_PROGRAM, 2, 99, x"0F", x"F0", SUCCESS_C),
-    (ONFI_READ, 2, 99, x"FF", x"FF", SUCCESS_C),
-    (ONFI_PAGE_PROGRAM, 3, 128, x"7F", x"FC", SUCCESS_C),
-    (ONFI_READ, 3, 128, x"FF", x"FF", SUCCESS_C),
-    (ONFI_PAGE_PROGRAM, 4, 1016, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ, 4, 1016, x"FF", x"FF", SUCCESS_C),
-    (ONFI_PAGE_PROGRAM, 5, 1023, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ, 5, 1023, x"FF", x"FF", SUCCESS_C),
-    (ONFI_PAGE_PROGRAM, 6, 1, x"3F", x"F8", SUCCESS_C),
-    (ONFI_READ, 6, 1, x"FF", x"FF", SUCCESS_C),
+    (ONFI_BLOCK_ERASE, 0, 0, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_PAGE_PROGRAM, 0, 1, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 0, 1, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_PAGE_PROGRAM, 1, 8, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 1, 8, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_PAGE_PROGRAM, 2, 99, x"0F", x"F0", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 2, 99, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_PAGE_PROGRAM, 3, 128, x"7F", x"FC", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 3, 128, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_PAGE_PROGRAM, 4, 1016, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 4, 1016, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_PAGE_PROGRAM, 5, 1023, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 5, 1023, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_PAGE_PROGRAM, 6, 1, x"3F", x"F8", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 6, 1, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
 
-    (ONFI_READ, 1, 8, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ, 3, 128, x"FF", x"FF", SUCCESS_C),
-    (ONFI_READ, 5, 1023, x"FF", x"FF", SUCCESS_C)
+    (ONFI_READ, 1, 8, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 3, 128, x"FF", x"FF", FSM_RESULT_SUCCESS_C),
+    (ONFI_READ, 5, 1023, x"FF", x"FF", FSM_RESULT_SUCCESS_C)
     -- 29шт.
   );
 
@@ -286,7 +286,7 @@ begin
       item_v := TESTS_C(id);
       rx_bytes_v := 0;
 
-      if is_read_command(item_v.cmd) and item_v.expected_error = SUCCESS_C then
+      if is_read_command(item_v.cmd) and item_v.expected_error = FSM_RESULT_SUCCESS_C then
         rx_bytes_v := item_v.bytes;
       end if;
 
@@ -311,7 +311,7 @@ begin
         report "Response length mismatch, ID " & integer'image(id)
         severity failure;
 
-      if item_v.expected_error = SUCCESS_C then
+      if item_v.expected_error = FSM_RESULT_SUCCESS_C then
         if item_v.cmd = ONFI_BLOCK_ERASE then
           flash_v := (others => (others => x"FF"));
 

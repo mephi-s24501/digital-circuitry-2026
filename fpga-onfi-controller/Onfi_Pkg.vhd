@@ -40,6 +40,10 @@
 --   - Изменение не обладает обратной совместимостью с v7.
 --  v9 :
 --   - Добавлены константы значений поля RESULT для ответов FSM.
+--  v10 : BREAKING CHANGE
+--   - Переименованы значения поля RESULT в word1 ответа FSM.
+--   - Добавлены значения поля ERROR_CODE в word0 ответа FSM.
+--   - Изменение не обладает обратной совместимостью с v9.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -176,10 +180,6 @@ package Onfi_Pkg is
   -- Response WORD0: OPCODE[7:0], ID[23:8], LENGTH[33:24], ERROR_CODE[41:34], RSV[63:42].
   -- Response WORD1 (normal/FSM): RESULT[7:0], NAND_SR[15:8], FIRST_MASK[23:16], LAST_MASK[31:24], RSV[63:32].
   --
-  -- Values of RESULT in normal and FSM error responses; distinct from ERROR_CODE.
-  constant RESULT_FSM_SUCCESS_C   : byte_t := x"00";
-  constant RESULT_FSM_ERROR_C : byte_t := x"03";
-  --
   -- For Slave errors, WORD1 is passed through unchanged.
   -- Decoded WORD1 fields are not meaningful in this case;
   -- the caller must inspect the original words(1) if needed.
@@ -201,6 +201,28 @@ package Onfi_Pkg is
   function avlst_decode_response_header(
     w : avlst_header_words_t
   ) return avlst_response_header_t;
+
+  -- RESULT in WORD1 of FSM responses.
+  constant FSM_RESULT_SUCCESS_C : byte_t := x"00";
+  constant FSM_RESULT_ERROR_C   : byte_t := x"03";
+
+  -- ERROR_CODE in WORD0 of FSM responses.
+  constant FSM_ERR_PHY_TIMEOUT_C     : byte_t := x"82";
+  constant FSM_ERR_NAND_FAIL_C       : byte_t := x"83";
+  constant FSM_ERR_PHY_CONTRACT_C    : byte_t := x"84";
+  constant FSM_ERR_NAND_NOT_RDY_C    : byte_t := x"85";
+  constant FSM_ERR_NEED_RESET_C      : byte_t := x"86";
+  constant FSM_ERR_NEED_RESTART_C    : byte_t := x"87";
+  constant FSM_ERR_NO_OPEN_PAGE_C    : byte_t := x"88";
+  constant FSM_ERR_REQUEST_RSV_C     : byte_t := x"89";
+  constant FSM_ERR_REQUEST_ADDR_C    : byte_t := x"8A";
+  constant FSM_ERR_REQUEST_LEN_C     : byte_t := x"8B";
+  constant FSM_ERR_REQUEST_DATA_C    : byte_t := x"8C";
+  constant FSM_ERR_REQUEST_DDR_C     : byte_t := x"8D";
+  -- Kept for the protocol; Slave validates opcodes before forwarding requests.
+  constant FSM_ERR_REQUEST_OPCODE_C  : byte_t := x"8E";
+  constant FSM_ERR_HDR_OUT_TIMEOUT_C : byte_t := x"8F";
+  constant FSM_ERR_NO_OPEN_PROGRAM_C : byte_t := x"90";
 
   -- ceil(log2(n))
   function clog2(n : natural) return natural;
