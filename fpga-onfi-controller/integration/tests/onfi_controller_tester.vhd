@@ -5,8 +5,6 @@ library ieee;
   use ieee.std_logic_textio.all;
   use std.textio.all;
   use work.Onfi_Pkg.all;
-  use work.onfi_fsm_pkg.SUCCESS_C;
-  use work.onfi_fsm_pkg.REQUEST_DDR_C;
 
 entity onfi_controller_tester is
   generic (
