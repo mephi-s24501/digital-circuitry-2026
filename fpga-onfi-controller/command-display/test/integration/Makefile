@@ -5,7 +5,7 @@ REPO_ROOT := $(abspath ../../../..)
 PROJ_DIR  := $(abspath ../..)
 INT_DIR   := $(abspath .)
 
-PHY_REF    ?= origin/phy/team
+PHY_REF    ?= origin/develop
 PHY_DIR    ?=
 NAND_MODEL ?=
 
@@ -43,10 +43,9 @@ SOURCES := $(PROJ_DIR)/Command_Display_Pkg.vhd      \
   $(PROJ_DIR)/test/Tb_Utils_Pkg.vhd                 \
   $(PROJ_DIR)/test/SSD1306_Model.vhd                \
   $(PROJ_DIR)/test/I2C_Monitor.vhd                  \
-  $(INT_DIR)/Command_Display_Phy_Tester.vhd         \
   $(INT_DIR)/Tb_Command_Display_Phy.vhd
 
-PHY_COMPILE_DO := $(PHY_SRC)/src/sim/phy_top_tb_compile.do
+PHY_COMPILE_DO := $(PHY_SRC)/src/sim/integration/compile.do
 
 .PHONY: all run render clean require-nand
 
@@ -73,12 +72,12 @@ $(BUILD)/Font.mif: $(PROJ_DIR)/Font.mif
 	mkdir -p '$(BUILD)'
 	cp '$<' '$@'
 
-# Compile PHY, NAND model and their libraries with PHY's own script.
+# Compile FSM dependencies, PHY, tester and NAND model with PHY's own script.
 $(STAMP): $(PHY_DEP) $(PHY_COMPILE_DO) $(BUILD)/Font.mif $(NAND_DEPS) \
           $(PROJ_DIR)/../Onfi_Pkg.vhd $(SOURCES)
 	rm -f $@
 	mkdir -p '$(BUILD)'
-	cp '$(PROJ_DIR)/../Onfi_Pkg.vhd' '$(PHY_SRC)/src/Onfi_Pkg.vhd'
+	cp '$(PROJ_DIR)/../Onfi_Pkg.vhd' '$(BUILD)/Onfi_Pkg.vhd'
 	cd '$(BUILD)' && rm -rf work nand_sim modelsim.ini
 	cd '$(BUILD)' && $(VSIM) -c -quiet \
 		-do "set phy {$(PHY_SRC)}; set nand {$(NAND_MODEL)}; do {$(PHY_COMPILE_DO)}; quit -f" \
@@ -94,7 +93,7 @@ $(BUILD)/run.log $(BUILD)/cmd_0.hex $(HEX_TO_RENDER) $(BUILD)/fb.mem: require-na
 	cd '$(BUILD)' && $(VSIM) $(VSIM_FLAGS) -onfinish stop \
 		-do "run -all; mem save -o fb.mem -f hex -noaddress -startaddress 0 -endaddress 199 -wordsperline 1 /tb_command_display_phy/u_display/u_framebuffer/u_framebuffer_memory/altsyncram_component/MEMORY/m_mem_data_a; quit -f" \
 		work.Tb_Command_Display_Phy 2>&1 | grep -v '^# //' | tee run.log
-	@grep -q 'ONFI PHY END-TO-END TEST PASSED' $(BUILD)/run.log
+	@grep -q 'PASS: real PHY and NAND model' $(BUILD)/run.log
 
 $(BUILD)/fb.hex : $(BUILD)/fb.mem
 	grep -v '^//' $< > $@
