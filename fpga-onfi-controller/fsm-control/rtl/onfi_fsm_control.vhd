@@ -72,7 +72,7 @@ architecture rtl of onfi_fsm_control is
   signal startup_done_s : std_logic;
   signal geometry_page_s : std_logic_vector(31 downto 0);
   signal geometry_pages_s : std_logic_vector(31 downto 0);
-  signal geometry_blocks_s : std_logic_vector(31 downto 0);
+  signal geometry_lun_pages_s : std_logic_vector(32 downto 0);
   signal geometry_col_s : std_logic_vector(3 downto 0);
   signal geometry_row_s : std_logic_vector(3 downto 0);
   signal request_s : request_t;
@@ -120,7 +120,7 @@ begin
       startup_done_i => startup_done_s,
       geometry_page_i => geometry_page_s,
       geometry_pages_i => geometry_pages_s,
-      geometry_blocks_i => geometry_blocks_s,
+      geometry_lun_pages_i => geometry_lun_pages_s,
       geometry_col_i => geometry_col_s,
       geometry_row_i => geometry_row_s,
       request_o => request_s,
@@ -166,7 +166,7 @@ begin
       startup_done_o => startup_done_s,
       geometry_page_o => geometry_page_s,
       geometry_pages_o => geometry_pages_s,
-      geometry_blocks_o => geometry_blocks_s,
+      geometry_lun_pages_o => geometry_lun_pages_s,
       geometry_col_o => geometry_col_s,
       geometry_row_o => geometry_row_s,
       request_i => request_s,

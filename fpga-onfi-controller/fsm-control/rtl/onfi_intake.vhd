@@ -26,7 +26,7 @@ entity onfi_intake is
     startup_done_i       : in  std_logic;
     geometry_page_i      : in std_logic_vector(31 downto 0);
     geometry_pages_i     : in std_logic_vector(31 downto 0);
-    geometry_blocks_i    : in std_logic_vector(31 downto 0);
+    geometry_lun_pages_i : in std_logic_vector(32 downto 0);
     geometry_col_i       : in std_logic_vector(3 downto 0);
     geometry_row_i       : in std_logic_vector(3 downto 0);
     request_o           : out request_t;
@@ -48,7 +48,7 @@ architecture rtl of onfi_intake is
   constant LENGTH_LSB_C     : natural := 24;
   constant LENGTH_MSB_C     : natural := LENGTH_LSB_C + AVLST_LENGTH_WIDTH_C - 1;
   -- Два слова заголовка, затем при необходимости чтение или отбрасывание нагрузки.
-  type intake_state_t is (wait_word_0, capture_word_0, wait_word_1, capture_word_1,
+  type intake_state_t is (wait_word_0, capture_word_0, wait_word_1, capture_word_1, check_request, dispatch_request,
                           read_write_data, capture_write_data, discard_write_data, request_ready);
 
   -- Проверки зависят от команды: возвращаем код первой обнаруженной ошибки.
@@ -59,8 +59,8 @@ architecture rtl of onfi_intake is
     row : unsigned(47 downto 0);
     column : unsigned(47 downto 0);
     length : request_length_vector_t;
-    page_bytes : unsigned(48 downto 0);
-    lun_pages : unsigned(63 downto 0);
+    page_bytes : unsigned(16 downto 0);
+    lun_pages : unsigned(32 downto 0);
     block_row_mask : unsigned(47 downto 0)
   ) return byte_t is
   begin
@@ -72,13 +72,13 @@ architecture rtl of onfi_intake is
       when ONFI_READ | ONFI_PAGE_PROGRAM =>
         if row >= lun_pages then
           return FSM_ERR_REQUEST_ADDR_C;
-        elsif length = 0 or conv_unsigned(column, 49) + unsigned(length) > page_bytes then
+        elsif conv_unsigned(column, 17) + unsigned(length) > page_bytes then
           return FSM_ERR_REQUEST_LEN_C;
         end if;
       when ONFI_CHANGE_READ_COLUMN | ONFI_CHANGE_WRITE_COLUMN =>
         if address >= page_bytes then
           return FSM_ERR_REQUEST_ADDR_C;
-        elsif length = 0 or conv_unsigned(address, 49) + unsigned(length) > page_bytes then
+        elsif conv_unsigned(address, 17) + unsigned(length) > page_bytes then
           return FSM_ERR_REQUEST_LEN_C;
         elsif command = ONFI_CHANGE_WRITE_COLUMN then
           -- Page Program всегда подтверждается 10h в той же транзакции.
@@ -140,16 +140,16 @@ architecture rtl of onfi_intake is
   end function;
 
   -- _s — вычисляемый сигнал; _r — регистр; _nr — следующее значение регистра.
-  signal page_shift_s : std_logic_vector(4 downto 0);
-  signal lun_pages_s : std_logic_vector(63 downto 0);
-  signal block_mask_s : std_logic_vector(47 downto 0);
+  signal page_shift_r : std_logic_vector(4 downto 0);
+  signal column_mask_r : std_logic_vector(15 downto 0);
+  signal block_mask_r : std_logic_vector(47 downto 0);
   signal col_count_s : std_logic_vector(2 downto 0);
   signal row_count_s : std_logic_vector(2 downto 0);
   signal next_intake_index_s : std_logic_vector(counter_width(DATA_WORDS_C - 1) downto 0);
-  signal remaining_s : request_length_vector_t;
-  signal address_s : std_logic_vector(47 downto 0);
-  signal row_s : std_logic_vector(47 downto 0);
-  signal column_s : std_logic_vector(47 downto 0);
+  signal remaining_r : request_length_vector_t := (others => '0');
+  signal address_r : std_logic_vector(47 downto 0);
+  signal row_r : std_logic_vector(47 downto 0);
+  signal column_r : std_logic_vector(47 downto 0);
   signal wdata_s : word_t;
   signal first_mask_r : byte_t;
   signal last_mask_r : byte_t;
@@ -183,9 +183,6 @@ begin
   payload_wr_en_o <= '1' when rst_ni = '1' and intake_state_r = capture_write_data else '0';
 
   -- Геометрия и тип операции определяют адресные циклы.
-  page_shift_s <= page_shift(geometry_page_i);
-  lun_pages_s <= geometry_pages_i * geometry_blocks_i;
-  block_mask_s <= (x"0000" & geometry_pages_i) - 1;
   with intake_request_r.command select col_count_s <=
     geometry_col_i(2 downto 0) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_CHANGE_READ_COLUMN,
     "001" when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES,
@@ -193,23 +190,37 @@ begin
   with intake_request_r.command select row_count_s <=
     geometry_row_i(2 downto 0) when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_BLOCK_ERASE,
     "000" when others;
-  -- Делим линейный адрес на номер страницы и смещение в ней сдвигами.
-  address_s <= req_hdr_data_i(47 downto 0);
-  row_s <= shr(address_s, page_shift_s);
-  column_s <= address_s - shl(row_s, page_shift_s);
+
+  prepare_address : process (clk_i) is
+  begin
+    if rising_edge(clk_i) then
+      if intake_state_r = wait_word_0 then
+        page_shift_r <= page_shift(geometry_page_i);
+        column_mask_r <= geometry_page_i(15 downto 0) - 1;
+        block_mask_r <= x"0000" & (geometry_pages_i - 1);
+      end if;
+      if intake_state_r = read_write_data then
+        remaining_r <= intake_request_r.length - (intake_index_r & "000");
+      end if;
+      if intake_state_r = capture_word_1 then
+        address_r <= req_hdr_data_i(47 downto 0);
+        row_r <= shr(req_hdr_data_i(47 downto 0), page_shift_r);
+        column_r <= x"00000000" & (req_hdr_data_i(15 downto 0) and column_mask_r);
+      end if;
+    end if;
+  end process prepare_address;
 
   next_intake_index_s <= ('0' & intake_index_r) + 1;
-  remaining_s <= intake_request_r.length - (intake_index_r & "000")
-    when intake_state_r = capture_write_data else (others => '0');
+
   mask_payload : process (all) is
     variable masked_v : word_t;
   begin
-    masked_v := valid_bytes(req_wdata_data_i, remaining_s);
+    masked_v := valid_bytes(req_wdata_data_i, remaining_r);
     if intake_index_r = 0 then
       masked_v(7 downto 0) := masked_v(7 downto 0) and first_mask_r;
     end if;
     for i in 0 to 7 loop
-      if remaining_s = i + 1 then
+      if remaining_r = i + 1 then
         masked_v(8 * i + 7 downto 8 * i) := masked_v(8 * i + 7 downto 8 * i) and last_mask_r;
       end if;
     end loop;
@@ -257,6 +268,9 @@ begin
     variable phy_address_v : word_t;
   begin
     -- По умолчанию сохраняем все значения; ветки ниже меняют нужные из них.
+    validation_error_v := FSM_RESULT_SUCCESS_C;
+    phy_address_v := (others => '0');
+    write_length_v := (others => '0');
     command_v := ONFI_EMPTY;
     length_code_v := (others => '0');
     intake_state_nr <= intake_state_r;
@@ -302,28 +316,53 @@ begin
         end if;
 
       when capture_word_1 =>
+        intake_state_nr <= check_request;
+
+      when check_request =>
         -- Второе слово содержит адрес и маску; проверяем поля с учётом команды.
-        intake_request_nr.odd_column <= column_s(0);
+        intake_request_nr.odd_column <= column_r(0);
         if intake_request_r.command = ONFI_CHANGE_READ_COLUMN then
-          intake_request_nr.odd_column <= address_s(0);
+          intake_request_nr.odd_column <= address_r(0);
         end if;
         if intake_request_r.validation_error /= FSM_RESULT_SUCCESS_C then
           validation_error_v := FSM_ERR_REQUEST_RSV_C;
         else
           validation_error_v := check_parameters(
-            intake_request_r.command, unsigned(address_s), unsigned(row_s), unsigned(column_s),
-            intake_request_r.length, conv_unsigned(unsigned(geometry_page_i), 49),
-            unsigned(lun_pages_s), unsigned(block_mask_s)
+            intake_request_r.command, unsigned(address_r), unsigned(row_r), unsigned(column_r),
+            intake_request_r.length, unsigned(geometry_page_i(16 downto 0)),
+            unsigned(geometry_lun_pages_i), unsigned(block_mask_r)
           );
         end if;
-        write_length_v := (others => '0');
+        intake_request_nr.validation_error <= validation_error_v;
+        case intake_request_r.command is
+          when ONFI_READ | ONFI_PAGE_PROGRAM =>
+            phy_address_v(15 downto 0) := column_r(15 downto 0);
+            case geometry_col_i is
+              when x"2" => phy_address_v(47 downto 16) := row_r(31 downto 0);
+              when x"3" => phy_address_v(55 downto 24) := row_r(31 downto 0);
+              when others => phy_address_v(63 downto 32) := row_r(31 downto 0);
+            end case;
+          when ONFI_BLOCK_ERASE =>
+            phy_address_v(31 downto 0) := row_r(31 downto 0);
+          when ONFI_CHANGE_READ_COLUMN =>
+            phy_address_v(15 downto 0) := address_r(15 downto 0);
+          when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
+            phy_address_v(7 downto 0) := std_logic_vector(address_r(7 downto 0));
+          when others => null;
+        end case;
+        intake_header_nr <= phy_header(
+          intake_request_r.id, intake_request_r.command,
+          col_count_s, row_count_s, intake_request_r.length, phy_address_v
+        );
+        intake_state_nr <= dispatch_request;
+
+      when dispatch_request =>
         if intake_request_r.command = ONFI_PAGE_PROGRAM or intake_request_r.command = ONFI_SET_FEATURES or
            intake_request_r.command = ONFI_CHANGE_WRITE_COLUMN then
           write_length_v := intake_request_r.length;
         end if;
-        intake_request_nr.validation_error <= validation_error_v;
         intake_index_nr <= (others => '0');
-        if validation_error_v /= FSM_RESULT_SUCCESS_C then
+        if intake_request_r.validation_error /= FSM_RESULT_SUCCESS_C then
           intake_header_nr <= (others => '0');
           payload_words_nr <= (others => '0');
           if write_length_v = 0 then
@@ -334,41 +373,6 @@ begin
             intake_state_nr <= discard_write_data;
           end if;
         else
-          -- Кодируем заголовок PHY только для запроса, прошедшего проверку.
-          phy_address_v := (others => '0');
-          case intake_request_r.command is
-            when ONFI_READ | ONFI_PAGE_PROGRAM =>
-              for i in 0 to 3 loop
-                if i < conv_integer(geometry_col_i) then
-                  phy_address_v(i * 8 + 7 downto i * 8) := column_s(i * 8 + 7 downto i * 8);
-                end if;
-              end loop;
-              for i in 0 to 3 loop
-                if i < conv_integer(geometry_row_i) then
-                  phy_address_v((i + conv_integer(geometry_col_i)) * 8 + 7 downto
-                  (i + conv_integer(geometry_col_i)) * 8) := row_s(i * 8 + 7 downto i * 8);
-                end if;
-              end loop;
-            when ONFI_BLOCK_ERASE =>
-              for i in 0 to 3 loop
-                if i < conv_integer(geometry_row_i) then
-                  phy_address_v(i * 8 + 7 downto i * 8) := row_s(i * 8 + 7 downto i * 8);
-                end if;
-              end loop;
-            when ONFI_CHANGE_READ_COLUMN =>
-              for i in 0 to 3 loop
-                if i < conv_integer(geometry_col_i) then
-                  phy_address_v(i * 8 + 7 downto i * 8) := address_s(i * 8 + 7 downto i * 8);
-                end if;
-              end loop;
-            when ONFI_READ_ID | ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
-              phy_address_v(7 downto 0) := std_logic_vector(address_s(7 downto 0));
-            when others => null;
-          end case;
-          intake_header_nr <= phy_header(
-            intake_request_r.id, intake_request_r.command,
-            col_count_s, row_count_s, intake_request_r.length, phy_address_v
-          );
           if write_length_v = 0 then
             payload_words_nr <= (others => '0');
             intake_state_nr <= request_ready;

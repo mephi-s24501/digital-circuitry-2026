@@ -16,6 +16,7 @@ entity onfi_parameter_page is
     page_bytes_o : out std_logic_vector(31 downto 0);
     pages_per_block_o : out std_logic_vector(31 downto 0);
     blocks_per_lun_o : out std_logic_vector(31 downto 0);
+    lun_pages_o : out std_logic_vector(32 downto 0);
     column_cycles_o : out std_logic_vector(3 downto 0);
     row_cycles_o : out std_logic_vector(3 downto 0)
   );
@@ -32,6 +33,12 @@ architecture rtl of onfi_parameter_page is
   signal luns_r : std_logic_vector(7 downto 0);
   signal col_r : std_logic_vector(3 downto 0);
   signal row_r : std_logic_vector(3 downto 0);
+  signal factor_r : value_t;
+  signal count_r : std_logic_vector(63 downto 0);
+  signal row_limit_r : std_logic_vector(63 downto 0);
+  signal page_mask_r : value_t;
+  signal pages_mask_r : value_t;
+  signal geometry_valid_r : std_logic;
   signal selected_page_r : value_t;
   signal selected_pages_r : value_t;
   signal selected_blocks_r : value_t;
@@ -55,31 +62,13 @@ architecture rtl of onfi_parameter_page is
     return value_v;
   end function;
 
-  function supported(page, pages, blocks : value_t;
+  function supported(page, pages, blocks, page_mask, pages_mask : value_t;
                      luns : std_logic_vector(7 downto 0);
                      col, row : std_logic_vector(3 downto 0)) return boolean is
-    variable count_v : std_logic_vector(63 downto 0);
-    variable row_limit_v : std_logic_vector(63 downto 0);
-    variable byte_limit_v : std_logic_vector(63 downto 0);
-    variable shift_v : natural range 0 to 16 := 0;
   begin
-    if page < 512 or page > 65536 or (page and (page - 1)) /= 0 or
-       pages < 32 or (pages and (pages - 1)) /= 0 or blocks = 0 or luns = 0 or
-       col < 1 or col > 4 or row < 1 or row > 4 then
-      return false;
-    end if;
-    for i in 0 to 16 loop
-      if page(i) = '1' then
-        shift_v := i;
-      end if;
-    end loop;
-    if shift_v > 8 * conv_integer(col) then
-      return false;
-    end if;
-    count_v := pages * blocks;
-    row_limit_v := shl(conv_std_logic_vector(1, 64), conv_std_logic_vector(8 * conv_integer(row), 8));
-    byte_limit_v := shl(conv_std_logic_vector(1, 64), conv_std_logic_vector(48 - shift_v, 8));
-    return count_v <= row_limit_v and count_v <= byte_limit_v;
+    return page >= 512 and page <= 65536 and (page and page_mask) = 0 and
+           pages >= 32 and (pages and pages_mask) = 0 and blocks /= 0 and luns /= 0 and
+           col >= 2 and col <= 4 and row >= 1 and row <= 4;
   end function;
 begin
   done_o <= done_r;
@@ -106,6 +95,13 @@ begin
       selected_page_r <= (others => '0');
       selected_pages_r <= (others => '0');
       selected_blocks_r <= (others => '0');
+      lun_pages_o <= (others => '0');
+      factor_r <= (others => '0');
+      count_r <= (others => '0');
+      row_limit_r <= (others => '0');
+      page_mask_r <= (others => '0');
+      pages_mask_r <= (others => '0');
+      geometry_valid_r <= '0';
       selected_col_r <= (others => '0');
       selected_row_r <= (others => '0');
       done_r <= '0';
@@ -119,12 +115,10 @@ begin
         valid_r <= '0';
       elsif word_valid_i = '1' and index_r < 32 then
         crc_v := crc_r;
-        for i in 0 to 7 loop
-          if index_r /= 31 or i < 6 then
-            crc_v := crc_byte(crc_v, word_i(i * 8 + 7 downto i * 8));
-          end if;
+        for i in 0 to 5 loop
+          crc_v := crc_byte(crc_v, word_i(i * 8 + 7 downto i * 8));
         end loop;
-        crc_r <= crc_v;
+        crc_r <= crc_byte(crc_byte(crc_v, word_i(55 downto 48)), word_i(63 downto 56));
         index_r <= index_r + 1;
         if index_r = 31 then
           index_r <= (others => '0');
@@ -143,13 +137,42 @@ begin
             luns_r <= word_i(39 downto 32);
             row_r <= word_i(43 downto 40);
             col_r <= word_i(47 downto 44);
+            page_mask_r <= page_r - 1;
+            pages_mask_r <= pages_r - 1;
+            factor_r <= pages_r;
+            count_r <= x"00000000" & word_i(31 downto 0);
+            case word_i(43 downto 40) is
+              when x"1" => row_limit_r <= (8 => '1', others => '0');
+              when x"2" => row_limit_r <= (16 => '1', others => '0');
+              when x"3" => row_limit_r <= (24 => '1', others => '0');
+              when others => row_limit_r <= (32 => '1', others => '0');
+            end case;
+          when 13 to 28 =>
+            if factor_r(1) = '1' then
+              count_r <= count_r(62 downto 0) & '0';
+              factor_r <= '0' & factor_r(31 downto 1);
+            elsif factor_r(0) = '0' then
+              count_r <= count_r(61 downto 0) & "00";
+              factor_r <= "00" & factor_r(31 downto 2);
+            end if;
+          when 29 =>
+            if supported(page_r, pages_r, blocks_r, page_mask_r, pages_mask_r, luns_r, col_r, row_r) then
+              geometry_valid_r <= '1';
+            else
+              geometry_valid_r <= '0';
+            end if;
+          when 30 =>
+            if count_r > row_limit_r then
+              geometry_valid_r <= '0';
+            end if;
           when 31 =>
             done_r <= '1';
             if valid_r = '0' and signature_r = '1' and word_i(63 downto 48) = crc_v and
-               supported(page_r, pages_r, blocks_r, luns_r, col_r, row_r) then
+               geometry_valid_r = '1' then
               selected_page_r <= page_r;
               selected_pages_r <= pages_r;
               selected_blocks_r <= blocks_r;
+              lun_pages_o <= count_r(32 downto 0);
               selected_col_r <= col_r;
               selected_row_r <= row_r;
               valid_r <= '1';
