@@ -72,7 +72,7 @@ architecture rtl of SyncDoutCycleFsm is
   signal state_r : fsm_t;
 
   signal timer_count_r       : std_logic_vector(7 downto 0) := (others => '0');
-  signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_count_value_r : std_logic_vector(7 downto 0);
 
   -- Счётчик удержания CLE/ALE в DATA_DRIVE: сколько NAND-фронтов нужно,
   -- чтобы модель/устройство выдало запрошенное число байт.

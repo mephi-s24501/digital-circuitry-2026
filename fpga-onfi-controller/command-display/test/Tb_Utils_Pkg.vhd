@@ -145,29 +145,25 @@ package body Tb_Utils_Pkg is
     constant row_val  : in  std_logic_vector(15 downto 0);
     constant col_val  : in  std_logic_vector(15 downto 0)
   ) is
-    variable header_v : fsm_header_in_t := vector_to_fsm_header_in((others => '0'));
+    variable header_v  : fsm_header_in_t := vector_to_fsm_header_in((others => '0'));
+    variable opcodes_v : nand_opcodes_t;
   begin
     header_v.id       := x"1234";
     header_v.data_len := (others => '0');
 
     case command is
-      when ONFI_READ =>
-        header_v.cmd1    := x"00";
-        header_v.cmd2    := x"30";
-        header_v.cmd2_en := '1';
-      when ONFI_PAGE_PROGRAM =>
-        header_v.cmd1    := x"80";
-        header_v.cmd2    := x"10";
-        header_v.cmd2_en := '1';
-      when ONFI_RESET_SYNC =>
-        header_v.cmd1 := x"FC";
-      when ONFI_RESET =>
-        header_v.cmd1 := x"FF";
+      when ONFI_READ | ONFI_PAGE_PROGRAM | ONFI_RESET_SYNC | ONFI_RESET =>
+        opcodes_v := command_to_opcodes(command);
       when others =>
         assert false
           report "Tb_Utils_Pkg: unsupported receiver command"
           severity failure;
+        opcodes_v := (cmd1 => x"00", cmd2 => x"00", cmd2_en => '0');
     end case;
+
+    header_v.cmd1    := opcodes_v.cmd1;
+    header_v.cmd2    := opcodes_v.cmd2;
+    header_v.cmd2_en := opcodes_v.cmd2_en;
 
     header_v.col_cnt  := conv_std_logic_vector(2, 4);
     header_v.row_cnt  := conv_std_logic_vector(2, 4);

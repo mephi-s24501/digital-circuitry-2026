@@ -3,223 +3,78 @@ library ieee;
   use ieee.std_logic_arith.all;
   use ieee.std_logic_unsigned.all;
   use work.Onfi_Pkg.all;
-  use work.Command_Display_Pkg.all;
   use work.Tb_Utils_Pkg.all;
 
-library nand_sim;
-
--- End-to-end test of the ONFI PHY -> Command_Display link.
---
--- The PHY side of the HDR_IN queue is connected to both onfi_phy and
--- Command_Display, as it will be in the controller top.  The command sequence
--- is set by phy_tester, which also checks that the PHY works correctly.
---
--- Verifies that Command_Display parses every command read by the PHY in exactly
--- the same way as the HDR_IN read stream.
+-- End-to-end test of the FSM -> PHY -> NAND path together with
+-- Command_Display.  The command scenario and checks come from the PHY
+-- integration bench (tb_fsm_phy_nand / fsm_phy_tester); Command_Display
+-- taps the same HDR_IN stream that the PHY reads, as in onfi_controller.
 entity Tb_Command_Display_Phy is
 end entity Tb_Command_Display_Phy;
 
 architecture sim of Tb_Command_Display_Phy is
 
-  constant INPUT_CLOCK_HZ_C : positive := 50_000_000;
-  constant I2C_CLOCK_HZ_C   : positive := 5_000_000;
+  constant I2C_CLOCK_HZ_C : positive := 5_000_000;
 
-  signal clk_50m_s      : std_logic := '0';
-  signal clk_logic_s    : std_logic;
-  signal clk_logic_90_s : std_logic;
-  signal pll_locked_s   : std_logic;
-  signal rst_n_s        : std_logic := '0';
+  signal scl_s     : std_logic;
+  signal sda_s     : std_logic;
+  signal sda_ack_s : std_logic := 'Z';
 
-  signal fs_hdr_in_wr_data_s     : header_in_vector_t;
-  signal fs_hdr_in_wr_en_s       : std_logic;
-  signal fs_hdr_in_full_s        : std_logic;
-  signal fs_payload_in_wr_data_s : std_logic_vector(63 downto 0);
-  signal fs_payload_in_wr_en_s   : std_logic;
-  signal fs_payload_in_full_s    : std_logic;
-  signal fs_hdr_out_rd_data_s    : std_logic_vector(63 downto 0);
-  signal fs_hdr_out_rd_en_s      : std_logic;
-  signal fs_hdr_out_empty_s      : std_logic;
-  signal fs_rdata_rd_data_s      : std_logic_vector(63 downto 0);
-  signal fs_rdata_rd_en_s        : std_logic;
-  signal fs_rdata_empty_s        : std_logic;
+  signal display_header_req_s : std_logic;
 
-  signal ph_hdr_in_rd_data_s     : header_in_vector_t;
-  signal ph_hdr_in_rd_en_s       : std_logic;
-  signal ph_hdr_in_empty_s       : std_logic;
-  signal ph_payload_in_rd_data_s : std_logic_vector(63 downto 0);
-  signal ph_payload_in_rd_en_s   : std_logic;
-  signal ph_payload_in_empty_s   : std_logic;
-  signal ph_hdr_out_wr_data_s    : std_logic_vector(63 downto 0);
-  signal ph_hdr_out_wr_en_s      : std_logic;
-  signal ph_hdr_out_full_s       : std_logic;
-  signal ph_rdata_wr_data_s      : std_logic_vector(63 downto 0);
-  signal ph_rdata_wr_en_s        : std_logic;
-  signal ph_rdata_full_s         : std_logic;
+  signal prev_frame_cnt_s : natural := 0;
+  signal frame_cnt_s      : natural := 0;
+  signal shot_s           : natural range 0 to 15 := 0;
 
-  signal nand_dq_s       : std_logic_vector(7 downto 0);
-  signal nand_dqs_s      : std_logic_vector(0 downto 0);
-  signal nand_ce_n_s     : std_logic;
-  signal nand_wp_n_s     : std_logic;
-  signal nand_cle_s      : std_logic;
-  signal nand_ale_s      : std_logic;
-  signal nand_clk_we_n_s : std_logic;
-  signal nand_wr_re_n_s  : std_logic;
-  signal nand_rb_n_s     : std_logic;
-
-  signal scl_s      : std_logic;
-  signal sda_s      : std_logic;
-  signal sda_ack_s  : std_logic := 'Z';
-  signal pgup_n_s   : std_logic := '1';
-  signal pgdown_n_s : std_logic := '1';
-  signal draw_n_s   : std_logic := '1';
+  alias phy_clk_s : std_logic is
+    << signal .Tb_Command_Display_Phy.u_fsm_phy.harness.fsm_clk_s : std_logic >>;
+  alias phy_rst_n_s : std_logic is
+    << signal .Tb_Command_Display_Phy.u_fsm_phy.harness.rst_n_s : std_logic >>;
+  alias phy_header_s : header_in_vector_t is
+    << signal .Tb_Command_Display_Phy.u_fsm_phy.harness.phy_header_s : header_in_vector_t >>;
+  alias phy_fifo_read_s : std_logic_vector(0 to 3) is
+    << signal .Tb_Command_Display_Phy.u_fsm_phy.harness.phy_fifo_read_s : std_logic_vector(0 to 3) >>;
+  alias phy_fifo_empty_s : std_logic_vector(0 to 3) is
+    << signal .Tb_Command_Display_Phy.u_fsm_phy.harness.phy_fifo_empty_s : std_logic_vector(0 to 3) >>;
 
   alias display_load_s : std_logic is
     << signal .Tb_Command_Display_Phy.u_display.load_s : std_logic >>;
-  alias display_cmd_s  : onfi_command_t is
+  alias display_cmd_s : onfi_command_t is
     << signal .Tb_Command_Display_Phy.u_display.cmd_s : onfi_command_t >>;
-  alias display_row_s  : std_logic_vector(15 downto 0) is
+  alias display_row_s : std_logic_vector(15 downto 0) is
     << signal .Tb_Command_Display_Phy.u_display.row_s : std_logic_vector(15 downto 0) >>;
-  alias display_col_s  : std_logic_vector(15 downto 0) is
+  alias display_col_s : std_logic_vector(15 downto 0) is
     << signal .Tb_Command_Display_Phy.u_display.col_s : std_logic_vector(15 downto 0) >>;
 
 begin
-
-  clk_50m_s <= not clk_50m_s after 10 ns;
 
   scl_s <= 'H';
   sda_s <= 'H';
   sda_s <= sda_ack_s;
 
-  clkgen_inst : entity work.OnfiClkgen
-    port map (
-      clk_50m_i   => clk_50m_s,
-      areset_i    => not rst_n_s,
-      clk_logic_o    => clk_logic_s,
-      clk_logic_90_o => clk_logic_90_s,
-      locked_o       => pll_locked_s
-    );
+  display_header_req_s <= phy_fifo_read_s(0) and not phy_fifo_empty_s(0);
 
-  reset_process : process is
-  begin
-    rst_n_s <= '0';
-    wait for 1 us;
-    rst_n_s <= '1';
-    wait;
-  end process reset_process;
-
-  fifos_inst : entity work.OnfiFifoIf
-    generic map (
-      HDR_IN_WIDTH_G  => 128,
-      HDR_OUT_WIDTH_G => 64,
-      HDR_DEPTH_G     => 64,
-      DATA_WIDTH_G    => 64,
-      DATA_DEPTH_G    => 1024
-    )
-    port map (
-      nrst_i      => rst_n_s,
-      clk_fsm_i   => clk_logic_s,
-      clk_logic_i => clk_logic_s,
-
-      hdr_in_wr_data_i     => fs_hdr_in_wr_data_s,
-      hdr_in_wr_en_i       => fs_hdr_in_wr_en_s,
-      hdr_in_full_o        => fs_hdr_in_full_s,
-      payload_in_wr_data_i => fs_payload_in_wr_data_s,
-      payload_in_wr_en_i   => fs_payload_in_wr_en_s,
-      payload_in_full_o    => fs_payload_in_full_s,
-      hdr_out_rd_data_o    => fs_hdr_out_rd_data_s,
-      hdr_out_rd_en_i      => fs_hdr_out_rd_en_s,
-      hdr_out_empty_o      => fs_hdr_out_empty_s,
-      rdata_rd_data_o      => fs_rdata_rd_data_s,
-      rdata_rd_en_i        => fs_rdata_rd_en_s,
-      rdata_empty_o        => fs_rdata_empty_s,
-
-      hdr_in_rd_data_o     => ph_hdr_in_rd_data_s,
-      hdr_in_rd_en_i       => ph_hdr_in_rd_en_s,
-      hdr_in_empty_o       => ph_hdr_in_empty_s,
-      payload_in_rd_data_o => ph_payload_in_rd_data_s,
-      payload_in_rd_en_i   => ph_payload_in_rd_en_s,
-      payload_in_empty_o   => ph_payload_in_empty_s,
-      hdr_out_wr_data_i    => ph_hdr_out_wr_data_s,
-      hdr_out_wr_en_i      => ph_hdr_out_wr_en_s,
-      hdr_out_full_o       => ph_hdr_out_full_s,
-      rdata_wr_data_i      => ph_rdata_wr_data_s,
-      rdata_wr_en_i        => ph_rdata_wr_en_s,
-      rdata_full_o         => ph_rdata_full_s
-    );
-
-  u_phy : entity work.OnfiPhy
-    generic map (
-      RB_TIMEOUT_CYCLES_G => 400000
-    )
-    port map (
-      clk_logic_i    => clk_logic_s,
-      clk_logic_90_i => clk_logic_90_s,
-      rst_ni         => rst_n_s,
-
-      hdr_in_rd_data_i     => ph_hdr_in_rd_data_s,
-      hdr_in_rd_en_o       => ph_hdr_in_rd_en_s,
-      hdr_in_empty_i       => ph_hdr_in_empty_s,
-      payload_in_rd_data_i => ph_payload_in_rd_data_s,
-      payload_in_rd_en_o   => ph_payload_in_rd_en_s,
-      payload_in_empty_i   => ph_payload_in_empty_s,
-      hdr_out_wr_data_o    => ph_hdr_out_wr_data_s,
-      hdr_out_wr_en_o      => ph_hdr_out_wr_en_s,
-      hdr_out_full_i       => ph_hdr_out_full_s,
-      rdata_wr_data_o      => ph_rdata_wr_data_s,
-      rdata_wr_en_o        => ph_rdata_wr_en_s,
-      rdata_full_i         => ph_rdata_full_s,
-
-      ce_n_o => nand_ce_n_s,
-      cle_o  => nand_cle_s,
-      ale_o  => nand_ale_s,
-      we_n_o => nand_clk_we_n_s,
-      re_n_o => nand_wr_re_n_s,
-      dq_io  => nand_dq_s,
-      dqs_io => nand_dqs_s,
-      rb_n_i => nand_rb_n_s,
-      wp_n_o => nand_wp_n_s
-    );
-
-  nand_rb_n_s <= 'H';
-
-  u_nand_model : entity nand_sim.nand_model
-    port map (
-      Dq_Io    => nand_dq_s,
-      Cle      => nand_cle_s,
-      Ale      => nand_ale_s,
-      Clk_We_n => nand_clk_we_n_s,
-      Wr_Re_n  => nand_wr_re_n_s,
-      Dqs      => nand_dqs_s(0),
-      Ce_n     => nand_ce_n_s,
-      Wp_n     => nand_wp_n_s,
-      Rb_n     => nand_rb_n_s,
-
-      -- ONFI extensions not used by the controller.
-      ENi   => '1',
-      ENo   => open,
-      Dqs_c => open,
-      Re_c  => '1'
-    );
+  u_fsm_phy : entity work.tb_fsm_phy_nand;
 
   u_display : entity work.Command_Display
     generic map (
-      INPUT_CLOCK_HZ_G       => INPUT_CLOCK_HZ_C,
+      INPUT_CLOCK_HZ_G       => 100_000_000,
       I2C_CLOCK_HZ_G         => I2C_CLOCK_HZ_C,
       DEBOUNCE_WAIT_CYCLES_G => 1
     )
     port map (
-      ctrl_pgup_ni   => pgup_n_s,
-      ctrl_pgdown_ni => pgdown_n_s,
-      ctrl_draw_ni   => draw_n_s,
+      ctrl_pgup_ni   => '1',
+      ctrl_pgdown_ni => '1',
+      ctrl_draw_ni   => '1',
 
-      header_i     => ph_hdr_in_rd_data_s,
-      header_req_i => ph_hdr_in_rd_en_s,
+      header_i     => phy_header_s,
+      header_req_i => display_header_req_s,
 
       display_sda_io => sda_s,
       display_scl_io => scl_s,
 
-      clk_i  => clk_logic_s,
-      rst_ni => rst_n_s
+      clk_i  => phy_clk_s,
+      rst_ni => phy_rst_n_s
     );
 
   u_ack_model : entity work.SSD1306_Model
@@ -229,34 +84,130 @@ begin
       ack_o => sda_ack_s
     );
 
-  tester : entity work.Command_Display_Phy_Tester
+  u_i2c_monitor : entity work.I2C_Monitor
+    generic map (
+      TESTER_NAME_G => "Tb_Command_Display_Phy",
+      LAST_SHOT_G   => 15,
+      IMG_NAMES_G   => (
+        0  => string_to_name("cmd_0.hex"),
+        1  => string_to_name("cmd_1.hex"),
+        2  => string_to_name("cmd_2.hex"),
+        3  => string_to_name("cmd_3.hex"),
+        4  => string_to_name("cmd_4.hex"),
+        5  => string_to_name("cmd_5.hex"),
+        6  => string_to_name("cmd_6.hex"),
+        7  => string_to_name("cmd_7.hex"),
+        8  => string_to_name("cmd_8.hex"),
+        9  => string_to_name("cmd_9.hex"),
+        10 => string_to_name("cmd_10.hex"),
+        11 => string_to_name("cmd_11.hex"),
+        12 => string_to_name("cmd_12.hex"),
+        13 => string_to_name("cmd_13.hex"),
+        14 => string_to_name("cmd_14.hex"),
+        15 => string_to_name("cmd_15.hex")
+      )
+    )
     port map (
-      clk_i  => clk_logic_s,
-      rst_ni => rst_n_s,
-
-      hdr_in_wr_data_o     => fs_hdr_in_wr_data_s,
-      hdr_in_wr_en_o       => fs_hdr_in_wr_en_s,
-      hdr_in_full_i        => fs_hdr_in_full_s,
-      payload_in_wr_data_o => fs_payload_in_wr_data_s,
-      payload_in_wr_en_o   => fs_payload_in_wr_en_s,
-      payload_in_full_i    => fs_payload_in_full_s,
-      hdr_out_rd_data_i    => fs_hdr_out_rd_data_s,
-      hdr_out_rd_en_o      => fs_hdr_out_rd_en_s,
-      hdr_out_empty_i      => fs_hdr_out_empty_s,
-      rdata_rd_data_i      => fs_rdata_rd_data_s,
-      rdata_rd_en_o        => fs_rdata_rd_en_s,
-      rdata_empty_i        => fs_rdata_empty_s,
-
-      ph_hdr_in_rd_data_i => ph_hdr_in_rd_data_s,
-      ph_hdr_in_rd_en_i   => ph_hdr_in_rd_en_s,
-
-      display_load_i => display_load_s,
-      display_cmd_i  => display_cmd_s,
-      display_row_i  => display_row_s,
-      display_col_i  => display_col_s,
-
-      sda_i => sda_s,
-      scl_i => scl_s
+      sda_i       => sda_s,
+      scl_i       => scl_s,
+      shot_i      => shot_s,
+      frame_cnt_o => frame_cnt_s
     );
+
+  monitor : process (phy_clk_s, phy_rst_n_s) is
+    variable header_v      : fsm_header_in_t               := vector_to_fsm_header_in((others => '0'));
+    variable shifted_v     : std_logic_vector(63 downto 0) := (others => '0');
+    variable cmd_v         : onfi_command_t                := ONFI_EMPTY;
+    variable col_v         : std_logic_vector(15 downto 0) := (others => '0');
+    variable row_v         : std_logic_vector(15 downto 0) := (others => '0');
+    variable pending_v     : boolean                       := false;
+    variable header_time_v : time                          := 0 ns;
+    variable prev_hdr_req_v : std_logic                    := '0';
+  begin
+    if (phy_rst_n_s = '0') then
+      cmd_v          := ONFI_EMPTY;
+      col_v          := (others => '0');
+      row_v          := (others => '0');
+      pending_v      := false;
+      header_time_v  := 0 ns;
+      prev_hdr_req_v := '0';
+    elsif rising_edge(phy_clk_s) then
+
+      if (display_load_s = '1') then
+        pending_v := false;
+
+        assert display_cmd_s = cmd_v
+          report "Command_Display command mismatch: expected " &
+                 onfi_command_t'image(cmd_v) & ", got " &
+                 onfi_command_t'image(display_cmd_s)
+          severity failure;
+
+        assert display_col_s = col_v
+          report "Command_Display COL mismatch: expected " & to_hstring(col_v) &
+                 ", got " & to_hstring(display_col_s)
+          severity failure;
+
+        assert display_row_s = row_v
+          report "Command_Display ROW mismatch: expected " & to_hstring(row_v) &
+                 ", got " & to_hstring(display_row_s)
+          severity failure;
+
+        report "Command_Display: loaded " & onfi_command_t'image(display_cmd_s) &
+               " row=" & to_hstring(display_row_s) &
+               " col=" & to_hstring(display_col_s)
+          severity note;
+
+        prev_frame_cnt_s <= frame_cnt_s;
+        if (frame_cnt_s > prev_frame_cnt_s) then
+          shot_s <= shot_s + 1;
+        end if;
+      end if;
+
+      if (phy_fifo_read_s(0) = '1') then
+        assert not pending_v
+          report "PHY read a new HDR_IN before Command_Display loaded the previous command"
+          severity failure;
+      end if;
+
+      -- FIFO read data appears after the edge on which rd_en was sampled,
+      -- and Command_Receiver latches it on the following edge.
+      if (prev_hdr_req_v = '1') then
+        header_v := vector_to_fsm_header_in(phy_header_s);
+        cmd_v    := fsm_header_to_command(header_v);
+        col_v    := (others => '0');
+        row_v    := (others => '0');
+
+        if (conv_integer(header_v.col_cnt) > 0) then
+          col_v(7 downto 0) := header_v.addr(7 downto 0);
+        end if;
+        if (conv_integer(header_v.col_cnt) > 1) then
+          col_v(15 downto 8) := header_v.addr(15 downto 8);
+        end if;
+        shifted_v := shr(header_v.addr, header_v.col_cnt & "000");
+        if (conv_integer(header_v.row_cnt) > 0) then
+          row_v(7 downto 0) := shifted_v(7 downto 0);
+        end if;
+        shifted_v := shr(header_v.addr, (("0" & header_v.col_cnt) + 1) & "000");
+        if (conv_integer(header_v.row_cnt) > 1) then
+          row_v(15 downto 8) := shifted_v(7 downto 0);
+        end if;
+
+        pending_v     := true;
+        header_time_v := now;
+
+        report "PHY header read: " & onfi_command_t'image(cmd_v)
+          severity note;
+      end if;
+
+      if (pending_v and (now - header_time_v > 1 ms)) then
+        assert false
+          report "Command_Display did not produce load after PHY header"
+          severity failure;
+        pending_v := false;
+      end if;
+
+      prev_hdr_req_v := phy_fifo_read_s(0);
+    end if;
+  end process monitor;
 
 end architecture sim;
