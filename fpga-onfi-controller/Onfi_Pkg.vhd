@@ -43,6 +43,8 @@
 --   - Переименованы значения поля RESULT в word1 ответа FSM.
 --   - Добавлены значения поля ERROR_CODE в word0 ответа FSM.
 --   - Изменение не обладает обратной совместимостью с v9.
+--  v11 :
+--   - command_to_opcodes расширена на все команды ONFI 2.0.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -483,17 +485,29 @@ package body Onfi_Pkg is
   function command_to_opcodes(cmd : onfi_command_t) return nand_opcodes_t is
   begin
     case cmd is
-      when ONFI_READ                => return (x"00", x"30", '1');
-      when ONFI_CHANGE_READ_COLUMN  => return (x"05", x"E0", '1');
-      when ONFI_BLOCK_ERASE         => return (x"60", x"D0", '1');
-      when ONFI_READ_STATUS         => return (x"70", x"00", '0');
-      when ONFI_PAGE_PROGRAM        => return (x"80", x"10", '1');
-      when ONFI_CHANGE_WRITE_COLUMN => return (x"85", x"00", '0');
-      when ONFI_READ_ID             => return (x"90", x"00", '0');
-      when ONFI_READ_PARAMETER_PAGE => return (x"EC", x"00", '0');
-      when ONFI_GET_FEATURES        => return (x"EE", x"00", '0');
-      when ONFI_SET_FEATURES        => return (x"EF", x"00", '0');
-      when ONFI_RESET               => return (x"FF", x"00", '0');
+      when ONFI_READ                   => return (x"00", x"30", '1');
+      when ONFI_READ_COPYBACK          => return (x"00", x"35", '1');
+      when ONFI_CHANGE_READ_COLUMN     => return (x"05", x"E0", '1');
+      when ONFI_READ_CACHE_RANDOM      => return (x"00", x"31", '1');
+      when ONFI_READ_CACHE_SEQUENTIAL  => return (x"31", x"00", '0');
+      when ONFI_READ_CACHE_END         => return (x"3F", x"00", '0');
+      when ONFI_BLOCK_ERASE            => return (x"60", x"D0", '1');
+      when ONFI_INTERLEAVED_1          => return (x"D1", x"00", '0');
+      when ONFI_READ_STATUS            => return (x"70", x"00", '0');
+      when ONFI_READ_STATUS_ENHANCED   => return (x"78", x"00", '0');
+      when ONFI_PAGE_PROGRAM           => return (x"80", x"10", '1');
+      when ONFI_INTERLEAVED_2          => return (x"80", x"11", '1');
+      when ONFI_PAGE_CACHE_PROGRAM     => return (x"80", x"15", '1');
+      when ONFI_COPYBACK_PROGRAM       => return (x"85", x"10", '1');
+      when ONFI_INTERLEAVED_3          => return (x"85", x"11", '1');
+      when ONFI_CHANGE_WRITE_COLUMN    => return (x"85", x"00", '0');
+      when ONFI_READ_ID                => return (x"90", x"00", '0');
+      when ONFI_READ_PARAMETER_PAGE    => return (x"EC", x"00", '0');
+      when ONFI_READ_UNIQUE_ID         => return (x"ED", x"00", '0');
+      when ONFI_GET_FEATURES           => return (x"EE", x"00", '0');
+      when ONFI_SET_FEATURES           => return (x"EF", x"00", '0');
+      when ONFI_RESET_SYNC             => return (x"FC", x"00", '0');
+      when ONFI_RESET                  => return (x"FF", x"00", '0');
 
       when others =>
         -- synthesis translate_off
