@@ -65,66 +65,67 @@ architecture rtl of onfi_intake is
   ) return byte_t is
   begin
     if length > MAX_DATA_BYTES_G then
-      return REQUEST_LEN_C;
+      return FSM_ERR_REQUEST_LEN_C;
     end if;
 
     case command is
       when ONFI_READ | ONFI_PAGE_PROGRAM =>
         if row >= lun_pages then
-          return REQUEST_ADDR_C;
+          return FSM_ERR_REQUEST_ADDR_C;
         elsif length = 0 or conv_unsigned(column, 49) + unsigned(length) > page_bytes then
-          return REQUEST_LEN_C;
+          return FSM_ERR_REQUEST_LEN_C;
         end if;
       when ONFI_CHANGE_READ_COLUMN | ONFI_CHANGE_WRITE_COLUMN =>
         if address >= page_bytes then
-          return REQUEST_ADDR_C;
+          return FSM_ERR_REQUEST_ADDR_C;
         elsif length = 0 or conv_unsigned(address, 49) + unsigned(length) > page_bytes then
-          return REQUEST_LEN_C;
+          return FSM_ERR_REQUEST_LEN_C;
         elsif command = ONFI_CHANGE_WRITE_COLUMN then
           -- Page Program всегда подтверждается 10h в той же транзакции.
-          return NO_OPEN_PROGRAM_C;
+          return FSM_ERR_NO_OPEN_PROGRAM_C;
         end if;
       when ONFI_BLOCK_ERASE =>
         if row >= lun_pages or column /= 0 or
            unsigned(std_logic_vector(row) and std_logic_vector(block_row_mask)) /= 0 then
-          return REQUEST_ADDR_C;
+          return FSM_ERR_REQUEST_ADDR_C;
         elsif length /= 0 then
-          return REQUEST_LEN_C;
+          return FSM_ERR_REQUEST_LEN_C;
         end if;
       when ONFI_READ_ID =>
         if address /= 16#00# and address /= 16#20# then
-          return REQUEST_ADDR_C;
+          return FSM_ERR_REQUEST_ADDR_C;
         elsif (address = 16#00# and length /= 2) or (address = 16#20# and length /= 4) then
-          return REQUEST_LEN_C;
+          return FSM_ERR_REQUEST_LEN_C;
         end if;
       when ONFI_READ_PARAMETER_PAGE =>
         if address /= 0 then
-          return REQUEST_ADDR_C;
+          return FSM_ERR_REQUEST_ADDR_C;
         elsif length /= 256 and length /= 768 then
-          return REQUEST_LEN_C;
+          return FSM_ERR_REQUEST_LEN_C;
         end if;
       when ONFI_RESET =>
         if address /= 0 then
-          return REQUEST_ADDR_C;
+          return FSM_ERR_REQUEST_ADDR_C;
         elsif length /= 0 then
-          return REQUEST_LEN_C;
+          return FSM_ERR_REQUEST_LEN_C;
         end if;
       when ONFI_READ_STATUS =>
         if address /= 0 then
-          return REQUEST_ADDR_C;
+          return FSM_ERR_REQUEST_ADDR_C;
         elsif length /= 1 then
-          return REQUEST_LEN_C;
+          return FSM_ERR_REQUEST_LEN_C;
         end if;
       when ONFI_SET_FEATURES | ONFI_GET_FEATURES =>
         if address /= 1 then
-          return REQUEST_ADDR_C;
+          return FSM_ERR_REQUEST_ADDR_C;
         elsif length /= 4 then
-          return REQUEST_LEN_C;
+          return FSM_ERR_REQUEST_LEN_C;
         end if;
       when others =>
-        return REQUEST_OPCODE_C;
+        -- Коды операций на входе проверяет Slave.
+        null;
     end case;
-    return SUCCESS_C;
+    return FSM_RESULT_SUCCESS_C;
   end function check_parameters;
 
   function page_shift(page : std_logic_vector(31 downto 0)) return std_logic_vector is
@@ -278,11 +279,11 @@ begin
         intake_request_nr.id <= req_hdr_data_i(23 downto 8);
         intake_request_nr.length <= req_hdr_data_i(LENGTH_MSB_C downto LENGTH_LSB_C);
         if req_hdr_data_i(63 downto LENGTH_MSB_C + 1) /= (63 downto LENGTH_MSB_C + 1 => '0') then
-          intake_request_nr.validation_error <= REQUEST_RSV_C;
+          intake_request_nr.validation_error <= FSM_ERR_REQUEST_RSV_C;
         else
-          intake_request_nr.validation_error <= SUCCESS_C;
+          intake_request_nr.validation_error <= FSM_RESULT_SUCCESS_C;
         end if;
-        -- Передаём неподдерживаемый ID в штатную проверку запроса FSM.
+        -- Декодируем код операции, который уже проверил Slave.
         intake_request_nr.command <= internal_id_to_command(req_hdr_data_i(7 downto 0));
         intake_state_nr <= wait_word_1;
 
@@ -297,8 +298,8 @@ begin
         if intake_request_r.command = ONFI_CHANGE_READ_COLUMN then
           intake_request_nr.odd_column <= address_s(0);
         end if;
-        if intake_request_r.validation_error /= SUCCESS_C then
-          validation_error_v := REQUEST_RSV_C;
+        if intake_request_r.validation_error /= FSM_RESULT_SUCCESS_C then
+          validation_error_v := FSM_ERR_REQUEST_RSV_C;
         else
           validation_error_v := check_parameters(
             intake_request_r.command, unsigned(address_s), unsigned(row_s), unsigned(column_s),
@@ -313,7 +314,7 @@ begin
         end if;
         intake_request_nr.validation_error <= validation_error_v;
         intake_index_nr <= (others => '0');
-        if validation_error_v /= SUCCESS_C then
+        if validation_error_v /= FSM_RESULT_SUCCESS_C then
           intake_header_nr <= (others => '0');
           payload_words_nr <= (others => '0');
           if write_length_v = 0 then
@@ -376,7 +377,7 @@ begin
       when capture_write_data =>
         -- Проверяем данные Set Features после применения масок.
         if intake_request_r.command = ONFI_SET_FEATURES and wdata_s(31 downto 0) /= x"00000015" then
-          intake_request_nr.validation_error <= REQUEST_DATA_C;
+          intake_request_nr.validation_error <= FSM_ERR_REQUEST_DATA_C;
         end if;
         if next_intake_index_s = payload_words_r then
           intake_state_nr <= request_ready;

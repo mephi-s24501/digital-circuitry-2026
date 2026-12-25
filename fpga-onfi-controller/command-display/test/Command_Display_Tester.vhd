@@ -4,7 +4,7 @@ library ieee;
   use work.Onfi_Pkg.all;
   use work.Tb_Utils_Pkg.all;
 
--- Drives the top-level Command_Display through the PHY-side header/payload
+-- Drives the top-level Command_Display through the PHY-side header
 -- interface that Command_Receiver expects, then captures the I2C traffic.
 --
 -- Command_Display has a single reset for the receiver, framebuffer and display
@@ -22,10 +22,8 @@ entity Command_Display_Tester is
   );
   port (
     clk_o         : out std_logic;
-    header_o      : out std_logic_vector(63 downto 0);
+    header_o      : out header_in_vector_t;
     header_req_o  : out std_logic;
-    payload_o     : out std_logic_vector(63 downto 0);
-    payload_req_o : out std_logic;
     rst_no        : out std_logic;
     pgup_no       : out std_logic;
     pgdown_no     : out std_logic;
@@ -59,21 +57,19 @@ begin
     shot_s        <= 0;
     header_o      <= (others => '0');
     header_req_o  <= '0';
-    payload_o     <= (others => '0');
-    payload_req_o <= '0';
 
     wait_cycles(clk_s, 5);
     rst_no <= '1';
     wait_cycles(clk_s, 2);
 
-    send_receiver_command(clk_s, header_o, header_req_o, payload_o,
-                          payload_req_o, ONFI_READ, x"1111", x"0012");
+    send_receiver_command(clk_s, header_o, header_req_o,
+                          ONFI_READ, x"1111", x"0012");
 
-    send_receiver_command(clk_s, header_o, header_req_o, payload_o,
-                          payload_req_o, ONFI_PAGE_PROGRAM, x"2222", x"1234");
+    send_receiver_command(clk_s, header_o, header_req_o,
+                          ONFI_PAGE_PROGRAM, x"2222", x"1234");
 
-    send_receiver_command(clk_s, header_o, header_req_o, payload_o,
-                          payload_req_o, ONFI_RESET_SYNC, x"3333", x"3456");
+    send_receiver_command(clk_s, header_o, header_req_o,
+                          ONFI_RESET_SYNC, x"3333", x"3456");
 
     wait_frames(clk_s, frame_cnt_s, 1);
 
@@ -85,8 +81,8 @@ begin
     press_button(clk_s, pgup_no, BTN_HOLD_CYCLES_C);
     wait_frames(clk_s, frame_cnt_s, 2);
 
-    send_receiver_command(clk_s, header_o, header_req_o, payload_o,
-                          payload_req_o, ONFI_RESET, x"4444", x"5678");
+    send_receiver_command(clk_s, header_o, header_req_o,
+                          ONFI_RESET, x"4444", x"5678");
 
     shot_s <= 2;
     press_button(clk_s, pgdown_no, BTN_HOLD_CYCLES_C);

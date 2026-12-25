@@ -134,10 +134,10 @@ begin
     signal parameter_word_valid_s : std_logic;
   begin
     parameter_start_s <= '1' when exchange_state_r = finish_command and startup_done_r = '0' and
-                                  parameter_phase_r = '0' and error_code_r = SUCCESS_C else '0';
+                                  parameter_phase_r = '0' and error_code_r = FSM_RESULT_SUCCESS_C else '0';
     parameter_word_valid_s <= '1' when exchange_state_r = capture_result_data and
                                         startup_done_r = '0' and parameter_phase_r = '1' and
-                                        error_code_r = SUCCESS_C else '0';
+                                        error_code_r = FSM_RESULT_SUCCESS_C else '0';
     parameter_page : entity work.onfi_parameter_page
       port map (
         clk_i => clk_i,
@@ -195,18 +195,20 @@ begin
   rdata_rd_en_o <= '1' when rst_ni = '1' and exchange_state_r = read_result_data and rdata_empty_i = '0' else '0';
 
   -- Состояние проверяется при выдаче запроса, после завершения предыдущей команды.
-  dispatch_error_s <= NEED_RESTART_C when recovery_r = restart_required else
-                      NEED_RESET_C when recovery_r = reset_required and request_i.command /= ONFI_RESET else
-                      request_i.validation_error when request_i.validation_error /= SUCCESS_C else
-                      NO_OPEN_PAGE_C when request_i.command = ONFI_CHANGE_READ_COLUMN and page_open_r = '0' else
-                      REQUEST_DDR_C when source_sync_r = '1' and
+  dispatch_error_s <= FSM_ERR_NEED_RESTART_C when recovery_r = restart_required else
+                      FSM_ERR_NEED_RESET_C when recovery_r = reset_required and
+                                                        request_i.command /= ONFI_RESET else
+                      request_i.validation_error when request_i.validation_error /= FSM_RESULT_SUCCESS_C else
+                      FSM_ERR_NO_OPEN_PAGE_C when request_i.command = ONFI_CHANGE_READ_COLUMN and
+                                                         page_open_r = '0' else
+                      FSM_ERR_REQUEST_DDR_C when source_sync_r = '1' and
                                          (request_i.command = ONFI_READ or request_i.command = ONFI_PAGE_PROGRAM or
                                           request_i.command = ONFI_CHANGE_READ_COLUMN) and
                                          (request_i.odd_column = '1' or
                                           request_i.length(0) = '1') else
-                      SUCCESS_C;
+                      FSM_RESULT_SUCCESS_C;
 
-  payload_start_o <= '1' when dispatch_error_s = SUCCESS_C and payload_words_i /= 0 else '0';
+  payload_start_o <= '1' when dispatch_error_s = FSM_RESULT_SUCCESS_C and payload_words_i /= 0 else '0';
   payload_done_o <= '1' when payload_in_wr_en_o = '1' and
     next_payload_index_s = payload_words_i else '0';
   completion_s <= vector_to_fsm_header_out(hdr_out_data_i);
@@ -220,7 +222,8 @@ begin
   status_phase_o <= status_phase_r;
   result_bank_o <= exchange_bank_r;
   result_wr_en_o <= '1' when rst_ni = '1' and exchange_state_r = capture_result_data and
-                             error_code_r = SUCCESS_C and status_phase_r = '0' and startup_done_r = '1' else '0';
+                             error_code_r = FSM_RESULT_SUCCESS_C and status_phase_r = '0' and
+                             startup_done_r = '1' else '0';
   result_wr_base_s <= conv_std_logic_vector(DATA_WORDS_C, result_wr_addr_o'length)
     when exchange_bank_r = '1' else (others => '0');
   result_wr_addr_o <= result_wr_base_s + read_index_r;
@@ -243,7 +246,7 @@ begin
       read_index_r <= (others => '0');
       hdr_wait_cycles_r <= (others => '0');
       wait_cycles_r <= (others => '0');
-      error_code_r <= SUCCESS_C;
+      error_code_r <= FSM_RESULT_SUCCESS_C;
       nand_status_r <= (others => '0');
       status_phase_r <= '0';
       page_open_r <= '0';
@@ -315,7 +318,7 @@ begin
           nand_status_nr <= (others => '0');
           error_code_nr <= dispatch_error_s;
           expected_bytes_nr <= (others => '0');
-          if dispatch_error_s /= SUCCESS_C then
+          if dispatch_error_s /= FSM_RESULT_SUCCESS_C then
             exchange_state_nr <= result_ready;
           else
             if is_read_command(request_i.command) and request_i.length <= MAX_DATA_BYTES_G then
@@ -350,7 +353,7 @@ begin
         if hdr_out_rd_en_o = '1' then
           exchange_state_nr <= capture_completion;
         elsif hdr_wait_cycles_r = HDR_OUT_WAIT_CYCLES_G - 1 then
-          error_code_nr <= HDR_OUT_TIMEOUT_C;
+          error_code_nr <= FSM_ERR_HDR_OUT_TIMEOUT_C;
           exchange_state_nr <= finish_command;
         else
           hdr_wait_cycles_nr <= hdr_wait_cycles_r + 1;
@@ -363,11 +366,11 @@ begin
         wait_cycles_nr <= (others => '0');
         if completion_s.id /= active_request_r.id or
            hdr_out_data_i(63 downto 33) /= (63 downto 33 => '0') then
-          error_code_nr <= PHY_CONTRACT_C;
+          error_code_nr <= FSM_ERR_PHY_CONTRACT_C;
         elsif completion_s.status = '1' then
-          error_code_nr <= PHY_TIMEOUT_C;
+          error_code_nr <= FSM_ERR_PHY_TIMEOUT_C;
         elsif byte_count_s /= expected_bytes_r then
-          error_code_nr <= PHY_CONTRACT_C;
+          error_code_nr <= FSM_ERR_PHY_CONTRACT_C;
         end if;
         if byte_count_s = 0 then
           exchange_state_nr <= finish_command;
@@ -381,7 +384,7 @@ begin
         if rdata_rd_en_o = '1' then
           exchange_state_nr <= capture_result_data;
         elsif wait_cycles_r = RDATA_WAIT_CYCLES_G - 1 then
-          error_code_nr <= PHY_CONTRACT_C;
+          error_code_nr <= FSM_ERR_PHY_CONTRACT_C;
           exchange_state_nr <= finish_command;
         else
           wait_cycles_nr <= wait_cycles_r + 1;
@@ -390,7 +393,7 @@ begin
       when capture_result_data =>
         remaining_words_nr <= remaining_words_r - 1;
         wait_cycles_nr <= (others => '0');
-        if error_code_r = SUCCESS_C then
+        if error_code_r = FSM_RESULT_SUCCESS_C then
           if status_phase_r = '1' or active_request_r.command = ONFI_READ_STATUS then
             nand_status_nr <= rdata_data_i(7 downto 0);
           elsif remaining_words_r > 1 then
@@ -406,7 +409,7 @@ begin
       when finish_command =>
         -- Завершаем стартовый Reset, обрабатываем ошибки либо результат команды.
         if startup_done_r = '0' then
-          if error_code_r /= SUCCESS_C then
+          if error_code_r /= FSM_RESULT_SUCCESS_C then
             exchange_state_nr <= startup_failed;
           elsif ENABLE_READ_PARAM_PAGE_G and parameter_phase_r = '0' then
             parameter_phase_nr <= '1';
@@ -419,9 +422,9 @@ begin
           else
             exchange_state_nr <= startup_failed;
           end if;
-        elsif error_code_r /= SUCCESS_C then
+        elsif error_code_r /= FSM_RESULT_SUCCESS_C then
           page_open_nr <= '0';
-          if error_code_r = PHY_TIMEOUT_C then
+          if error_code_r = FSM_ERR_PHY_TIMEOUT_C then
             recovery_nr <= reset_required;
           else
             recovery_nr <= restart_required;
@@ -429,10 +432,10 @@ begin
           exchange_state_nr <= result_ready;
         elsif status_phase_r = '1' then
           if nand_status_r(6) = '0' then
-            error_code_nr <= NAND_NOT_RDY_C;
+            error_code_nr <= FSM_ERR_NAND_NOT_RDY_C;
             recovery_nr <= reset_required;
           elsif nand_status_r(0) = '1' then
-            error_code_nr <= NAND_FAIL_C;
+            error_code_nr <= FSM_ERR_NAND_FAIL_C;
           end if;
           exchange_state_nr <= result_ready;
         elsif active_request_r.command = ONFI_PAGE_PROGRAM or active_request_r.command = ONFI_BLOCK_ERASE then
