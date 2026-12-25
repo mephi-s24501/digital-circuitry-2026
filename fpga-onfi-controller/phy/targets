@@ -47,8 +47,6 @@ tester=(
   src/sim/top/onfi_test_pkg.vhd
   src/sim/top/phy_tester.vhd
   src/sim/integration/fsm_phy_tester.vhd
-  src/sim/integration/deps/avalonst-master/avalon_stream_master.vhd
-  src/sim/integration/deps/avalonst-slave/AvalonStreamInput.vhd
   src/sim/integration/deps/buffering/async_fifo.vhd
   src/sim/integration/deps/fsm/onfi_exchange.vhd
   src/sim/integration/deps/fsm/onfi_fsm_control.vhd
