@@ -72,7 +72,7 @@ architecture rtl of PhyFsm is
   );
 
   -- разрядность счётчиков байтов адреса данных и входного потока
-  subtype address_byte_count_t is std_logic_vector(4 downto 0);
+  subtype address_byte_count_t is std_logic_vector(3 downto 0);
   subtype data_byte_count_t is std_logic_vector(15 downto 0);
   subtype payload_byte_count_t is std_logic_vector(16 downto 0);
 
@@ -563,7 +563,7 @@ begin
              second_command_selected_s = '1') then
         cmd_bytes_left_count_r <= conv_std_logic_vector(1, cmd_bytes_left_count_r'length);
       elsif (state_r = ST_ADDRESS) then
-        cmd_bytes_left_count_r <= address_byte_count_r(3 downto 0);
+        cmd_bytes_left_count_r <= address_byte_count_r;
       elsif (cmd_fire_s = '1') then
         if (cmd_bytes_left_count_r > 1) then
           cmd_bytes_left_count_r <= cmd_bytes_left_count_r - 1;
