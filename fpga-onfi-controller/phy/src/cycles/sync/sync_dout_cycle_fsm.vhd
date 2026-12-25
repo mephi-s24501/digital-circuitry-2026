@@ -101,6 +101,10 @@ architecture rtl of SyncDoutCycleFsm is
   signal timer_load_s        : std_logic;
   signal timer_done_s        : std_logic;
   signal out_taken_s         : std_logic;
+  signal out_kept_s          : std_logic;
+  signal skid_to_out_s       : std_logic;
+  signal new_to_out_s        : std_logic;
+  signal new_to_skid_s       : std_logic;
   signal capture_enable_s    : std_logic;
   signal capture_two_s       : std_logic;
   signal new_valid_s         : std_logic;
@@ -155,6 +159,12 @@ begin
   out_taken_s <= '1' when (out_valid_flag_r = '1' and
                            ((out_pair_flag_r = '1' and pair_ready_i = '1') or
                             (out_pair_flag_r = '0' and byte_ready_i = '1'))) else '0';
+
+  -- Маршрутизация beat между выходным регистром и skid-буфером.
+  out_kept_s    <= out_valid_flag_r and not out_taken_s;
+  skid_to_out_s <= skid_valid_flag_r and not out_kept_s;
+  new_to_out_s  <= new_valid_s and not out_kept_s and not skid_valid_flag_r;
+  new_to_skid_s <= new_valid_s and (out_kept_s xor skid_valid_flag_r);
 
   -- Переполнение, если новый beat пришёл, а выход занят и skid уже полон.
   overflow_cmb_s <= '1' when (new_valid_s = '1' and out_valid_flag_r = '1' and
@@ -294,79 +304,65 @@ begin
 
   -- Процесс 4. Выходной регистр и skid-буфер на один beat.
   rd_byte_buffer_clock : process (clk_i, rst_ni) is
-    variable out_valid_v  : std_logic;
-    variable out_pair_v   : std_logic;
-    variable out_data0_v  : byte_t;
-    variable out_data1_v  : byte_t;
-    variable skid_valid_v : std_logic;
-    variable skid_pair_v  : std_logic;
-    variable skid_data0_v : byte_t;
-    variable skid_data1_v : byte_t;
   begin
     if (rst_ni = '0') then
       out_valid_flag_r  <= '0';
       out_pair_flag_r   <= '0';
-      out_data0_r  <= (others => '0');
-      out_data1_r  <= (others => '0');
+      out_data0_r       <= (others => '0');
+      out_data1_r       <= (others => '0');
       skid_valid_flag_r <= '0';
       skid_pair_flag_r  <= '0';
-      skid_data0_r <= (others => '0');
-      skid_data1_r <= (others => '0');
+      skid_data0_r      <= (others => '0');
+      skid_data1_r      <= (others => '0');
     elsif rising_edge(clk_i) then
-      out_valid_v  := out_valid_flag_r;
-      out_pair_v   := out_pair_flag_r;
-      out_data0_v  := out_data0_r;
-      out_data1_v  := out_data1_r;
-      skid_valid_v := skid_valid_flag_r;
-      skid_pair_v  := skid_pair_flag_r;
-      skid_data0_v := skid_data0_r;
-      skid_data1_v := skid_data1_r;
-
       if (state_r = IDLE_STATE and start_i = '1') then
-        out_valid_v  := '0';
-        out_pair_v   := '0';
-        out_data0_v  := (others => '0');
-        out_data1_v  := (others => '0');
-        skid_valid_v := '0';
-        skid_pair_v  := '0';
-        skid_data0_v := (others => '0');
-        skid_data1_v := (others => '0');
+        out_valid_flag_r  <= '0';
+        out_pair_flag_r   <= '0';
+        out_data0_r       <= (others => '0');
+        out_data1_r       <= (others => '0');
+        skid_valid_flag_r <= '0';
+        skid_pair_flag_r  <= '0';
+        skid_data0_r      <= (others => '0');
+        skid_data1_r      <= (others => '0');
       else
-        if (out_taken_s = '1') then
-          out_valid_v := '0';
+        if (out_kept_s = '1' or skid_valid_flag_r = '1' or
+            new_valid_s = '1') then
+          out_valid_flag_r <= '1';
+        else
+          out_valid_flag_r <= '0';
         end if;
 
-        if (out_valid_v = '0' and skid_valid_v = '1') then
-          out_valid_v  := '1';
-          out_pair_v   := skid_pair_v;
-          out_data0_v  := skid_data0_v;
-          out_data1_v  := skid_data1_v;
-          skid_valid_v := '0';
+        if (skid_to_out_s = '1') then
+          out_pair_flag_r <= skid_pair_flag_r;
+          out_data0_r     <= skid_data0_r;
+          out_data1_r     <= skid_data1_r;
+        elsif (new_to_out_s = '1') then
+          out_pair_flag_r <= new_pair_s;
+          out_data0_r     <= new_data0_s;
+          out_data1_r     <= new_data1_s;
+        else
+          out_pair_flag_r <= out_pair_flag_r;
+          out_data0_r     <= out_data0_r;
+          out_data1_r     <= out_data1_r;
         end if;
 
-        if (new_valid_s = '1') then
-          if (out_valid_v = '0') then
-            out_valid_v := '1';
-            out_pair_v  := new_pair_s;
-            out_data0_v := new_data0_s;
-            out_data1_v := new_data1_s;
-          elsif (skid_valid_v = '0') then
-            skid_valid_v := '1';
-            skid_pair_v  := new_pair_s;
-            skid_data0_v := new_data0_s;
-            skid_data1_v := new_data1_s;
-          end if;
+        if ((skid_valid_flag_r = '1' and out_kept_s = '1') or
+            new_to_skid_s = '1') then
+          skid_valid_flag_r <= '1';
+        else
+          skid_valid_flag_r <= '0';
+        end if;
+
+        if (new_to_skid_s = '1') then
+          skid_pair_flag_r <= new_pair_s;
+          skid_data0_r     <= new_data0_s;
+          skid_data1_r     <= new_data1_s;
+        else
+          skid_pair_flag_r <= skid_pair_flag_r;
+          skid_data0_r     <= skid_data0_r;
+          skid_data1_r     <= skid_data1_r;
         end if;
       end if;
-
-      out_valid_flag_r  <= out_valid_v;
-      out_pair_flag_r   <= out_pair_v;
-      out_data0_r  <= out_data0_v;
-      out_data1_r  <= out_data1_v;
-      skid_valid_flag_r <= skid_valid_v;
-      skid_pair_flag_r  <= skid_pair_v;
-      skid_data0_r <= skid_data0_v;
-      skid_data1_r <= skid_data1_v;
     end if;
   end process rd_byte_buffer_clock;
 
@@ -425,9 +421,13 @@ begin
     elsif rising_edge(clk_i) then
       if (state_r = DATA_DRIVE_STATE) then
         bus_r.cle <= '1';
-        bus_r.ale <= '1';
       else
         bus_r.cle <= '0';
+      end if;
+
+      if (state_r = DATA_DRIVE_STATE) then
+        bus_r.ale <= '1';
+      else
         bus_r.ale <= '0';
       end if;
 

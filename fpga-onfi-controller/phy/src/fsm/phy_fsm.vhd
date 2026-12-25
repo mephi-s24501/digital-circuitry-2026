@@ -8,10 +8,6 @@ use work.onfi_phy_pkg.all;
 use work.onfi_timings.all;
 
 entity PhyFsm is
-  -- предел длины одного чтения из nand
-  generic (
-    MAX_READ_BYTES_G : integer range 1 to integer'high := 4096
-  );
   port (
     clk_i : in std_logic;
     rst_ni : in std_logic;
@@ -148,7 +144,6 @@ architecture rtl of PhyFsm is
   signal decoded_address_byte_count_s       : address_byte_count_t := (others => '0');
   signal decoded_data_byte_count_s          : data_byte_count_t := (others => '0');
   signal decoded_payload_byte_count_s       : payload_byte_count_t := (others => '0');
-  signal decoded_header_invalid_s           : std_logic;
   signal reset_to_async_s                    : std_logic;
 
   -- условия выбора этапа транзакции и запуска задержек
@@ -204,12 +199,9 @@ begin
     if (command_v = ONFI_READ_PARAMETER_PAGE and header_address_bytes_v = 0) then
       insert_parameter_address_v := '1';
       cycle_address_bytes_v      := 1;
-    elsif (header_address_bytes_v <= MAX_ADDRESS_BYTES_C) then
-      insert_parameter_address_v := '0';
-      cycle_address_bytes_v      := header_address_bytes_v;
     else
       insert_parameter_address_v := '0';
-      cycle_address_bytes_v      := 0;
+      cycle_address_bytes_v      := header_address_bytes_v;
     end if;
 
     decoded_header_s                   <= header_v;
@@ -219,14 +211,6 @@ begin
     decoded_address_byte_count_s       <= conv_std_logic_vector(cycle_address_bytes_v, address_byte_count_t'length);
     decoded_data_byte_count_s          <= conv_std_logic_vector(data_bytes_v, data_byte_count_t'length);
     decoded_payload_byte_count_s       <= conv_std_logic_vector(payload_bytes_v, payload_byte_count_t'length);
-
-    -- отклоняем чтение/команду с некорректной длиной чтения или адресом
-    if ((read_operation_v = '1' and data_bytes_v > MAX_READ_BYTES_G) or
-        header_address_bytes_v > MAX_ADDRESS_BYTES_C) then
-      decoded_header_invalid_s <= '1';
-    else
-      decoded_header_invalid_s <= '0';
-    end if;
 
     if (repeat_command(command_v)) then
       decoded_repeat_bytes_s <= '1';
@@ -282,7 +266,7 @@ begin
   hdr_in_rd_en_o  <= '1' when (state_r = ST_IDLE and hdr_in_empty_i = '0') else '0';
   payload_start_o <= '1' when (state_r = ST_START_PAYLOAD) else '0';
   payload_count_o <= payload_byte_count_r;
-  cmd_data_o       <= cmd_shift_sr_r(7 downto 0); --проход по байтам
+  cmd_data_o       <= cmd_shift_sr_r(7 downto 0);
   cmd_data_valid_o <= cmd_valid_flag_r;
   cmd_fire_s       <= cmd_valid_flag_r and cmd_data_ready_i;
   cmd_clear_s      <= '1' when (state_r = ST_DECODE_HEADER or
@@ -338,9 +322,7 @@ begin
           state_r <= ST_DECODE_HEADER;
 
         when ST_DECODE_HEADER =>
-          if (decoded_header_invalid_s = '1') then
-            state_r <= ST_FLUSH_PAYLOAD;
-          elsif (reset_to_async_s = '1') then
+          if (reset_to_async_s = '1') then
             state_r <= ST_WAIT_MODE;
           else
             state_r <= ST_START_PAYLOAD;
@@ -468,7 +450,7 @@ begin
     end if;
   end process header_clock;
 
-  -- фиксируем ошибки и число байтов после подтверждения выгрузки
+  -- формируем статус и число байтов ответа
   response_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
@@ -476,7 +458,7 @@ begin
       response_byte_count_r <= (others => '0');
     elsif (rising_edge(clk_i)) then
       if (state_r = ST_DECODE_HEADER) then
-        transaction_status_flag_r <= decoded_header_invalid_s;
+        transaction_status_flag_r <= '0';
       elsif ((state_r = ST_WAIT_RB and rb_timeout_i = '1') or
              (cycle_complete_s = '1' and cycle_rsp_i.error = '1')) then
         transaction_status_flag_r <= '1';
@@ -548,33 +530,23 @@ begin
   -- передаём опкод и байты адреса из хедера через поток cmd_data
   cmd_stream_clock : process (clk_i, rst_ni) is
   begin
-      -- обнуляем регистры потока при сбросе
     if (rst_ni = '0') then
-      --64-битный сдвиговый регистр в младших 8 битах лежит байт который сейчас выставлен на выходе.
       cmd_shift_sr_r      <= (others => '0');
-      --Признак того, что байт на выходе действителен.
       cmd_valid_flag_r      <= '0';
-      --число байтов которые осталось передать включая текущий.
       cmd_bytes_left_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
-
-      -- загружаем команду или адрес в сдвиговый регистр
       if (cmd_clear_s = '0') then
         if (state_r = ST_FIRST_COMMAND) then
           cmd_shift_sr_r <= x"00000000000000" & header_r.cmd1;
         elsif (second_command_selected_s = '1') then
           cmd_shift_sr_r <= x"00000000000000" & header_r.cmd2;
-        --автомат теперь проходится по адресу в хедере и передает его в цикловой автомат
         elsif (state_r = ST_ADDRESS) then
-          cmd_shift_sr_r <= address_load_data_s; --header_r.addr
-                -- после приёма байта выставляем следующий если он есть
+          cmd_shift_sr_r <= address_load_data_s;
         elsif (cmd_fire_s = '1' and cmd_bytes_left_count_r > 1) then
-          --каждый разкогда цикловой автомат принял байт и остались ещё байты регистр сдвигается на 8 бит
           cmd_shift_sr_r <= (7 downto 0 => '0') & cmd_shift_sr_r(63 downto 8);
         end if;
       end if;
 
-    -- выставляем valid при загрузке и снимаем после приёма последнего байта
       if (cmd_clear_s = '1') then
         cmd_valid_flag_r <= '0';
       elsif (state_r = ST_FIRST_COMMAND or
@@ -585,7 +557,6 @@ begin
         cmd_valid_flag_r <= '0';
       end if;
 
-        -- задаём длину команды или адреса и считаем оставшиеся байты
       if (cmd_clear_s = '1') then
         cmd_bytes_left_count_r <= (others => '0');
       elsif (state_r = ST_FIRST_COMMAND or

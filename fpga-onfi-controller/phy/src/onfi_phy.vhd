@@ -12,9 +12,7 @@ entity OnfiPhy is
   generic (
     -- Переопределяется только в тестах, чтобы сократить ожидание таймаута
     -- R/B#; в интеграции используется RB_TIMEOUT_CYCLES_C.
-    RB_TIMEOUT_CYCLES_G : positive := RB_TIMEOUT_CYCLES_C;
-    -- Предел длины чтения задаётся интеграцией по ёмкости RDATA.
-    MAX_READ_BYTES_G    : positive := 4096
+    RB_TIMEOUT_CYCLES_G : positive := RB_TIMEOUT_CYCLES_C
   );
   port (
     clk_logic_i    : in  std_logic;
@@ -308,9 +306,6 @@ begin
     );
 
   fsm_inst : entity work.PhyFsm
-    generic map (
-      MAX_READ_BYTES_G => MAX_READ_BYTES_G
-    )
     port map (
       clk_i  => clk_logic_i,
       rst_ni => core_reset_n_s,

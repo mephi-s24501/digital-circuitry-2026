@@ -162,19 +162,39 @@ begin
       bus_r <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
       if (state_r = DRIVE_STATE) then
-        bus_r.cle       <= cle_i;
-        bus_r.ale       <= ale_i;
-        bus_r.wr        <= '1';
-        -- DQS не используется в командных/адресных циклах (ONFI §4.1.1).
-        bus_r.dqs_out_h <= '0';
-        bus_r.dqs_out_l <= '0';
-        bus_r.dqs_oe    <= '0';
-        bus_r.dq_out_h  <= byte_r;
-        bus_r.dq_out_l  <= byte_r;
-        bus_r.dq_oe     <= '1';
+        bus_r.cle <= cle_i;
       else
-        bus_r <= C_BUS_IDLE_C;
+        bus_r.cle <= '0';
       end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_r.ale <= ale_i;
+      else
+        bus_r.ale <= '0';
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_r.dq_out_h <= byte_r;
+      else
+        bus_r.dq_out_h <= x"FF";
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_r.dq_out_l <= byte_r;
+      else
+        bus_r.dq_out_l <= x"FF";
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_r.dq_oe <= '1';
+      else
+        bus_r.dq_oe <= '0';
+      end if;
+
+      bus_r.wr        <= '1';
+      bus_r.dqs_out_h <= '0';
+      bus_r.dqs_out_l <= '0';
+      bus_r.dqs_oe    <= '0';
     end if;
   end process bus_clock;
 

@@ -263,14 +263,15 @@ begin
     if (rst_ni = '0') then
       bus_r <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      bus_r.cle    <= '0';
-      bus_r.ale    <= '0';
-      bus_r.we_n   <= '1';
       if (state_r = RE_LOW_STATE) then
         bus_r.re_n <= '0';
       else
         bus_r.re_n <= '1';
       end if;
+
+      bus_r.cle    <= '0';
+      bus_r.ale    <= '0';
+      bus_r.we_n   <= '1';
       bus_r.dq_out <= (others => '0');
       bus_r.dq_oe  <= '0';
     end if;

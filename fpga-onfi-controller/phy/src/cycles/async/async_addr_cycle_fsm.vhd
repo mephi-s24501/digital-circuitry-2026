@@ -246,31 +246,46 @@ begin
 
   -- Процесс 7. Формирование шины.
   bus_clock : process (clk_i, rst_ni) is
+    variable active_v : boolean;
   begin
     if (rst_ni = '0') then
       bus_r <= C_BUS_IDLE_C;
     elsif rising_edge(clk_i) then
-      if ((state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
-          state_r = SETUP_STATE or
-          state_r = ACTIVE_STATE or
-          state_r = HOLD_STATE) then
-        bus_r.cle  <= '0';
-        bus_r.ale  <= '1';
-        if (state_r = ACTIVE_STATE) then
-          bus_r.we_n <= '0';
-        else
-          bus_r.we_n <= '1';
-        end if;
-        bus_r.re_n <= '1';
+      active_v := (state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
+                  state_r = SETUP_STATE or
+                  state_r = ACTIVE_STATE or
+                  state_r = HOLD_STATE;
+
+      if (active_v) then
+        bus_r.ale <= '1';
+      else
+        bus_r.ale <= '0';
+      end if;
+
+      if (active_v and state_r = ACTIVE_STATE) then
+        bus_r.we_n <= '0';
+      else
+        bus_r.we_n <= '1';
+      end if;
+
+      if (active_v) then
         if (state_r = LOAD_STATE) then
           bus_r.dq_out <= wr_byte_data_i;
         else
           bus_r.dq_out <= addr_byte_r;
         end if;
+      else
+        bus_r.dq_out <= (others => '0');
+      end if;
+
+      if (active_v) then
         bus_r.dq_oe <= '1';
       else
-        bus_r <= C_BUS_IDLE_C;
+        bus_r.dq_oe <= '0';
       end if;
+
+      bus_r.cle  <= '0';
+      bus_r.re_n <= '1';
     end if;
   end process bus_clock;
 
