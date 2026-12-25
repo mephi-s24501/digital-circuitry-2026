@@ -39,6 +39,8 @@
 --   - Изменение не обладает обратной совместимостью с v7.
 --  v9 :
 --   - Добавлены константы значений поля RESULT для ответов FSM.
+--  v10 :
+--   - В общий пакет перенесены коды поля ERROR_CODE для ответов FSM.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -174,7 +176,24 @@ package Onfi_Pkg is
   -- Response WORD0: OPCODE[7:0], ID[23:8], LENGTH[33:24], ERROR_CODE[41:34], RSV[63:42].
   -- Response WORD1 (normal/FSM): RESULT[7:0], NAND_SR[15:8], FIRST_MASK[23:16], LAST_MASK[31:24], RSV[63:32].
   --
-  -- Values of RESULT in normal and FSM error responses; distinct from ERROR_CODE.
+  -- ERROR_CODE in WORD0 of responses produced by FSM.
+  constant SUCCESS_C         : byte_t := x"00";
+  constant PHY_TIMEOUT_C     : byte_t := x"82";
+  constant NAND_FAIL_C       : byte_t := x"83";
+  constant PHY_CONTRACT_C    : byte_t := x"84";
+  constant NAND_NOT_RDY_C    : byte_t := x"85";
+  constant NEED_RESET_C      : byte_t := x"86";
+  constant NEED_RESTART_C    : byte_t := x"87";
+  constant NO_OPEN_PAGE_C    : byte_t := x"88";
+  constant REQUEST_RSV_C     : byte_t := x"89";
+  constant REQUEST_ADDR_C    : byte_t := x"8A";
+  constant REQUEST_LEN_C     : byte_t := x"8B";
+  constant REQUEST_DATA_C    : byte_t := x"8C";
+  constant REQUEST_DDR_C     : byte_t := x"8D";
+  constant HDR_OUT_TIMEOUT_C : byte_t := x"8F";
+  constant NO_OPEN_PROGRAM_C : byte_t := x"90";
+
+  -- RESULT in WORD1 of normal and FSM error responses.
   constant RESULT_FSM_SUCCESS_C   : byte_t := x"00";
   constant RESULT_FSM_ERROR_C : byte_t := x"03";
   --
