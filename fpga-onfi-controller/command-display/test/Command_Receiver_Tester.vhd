@@ -32,16 +32,14 @@ architecture sim of Command_Receiver_Tester is
   constant LOAD_TIMEOUT_C : natural := 16;
 
   type test_case_t is record
-    title     : string(1 to NAME_LEN_C);
-    cmd1      : byte_t;
-    cmd2      : byte_t;
-    cmd2_en   : std_logic;
-    col_cnt   : natural range 0 to 8;
-    row_cnt   : natural range 0 to 8;
-    data_len  : natural range 0 to 768;
-    col_bytes : byte_array_t(0 to 7);
-    row_bytes : byte_array_t(0 to 7);
-    expected  : onfi_command_t;
+    title        : string(1 to NAME_LEN_C);
+    command      : onfi_command_t;
+    col_cnt      : natural range 0 to 8;
+    row_cnt      : natural range 0 to 8;
+    data_len     : natural range 0 to 768;
+    col_bytes    : byte_array_t(0 to 7);
+    row_bytes    : byte_array_t(0 to 7);
+    single_cycle : boolean;
   end record;
 
   type test_case_array_t is array (natural range <>) of test_case_t;
@@ -63,186 +61,158 @@ architecture sim of Command_Receiver_Tester is
   constant TEST_CASES_C : test_case_array_t := (
     -- 00h / 30h: Read, 2-byte column and 3-byte row address.
     (
-      title      => pad_name("read 00/30"),
-      cmd1       => x"00",
-      cmd2       => x"30",
-      cmd2_en    => '1',
-      col_cnt    => 2,
-      row_cnt    => 3,
-      data_len   => 16,
-      col_bytes  => (0 => x"34", 1 => x"12", others => x"00"),
-      row_bytes  => (0 => x"78", 1 => x"56", 2 => x"9A", others => x"00"),
-      expected   => ONFI_READ
+      title        => pad_name("read 00/30"),
+      col_cnt      => 2,
+      row_cnt      => 3,
+      data_len     => 16,
+      col_bytes    => (0 => x"34", 1 => x"12", others => x"00"),
+      row_bytes    => (0 => x"78", 1 => x"56", 2 => x"9A", others => x"00"),
+      command      => ONFI_READ,
+      single_cycle => false
     ),
     -- 05h / E0h: Change Read Column, column address only.
     (
-      title      => pad_name("change read column"),
-      cmd1       => x"05",
-      cmd2       => x"E0",
-      cmd2_en    => '1',
-      col_cnt    => 2,
-      row_cnt    => 0,
-      data_len   => 0,
-      col_bytes  => (0 => x"0F", 1 => x"00", others => x"00"),
-      row_bytes  => (others => x"00"),
-      expected   => ONFI_CHANGE_READ_COLUMN
+      title        => pad_name("change read column"),
+      col_cnt      => 2,
+      row_cnt      => 0,
+      data_len     => 0,
+      col_bytes    => (0 => x"0F", 1 => x"00", others => x"00"),
+      row_bytes    => (others => x"00"),
+      command      => ONFI_CHANGE_READ_COLUMN,
+      single_cycle => false
     ),
     -- 60h / D0h: Block Erase, row address only.
     (
-      title      => pad_name("block erase"),
-      cmd1       => x"60",
-      cmd2       => x"D0",
-      cmd2_en    => '1',
-      col_cnt    => 0,
-      row_cnt    => 3,
-      data_len   => 0,
-      col_bytes  => (others => x"00"),
-      row_bytes  => (0 => x"AB", 1 => x"CD", 2 => x"EF", others => x"00"),
-      expected   => ONFI_BLOCK_ERASE
+      title        => pad_name("block erase"),
+      col_cnt      => 0,
+      row_cnt      => 3,
+      data_len     => 0,
+      col_bytes    => (others => x"00"),
+      row_bytes    => (0 => x"AB", 1 => x"CD", 2 => x"EF", others => x"00"),
+      command      => ONFI_BLOCK_ERASE,
+      single_cycle => false
     ),
     -- 70h: Read Status, no address.
     (
-      title      => pad_name("read status"),
-      cmd1       => x"70",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 0,
-      row_cnt    => 0,
-      data_len   => 1,
-      col_bytes  => (others => x"00"),
-      row_bytes  => (others => x"00"),
-      expected   => ONFI_READ_STATUS
+      title        => pad_name("read status"),
+      col_cnt      => 0,
+      row_cnt      => 0,
+      data_len     => 1,
+      col_bytes    => (others => x"00"),
+      row_bytes    => (others => x"00"),
+      command      => ONFI_READ_STATUS,
+      single_cycle => false
     ),
     -- 80h / 10h: Page Program.
     (
-      title      => pad_name("page program"),
-      cmd1       => x"80",
-      cmd2       => x"10",
-      cmd2_en    => '1',
-      col_cnt    => 2,
-      row_cnt    => 3,
-      data_len   => 8,
-      col_bytes  => (0 => x"22", 1 => x"11", others => x"00"),
-      row_bytes  => (0 => x"44", 1 => x"33", 2 => x"99", others => x"00"),
-      expected   => ONFI_PAGE_PROGRAM
+      title        => pad_name("page program"),
+      col_cnt      => 2,
+      row_cnt      => 3,
+      data_len     => 8,
+      col_bytes    => (0 => x"22", 1 => x"11", others => x"00"),
+      row_bytes    => (0 => x"44", 1 => x"33", 2 => x"99", others => x"00"),
+      command      => ONFI_PAGE_PROGRAM,
+      single_cycle => false
     ),
     -- 85h: Change Write Column, column address only.
     (
-      title      => pad_name("change write column"),
-      cmd1       => x"85",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 2,
-      row_cnt    => 0,
-      data_len   => 0,
-      col_bytes  => (0 => x"08", 1 => x"00", others => x"00"),
-      row_bytes  => (others => x"00"),
-      expected   => ONFI_CHANGE_WRITE_COLUMN
+      title        => pad_name("change write column"),
+      col_cnt      => 2,
+      row_cnt      => 0,
+      data_len     => 0,
+      col_bytes    => (0 => x"08", 1 => x"00", others => x"00"),
+      row_bytes    => (others => x"00"),
+      command      => ONFI_CHANGE_WRITE_COLUMN,
+      single_cycle => false
     ),
     -- 90h: Read ID, one address byte 00h.
     (
-      title      => pad_name("read id"),
-      cmd1       => x"90",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 1,
-      row_cnt    => 0,
-      data_len   => 4,
-      col_bytes  => (0 => x"00", others => x"00"),
-      row_bytes  => (others => x"00"),
-      expected   => ONFI_READ_ID
+      title        => pad_name("read id"),
+      col_cnt      => 1,
+      row_cnt      => 0,
+      data_len     => 4,
+      col_bytes    => (0 => x"00", others => x"00"),
+      row_bytes    => (others => x"00"),
+      command      => ONFI_READ_ID,
+      single_cycle => false
     ),
     -- ECh: Read Parameter Page, no address.
     (
-      title      => pad_name("read parameter page"),
-      cmd1       => x"EC",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 0,
-      row_cnt    => 0,
-      data_len   => 256,
-      col_bytes  => (others => x"00"),
-      row_bytes  => (others => x"00"),
-      expected   => ONFI_READ_PARAMETER_PAGE
+      title        => pad_name("read parameter page"),
+      col_cnt      => 0,
+      row_cnt      => 0,
+      data_len     => 256,
+      col_bytes    => (others => x"00"),
+      row_bytes    => (others => x"00"),
+      command      => ONFI_READ_PARAMETER_PAGE,
+      single_cycle => false
     ),
     -- FFh: Reset, no address.
     (
-      title      => pad_name("reset"),
-      cmd1       => x"FF",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 0,
-      row_cnt    => 0,
-      data_len   => 0,
-      col_bytes  => (others => x"00"),
-      row_bytes  => (others => x"00"),
-      expected   => ONFI_RESET
+      title        => pad_name("reset"),
+      col_cnt      => 0,
+      row_cnt      => 0,
+      data_len     => 0,
+      col_bytes    => (others => x"00"),
+      row_bytes    => (others => x"00"),
+      command      => ONFI_RESET,
+      single_cycle => false
     ),
     -- EFh: Set Features, FA is the column.
     (
-      title      => pad_name("set features"),
-      cmd1       => x"EF",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 1,
-      row_cnt    => 0,
-      data_len   => 4,
-      col_bytes  => (0 => x"01", others => x"00"),
-      row_bytes  => (others => x"00"),
-      expected   => ONFI_SET_FEATURES
+      title        => pad_name("set features"),
+      col_cnt      => 1,
+      row_cnt      => 0,
+      data_len     => 4,
+      col_bytes    => (0 => x"01", others => x"00"),
+      row_bytes    => (others => x"00"),
+      command      => ONFI_SET_FEATURES,
+      single_cycle => false
     ),
     -- EEh: Get Features, FA is the column.
     (
-      title      => pad_name("get features"),
-      cmd1       => x"EE",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 1,
-      row_cnt    => 0,
-      data_len   => 4,
-      col_bytes  => (0 => x"01", others => x"00"),
-      row_bytes  => (others => x"00"),
-      expected   => ONFI_GET_FEATURES
+      title        => pad_name("get features"),
+      col_cnt      => 1,
+      row_cnt      => 0,
+      data_len     => 4,
+      col_bytes    => (0 => x"01", others => x"00"),
+      row_bytes    => (others => x"00"),
+      command      => ONFI_GET_FEATURES,
+      single_cycle => false
     ),
     -- 00h with CMD2_EN = 0: only the first command cycle is encoded.
     (
-      title      => pad_name("read single-cycle"),
-      cmd1       => x"00",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 1,
-      row_cnt    => 1,
-      data_len   => 8,
-      col_bytes  => (0 => x"7E", others => x"00"),
-      row_bytes  => (0 => x"2B", others => x"00"),
-      expected   => ONFI_READ
+      title        => pad_name("read single-cycle"),
+      col_cnt      => 1,
+      row_cnt      => 1,
+      data_len     => 8,
+      col_bytes    => (0 => x"7E", others => x"00"),
+      row_bytes    => (0 => x"2B", others => x"00"),
+      command      => ONFI_READ,
+      single_cycle => true
     ),
     -- Full 8-byte address field: 4 column bytes followed by 4 row bytes.
     (
-      title      => pad_name("address 8 bytes"),
-      cmd1       => x"00",
-      cmd2       => x"30",
-      cmd2_en    => '1',
-      col_cnt    => 4,
-      row_cnt    => 4,
-      data_len   => 0,
-      col_bytes  => (0 => x"01", 1 => x"02", 2 => x"03", 3 => x"04",
-                     others => x"00"),
-      row_bytes  => (0 => x"05", 1 => x"06", 2 => x"07", 3 => x"08",
-                     others => x"00"),
-      expected   => ONFI_READ
+      title        => pad_name("address 8 bytes"),
+      col_cnt      => 4,
+      row_cnt      => 4,
+      data_len     => 0,
+      col_bytes    => (0 => x"01", 1 => x"02", 2 => x"03", 3 => x"04",
+                      others => x"00"),
+      row_bytes    => (0 => x"05", 1 => x"06", 2 => x"07", 3 => x"08",
+                      others => x"00"),
+      command      => ONFI_READ,
+      single_cycle => false
     ),
     (
-      title      => pad_name("bad command"),
-      cmd1       => x"62",
-      cmd2       => x"00",
-      cmd2_en    => '0',
-      col_cnt    => 1,
-      row_cnt    => 1,
-      data_len   => 0,
-      col_bytes  => (0 => x"11", others => x"00"),
-      row_bytes  => (0 => x"55", others => x"00"),
-      expected   => ONFI_ERROR
+      title        => pad_name("bad command"),
+      col_cnt      => 1,
+      row_cnt      => 1,
+      data_len     => 0,
+      col_bytes    => (0 => x"11", others => x"00"),
+      row_bytes    => (0 => x"55", others => x"00"),
+      command      => ONFI_ERROR,
+      single_cycle => false
     )
   );
 
@@ -279,13 +249,27 @@ architecture sim of Command_Receiver_Tester is
   function make_header (
     constant tc : in test_case_t
   ) return fsm_header_in_t is
-    variable header_v : fsm_header_in_t := vector_to_fsm_header_in((others => '0'));
-    variable addr_v   : std_logic_vector(63 downto 0) := (others => '0');
+    variable header_v  : fsm_header_in_t := vector_to_fsm_header_in((others => '0'));
+    variable addr_v    : std_logic_vector(63 downto 0) := (others => '0');
+    variable opcodes_v : nand_opcodes_t;
   begin
-    header_v.id       := x"1234";
-    header_v.cmd1     := tc.cmd1;
-    header_v.cmd2     := tc.cmd2;
-    header_v.cmd2_en  := tc.cmd2_en;
+    header_v.id := x"1234";
+
+    if (tc.command = ONFI_ERROR) then
+      -- Invalid opcode: there is no command_to_opcodes entry for this case.
+      header_v.cmd1    := x"62";
+      header_v.cmd2    := x"00";
+      header_v.cmd2_en := '0';
+    else
+      opcodes_v        := command_to_opcodes(tc.command);
+      header_v.cmd1    := opcodes_v.cmd1;
+      header_v.cmd2    := opcodes_v.cmd2;
+      header_v.cmd2_en := opcodes_v.cmd2_en;
+      if tc.single_cycle then
+        header_v.cmd2_en := '0';
+      end if;
+    end if;
+
     header_v.col_cnt  := conv_std_logic_vector(tc.col_cnt, 4);
     header_v.row_cnt  := conv_std_logic_vector(tc.row_cnt, 4);
     header_v.data_len := conv_std_logic_vector(tc.data_len, 16);
@@ -311,8 +295,8 @@ architecture sim of Command_Receiver_Tester is
     constant EXP_COL_C : std_logic_vector(15 downto 0) := expected_col(tc);
     constant EXP_ROW_C : std_logic_vector(15 downto 0) := expected_row(tc);
   begin
-    assert (cmd = tc.expected)
-      report tc.title & ": expected command " & onfi_command_t'image(tc.expected) &
+    assert (cmd = tc.command)
+      report tc.title & ": expected command " & onfi_command_t'image(tc.command) &
              ", got " & onfi_command_t'image(cmd)
       severity failure;
     assert (col = EXP_COL_C)
