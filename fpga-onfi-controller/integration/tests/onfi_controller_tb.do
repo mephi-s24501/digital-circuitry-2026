@@ -101,4 +101,4 @@ add wave -group PHY \
     sim:/onfi_controller_tb/u_onfi_controller/u_phy/rb_timeout_s \
     sim:/onfi_controller_tb/u_onfi_controller/u_phy/rb_wait_inst/state_r
 
-run -all
+run 50ms
