@@ -26,7 +26,7 @@ package onfi_fsm_pkg is
   -- Начальное значение записи; => связывает имя поля с его значением.
   constant EMPTY_REQUEST_C : request_t := (
     opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => (others => '0'),
-    odd_column => '0', validation_error => SUCCESS_C
+    odd_column => '0', validation_error => FSM_RESULT_SUCCESS_C
   );
 
   -- Здесь объявлены интерфейсы функций; их реализация находится в package body.
