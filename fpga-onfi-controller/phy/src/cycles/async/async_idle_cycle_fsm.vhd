@@ -37,7 +37,7 @@ architecture rtl of AsyncIdleCycleFsm is
   );
   signal state_r : fsm_t;
 
-  signal timer_count_r : std_logic_vector(13 downto 0) := (others => '0');
+  signal timer_count_r : std_logic_vector(13 downto 0);
   signal done_flag_r  : std_logic;
 
   signal timer_done_cmb_s : std_logic;

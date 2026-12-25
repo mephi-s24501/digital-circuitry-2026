@@ -47,15 +47,6 @@ architecture rtl of AsyncDoutCycleFsm is
   constant C_RE_HIGH_CYCLES_C : positive :=
     max_natural(T_REH_CYCLES_C, T_RC_CYCLES_C - T_RP_CYCLES_C);
 
-  constant C_BUS_IDLE_C : onfi_bus_async_t := (
-    cle    => '0',
-    ale    => '0',
-    we_n   => '1',
-    re_n   => '1',
-    dq_out => (others => '0'),
-    dq_oe  => '0'
-  );
-
   type fsm_t is (
     IDLE_STATE,
     RE_LOW_STATE,
@@ -64,12 +55,12 @@ architecture rtl of AsyncDoutCycleFsm is
   );
   signal state_r : fsm_t;
 
-  signal bytes_left_count_r : std_logic_vector(15 downto 0) := (others => '0');
-  signal bytes_done_count_r : std_logic_vector(15 downto 0) := (others => '0');
-  signal timer_count_r             : std_logic_vector(7 downto 0) := (others => '0');
-  signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
+  signal bytes_left_count_r : std_logic_vector(15 downto 0);
+  signal bytes_done_count_r : std_logic_vector(15 downto 0);
+  signal timer_count_r             : std_logic_vector(7 downto 0);
+  signal timer_count_value_r : std_logic_vector(7 downto 0);
   signal done_flag_r       : std_logic;
-  signal bus_r        : onfi_bus_async_t;
+  signal re_n_r         : std_logic;
 
   signal rd_byte_data_r  : byte_t;
   signal rd_byte_valid_flag_r : std_logic;
@@ -106,7 +97,12 @@ begin
   bytes_done_o <= bytes_done_count_r;
   rd_byte_data_o    <= rd_byte_data_r;
   rd_byte_valid_o   <= rd_byte_valid_flag_r;
-  bus_o        <= bus_r;
+  bus_o.cle    <= '0';
+  bus_o.ale    <= '0';
+  bus_o.we_n   <= '1';
+  bus_o.re_n   <= re_n_r;
+  bus_o.dq_out <= (others => '0');
+  bus_o.dq_oe  <= '0';
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
@@ -261,18 +257,13 @@ begin
   bus_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bus_r <= C_BUS_IDLE_C;
+      re_n_r <= '1';
     elsif rising_edge(clk_i) then
-      bus_r.cle    <= '0';
-      bus_r.ale    <= '0';
-      bus_r.we_n   <= '1';
       if (state_r = RE_LOW_STATE) then
-        bus_r.re_n <= '0';
+        re_n_r <= '0';
       else
-        bus_r.re_n <= '1';
+        re_n_r <= '1';
       end if;
-      bus_r.dq_out <= (others => '0');
-      bus_r.dq_oe  <= '0';
     end if;
   end process bus_clock;
 

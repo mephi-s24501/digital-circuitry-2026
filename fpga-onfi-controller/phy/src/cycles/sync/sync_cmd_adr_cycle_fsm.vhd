@@ -34,18 +34,6 @@ end entity;
 
 architecture rtl of SyncCmdAdrCycleFsm is
 
-  constant C_BUS_IDLE_C : onfi_bus_sync_t := (
-    cle       => '0',
-    ale       => '0',
-    wr        => '1',
-    dq_out_h  => x"FF",
-    dq_out_l  => x"FF",
-    dq_oe     => '0',
-    dqs_out_h => '0',
-    dqs_out_l => '0',
-    dqs_oe    => '0'
-  );
-
   type fsm_t is (
     IDLE_STATE,
     LOAD_STATE,
@@ -56,10 +44,14 @@ architecture rtl of SyncCmdAdrCycleFsm is
   signal state_r : fsm_t;
 
   signal byte_r       : byte_t;
-  signal bytes_left_count_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_left_count_r : std_logic_vector(15 downto 0);
   signal wr_byte_ready_s   : std_logic;
   signal done_flag_r       : std_logic;
-  signal bus_r        : onfi_bus_sync_t;
+  signal bus_cle_r      : std_logic;
+  signal bus_ale_r      : std_logic;
+  signal bus_dq_out_h_r : byte_t;
+  signal bus_dq_out_l_r : byte_t;
+  signal bus_dq_oe_r    : std_logic;
 
   signal wr_byte_fire_cmb_s  : std_logic;
   signal zero_len_cmb_s : std_logic;
@@ -72,7 +64,15 @@ begin
 
   wr_byte_ready_o <= wr_byte_ready_s;
   done_o     <= done_flag_r;
-  bus_o      <= bus_r;
+  bus_o.cle       <= bus_cle_r;
+  bus_o.ale       <= bus_ale_r;
+  bus_o.wr        <= '1';
+  bus_o.dq_out_h  <= bus_dq_out_h_r;
+  bus_o.dq_out_l  <= bus_dq_out_l_r;
+  bus_o.dq_oe     <= bus_dq_oe_r;
+  bus_o.dqs_out_h <= '0';
+  bus_o.dqs_out_l <= '0';
+  bus_o.dqs_oe    <= '0';
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
@@ -159,21 +159,40 @@ begin
   bus_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bus_r <= C_BUS_IDLE_C;
+      bus_cle_r      <= '0';
+      bus_ale_r      <= '0';
+      bus_dq_out_h_r <= x"FF";
+      bus_dq_out_l_r <= x"FF";
+      bus_dq_oe_r    <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = DRIVE_STATE) then
-        bus_r.cle       <= cle_i;
-        bus_r.ale       <= ale_i;
-        bus_r.wr        <= '1';
-        -- DQS не используется в командных/адресных циклах (ONFI §4.1.1).
-        bus_r.dqs_out_h <= '0';
-        bus_r.dqs_out_l <= '0';
-        bus_r.dqs_oe    <= '0';
-        bus_r.dq_out_h  <= byte_r;
-        bus_r.dq_out_l  <= byte_r;
-        bus_r.dq_oe     <= '1';
+        bus_cle_r <= cle_i;
       else
-        bus_r <= C_BUS_IDLE_C;
+        bus_cle_r <= '0';
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_ale_r <= ale_i;
+      else
+        bus_ale_r <= '0';
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_dq_out_h_r <= byte_r;
+      else
+        bus_dq_out_h_r <= x"FF";
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_dq_out_l_r <= byte_r;
+      else
+        bus_dq_out_l_r <= x"FF";
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_dq_oe_r <= '1';
+      else
+        bus_dq_oe_r <= '0';
       end if;
     end if;
   end process bus_clock;

@@ -12,9 +12,7 @@ entity OnfiPhy is
   generic (
     -- Переопределяется только в тестах, чтобы сократить ожидание таймаута
     -- R/B#; в интеграции используется RB_TIMEOUT_CYCLES_C.
-    RB_TIMEOUT_CYCLES_G : positive := RB_TIMEOUT_CYCLES_C;
-    -- Предел длины чтения задаётся интеграцией по ёмкости RDATA.
-    MAX_READ_BYTES_G    : positive := 4096
+    RB_TIMEOUT_CYCLES_G : positive := RB_TIMEOUT_CYCLES_C
   );
   port (
     clk_logic_i    : in  std_logic;
@@ -49,18 +47,15 @@ end entity;
 
 architecture rtl of OnfiPhy is
 
-  signal reset_sync_sr_r   : std_logic_vector(1 downto 0) := (others => '0');
-  signal core_reset_n_s : std_logic;
-
   signal clk_en_s        : std_logic;
 
-  signal hdr_out_wr_data_s : std_logic_vector(63 downto 0) := (others => '0');
+  signal hdr_out_wr_data_s : std_logic_vector(63 downto 0);
   signal hdr_out_wr_en_s   : std_logic;
-  signal rdata_wr_data_s   : std_logic_vector(63 downto 0) := (others => '0');
+  signal rdata_wr_data_s   : std_logic_vector(63 downto 0);
   signal rdata_wr_en_s     : std_logic;
 
   signal payload_start_s : std_logic;
-  signal payload_count_s : std_logic_vector(16 downto 0) := (others => '0');
+  signal payload_count_s : std_logic_vector(16 downto 0);
   signal reader_data0_s         : byte_t;
   signal reader_data1_s         : byte_t;
   signal reader_byte_valid_s    : std_logic;
@@ -81,7 +76,7 @@ architecture rtl of OnfiPhy is
   signal wr_flush_s      : std_logic;
   signal wr_flush_ack_s  : std_logic;
   signal wr_clear_s      : std_logic;
-  signal wr_bytes_written_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal wr_bytes_written_s : std_logic_vector(15 downto 0);
 
   signal cycle_req_s       : onfi_cycle_req_t;
   signal cycle_req_async_s : onfi_cycle_req_t;
@@ -131,17 +126,6 @@ architecture rtl of OnfiPhy is
 begin
 
   -- Ширина слов внешних FIFO фиксирована (64 бита).
-
-  -- Reset release synchronized to clk_logic.
-  reset_sync : process (clk_logic_i, rst_ni)
-  begin
-    if rst_ni = '0' then
-      reset_sync_sr_r <= (others => '0');
-    elsif rising_edge(clk_logic_i) then
-      reset_sync_sr_r <= reset_sync_sr_r(0) & '1';
-    end if;
-  end process reset_sync;
-  core_reset_n_s <= reset_sync_sr_r(1);
 
   hdr_out_wr_data_o <= hdr_out_wr_data_s;
   hdr_out_wr_en_o   <= hdr_out_wr_en_s;
@@ -203,7 +187,7 @@ begin
     generic map (WIDTH_G => 64)
     port map (
       clk_i        => clk_logic_i,
-      rst_ni       => core_reset_n_s,
+      rst_ni       => rst_ni,
       start_i      => payload_start_s,
       byte_count_i => payload_count_s,
       fifo_data_i  => payload_in_rd_data_i,
@@ -221,7 +205,7 @@ begin
     generic map (WIDTH_G => 64)
     port map (
       clk_i           => clk_logic_i,
-      rst_ni          => core_reset_n_s,
+      rst_ni          => rst_ni,
       data0_i         => wr_data0_s,
       data1_i         => wr_data1_s,
       byte_valid_i    => wr_byte_valid_s,
@@ -240,7 +224,7 @@ begin
   cycle_async_inst : entity work.CycleAsync
     port map (
       clk_i      => clk_logic_i,
-      rst_ni     => core_reset_n_s,
+      rst_ni     => rst_ni,
       req_i      => cycle_req_async_s,
       rsp_o      => cycle_rsp_async_s,
       bus_o      => bus_async_s,
@@ -256,7 +240,7 @@ begin
   cycle_sync_inst : entity work.CycleSync
     port map (
       clk_i      => clk_logic_i,
-      rst_ni     => core_reset_n_s,
+      rst_ni     => rst_ni,
       req_i      => cycle_req_sync_s,
       rsp_o      => cycle_rsp_sync_s,
       bus_o      => bus_sync_s,
@@ -282,7 +266,7 @@ begin
   mode_ctrl_inst : entity work.ModeCtrl
     port map (
       clk_i            => clk_logic_i,
-      rst_ni           => core_reset_n_s,
+      rst_ni           => rst_ni,
       mode_req_i       => mode_req_s,
       mode_req_valid_i => mode_req_valid_s,
       mode_ss_o        => mode_ss_s,
@@ -298,7 +282,7 @@ begin
     )
     port map (
       clk_i     => clk_logic_i,
-      rst_ni    => core_reset_n_s,
+      rst_ni    => rst_ni,
       arm_i     => rb_arm_s,
       start_i   => rb_start_s,
       rb_n_i    => rb_n_buf_s,
@@ -308,12 +292,9 @@ begin
     );
 
   fsm_inst : entity work.PhyFsm
-    generic map (
-      MAX_READ_BYTES_G => MAX_READ_BYTES_G
-    )
     port map (
       clk_i  => clk_logic_i,
-      rst_ni => core_reset_n_s,
+      rst_ni => rst_ni,
 
       hdr_in_data_i  => hdr_in_rd_data_i,
       hdr_in_empty_i => hdr_in_empty_s,
@@ -352,7 +333,7 @@ begin
     port map (
       clk_logic_i    => clk_logic_i,
       clk_logic_90_i => clk_logic_90_i,
-      rst_ni         => core_reset_n_s,
+      rst_ni         => rst_ni,
       clk_en_i       => clk_en_s,
       mode_ss_i      => mode_ss_s,
       ce_n_i        => ce_n_s,

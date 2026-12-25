@@ -41,15 +41,6 @@ architecture rtl of AsyncCmdCycleFsm is
     max_natural(T_WH_CYCLES_C, max_natural(T_CLH_CYCLES_C,
       max_natural(T_ALH_CYCLES_C, T_DH_CYCLES_C)));
 
-  constant C_BUS_IDLE_C : onfi_bus_async_t := (
-    cle    => '0',
-    ale    => '0',
-    we_n   => '1',
-    re_n   => '1',
-    dq_out => (others => '0'),
-    dq_oe  => '0'
-  );
-
   type fsm_t is (
     IDLE_STATE,
     LOAD_STATE,
@@ -61,11 +52,14 @@ architecture rtl of AsyncCmdCycleFsm is
   signal state_r : fsm_t;
 
   signal cmd_byte_r : byte_t;
-  signal timer_count_r             : std_logic_vector(7 downto 0) := (others => '0');
-  signal timer_count_value_r : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_count_r             : std_logic_vector(7 downto 0);
+  signal timer_count_value_r : std_logic_vector(7 downto 0);
   signal wr_byte_ready_flag_r : std_logic;
   signal done_flag_r     : std_logic;
-  signal bus_r      : onfi_bus_async_t;
+  signal bus_cle_r      : std_logic;
+  signal bus_we_n_r     : std_logic;
+  signal bus_dq_out_r   : byte_t;
+  signal bus_dq_oe_r    : std_logic;
 
   signal wr_byte_fire_cmb_s    : std_logic;
   signal timer_done_cmb_s : std_logic;
@@ -92,7 +86,12 @@ begin
   -- Выходы.
   wr_byte_ready_o <= wr_byte_ready_flag_r;
   done_o     <= done_flag_r;
-  bus_o      <= bus_r;
+  bus_o.cle    <= bus_cle_r;
+  bus_o.ale    <= '0';
+  bus_o.we_n   <= bus_we_n_r;
+  bus_o.re_n   <= '1';
+  bus_o.dq_out <= bus_dq_out_r;
+  bus_o.dq_oe  <= bus_dq_oe_r;
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
@@ -218,28 +217,46 @@ begin
   bus_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bus_r <= C_BUS_IDLE_C;
+      bus_cle_r    <= '0';
+      bus_we_n_r   <= '1';
+      bus_dq_out_r <= (others => '0');
+      bus_dq_oe_r  <= '0';
     elsif rising_edge(clk_i) then
       if ((state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
           state_r = SETUP_STATE or
           state_r = ACTIVE_STATE or
           state_r = HOLD_STATE) then
-        bus_r.cle  <= '1';
-        bus_r.ale  <= '0';
-        if (state_r = ACTIVE_STATE) then
-          bus_r.we_n <= '0';
-        else
-          bus_r.we_n <= '1';
-        end if;
-        bus_r.re_n <= '1';
-        if (state_r = LOAD_STATE) then
-          bus_r.dq_out <= wr_byte_data_i;
-        else
-          bus_r.dq_out <= cmd_byte_r;
-        end if;
-        bus_r.dq_oe <= '1';
+        bus_cle_r <= '1';
       else
-        bus_r <= C_BUS_IDLE_C;
+        bus_cle_r <= '0';
+      end if;
+
+      if (state_r = ACTIVE_STATE) then
+        bus_we_n_r <= '0';
+      else
+        bus_we_n_r <= '1';
+      end if;
+
+      if ((state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
+          state_r = SETUP_STATE or
+          state_r = ACTIVE_STATE or
+          state_r = HOLD_STATE) then
+        if (state_r = LOAD_STATE) then
+          bus_dq_out_r <= wr_byte_data_i;
+        else
+          bus_dq_out_r <= cmd_byte_r;
+        end if;
+      else
+        bus_dq_out_r <= (others => '0');
+      end if;
+
+      if ((state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
+          state_r = SETUP_STATE or
+          state_r = ACTIVE_STATE or
+          state_r = HOLD_STATE) then
+        bus_dq_oe_r <= '1';
+      else
+        bus_dq_oe_r <= '0';
       end if;
     end if;
   end process bus_clock;

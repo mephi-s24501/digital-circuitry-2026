@@ -47,10 +47,10 @@ architecture rtl of CycleAsync is
   signal state_r : fsm_t;
 
   signal cycle_kind_r       : onfi_cycle_t;
-  signal cycle_len_r        : std_logic_vector(15 downto 0) := (others => '0');
-  signal cycle_delay_ns_r   : std_logic_vector(15 downto 0) := (others => '0');
+  signal cycle_len_r        : std_logic_vector(15 downto 0);
+  signal cycle_delay_ns_r   : std_logic_vector(15 downto 0);
   signal error_flag_r      : std_logic;
-  signal bytes_done_count_r : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_done_count_r : std_logic_vector(15 downto 0);
   signal done_flag_r       : std_logic;
 
   -- Start-импульсы подавтоматов.
@@ -80,7 +80,7 @@ architecture rtl of CycleAsync is
   signal rd_byte_data_dout_s  : byte_t;
   signal rd_byte_valid_dout_s : std_logic;
   signal error_dout_s    : std_logic;
-  signal bytes_dout_s    : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_dout_s    : std_logic_vector(15 downto 0);
 
   signal sub_done_cmb_s    : std_logic;
   signal active_cmd_cmb_s  : std_logic;

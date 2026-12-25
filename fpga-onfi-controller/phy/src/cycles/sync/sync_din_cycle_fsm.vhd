@@ -43,18 +43,6 @@ architecture rtl of SyncDinCycleFsm is
   -- OnfiIo, а tWPST >= 1.5 tCK должен удерживать DQS низким уже после неё.
   constant POST_CYCLES_C : positive := T_WPST_PERIODS_C + 1;
 
-  constant C_BUS_IDLE_C : onfi_bus_sync_t := (
-    cle       => '0',
-    ale       => '0',
-    wr        => '1',
-    dq_out_h  => x"FF",
-    dq_out_l  => x"FF",
-    dq_oe     => '0',
-    dqs_out_h => '0',
-    dqs_out_l => '0',
-    dqs_oe    => '0'
-  );
-
   type fsm_t is (
     IDLE_STATE,
     WAIT_STATE,
@@ -67,14 +55,19 @@ architecture rtl of SyncDinCycleFsm is
 
   signal dq_out_h_r : byte_t;
   signal dq_out_l_r : byte_t;
-  signal bus_r      : onfi_bus_sync_t;
+  signal bus_cle_r      : std_logic;
+  signal bus_ale_r      : std_logic;
+  signal bus_dq_out_h_r : byte_t;
+  signal bus_dq_out_l_r : byte_t;
+  signal bus_dq_oe_r    : std_logic;
+  signal bus_dqs_out_h_r : std_logic;
+  signal bus_dqs_oe_r   : std_logic;
 
-  signal bytes_left_count_r       : std_logic_vector(15 downto 0) := (others => '0');
+  signal bytes_left_count_r       : std_logic_vector(15 downto 0);
   signal last_cycle_flag_r       : std_logic;
   signal done_flag_r             : std_logic;
   signal error_flag_r            : std_logic;
-  signal post_count_r       : std_logic_vector(3 downto 0) := (others => '0');
-  signal post_count_value_r : std_logic_vector(3 downto 0) := (others => '0');
+  signal post_count_r       : std_logic_vector(3 downto 0);
 
   signal source_ready_s : std_logic;
   signal pick_pair_s    : std_logic;
@@ -124,7 +117,15 @@ begin
   pair_ready_o <= pair_ready_s;
   done_o       <= done_flag_r;
   error_o      <= error_flag_r;
-  bus_o        <= bus_r;
+  bus_o.cle       <= bus_cle_r;
+  bus_o.ale       <= bus_ale_r;
+  bus_o.wr        <= '1';
+  bus_o.dq_out_h  <= bus_dq_out_h_r;
+  bus_o.dq_out_l  <= bus_dq_out_l_r;
+  bus_o.dq_oe     <= bus_dq_oe_r;
+  bus_o.dqs_out_h <= bus_dqs_out_h_r;
+  bus_o.dqs_out_l <= '0';
+  bus_o.dqs_oe    <= bus_dqs_oe_r;
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
@@ -217,19 +218,16 @@ begin
   post_timer_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      post_count_r       <= (others => '0');
-      post_count_value_r <= (others => '0');
+      post_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
       if (post_count_r = 0) then
         if (data_finish_s = '1') then
-          post_count_r <= post_count_value_r;
+          post_count_r <= conv_std_logic_vector(POST_CYCLES_C - 1,
+                                                post_count_r'length);
         end if;
       else
         post_count_r <= post_count_r - 1;
       end if;
-
-      post_count_value_r <= conv_std_logic_vector(POST_CYCLES_C - 1,
-                                                  post_count_value_r'length);
     end if;
   end process post_timer_clock;
 
@@ -259,29 +257,55 @@ begin
   bus_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bus_r <= C_BUS_IDLE_C;
+      bus_cle_r       <= '0';
+      bus_ale_r       <= '0';
+      bus_dq_out_h_r  <= x"FF";
+      bus_dq_out_l_r  <= x"FF";
+      bus_dq_oe_r     <= '0';
+      bus_dqs_out_h_r <= '0';
+      bus_dqs_oe_r    <= '0';
     elsif rising_edge(clk_i) then
-      -- По умолчанию — idle; ниже переопределяются только нужные поля.
-      bus_r <= C_BUS_IDLE_C;
+      if (state_r = START_STATE or state_r = DATA_STATE) then
+        bus_cle_r <= '1';
+      else
+        bus_cle_r <= '0';
+      end if;
 
-      if (state_r = WAIT_STATE or state_r = POST_STATE) then
-        -- Преамбула/постамбула: DQS низкий, DQ не управляется.
-        bus_r.dqs_oe <= '1';
-      elsif (state_r = START_STATE) then
-        -- Опережающий такт: CLE/ALE раньше данных на один NAND-период,
-        -- чтобы первый фронт DQS пришёлся на tDQSS.
-        bus_r.cle    <= '1';
-        bus_r.ale    <= '1';
-        bus_r.dqs_oe <= '1';
-      elsif (state_r = DATA_STATE) then
-        bus_r.cle       <= '1';
-        bus_r.ale       <= '1';
-        bus_r.dq_out_h  <= dq_out_h_r;
-        bus_r.dq_out_l  <= dq_out_l_r;
-        bus_r.dq_oe     <= '1';
-        bus_r.dqs_out_h <= '1';
-        bus_r.dqs_out_l <= '0';
-        bus_r.dqs_oe    <= '1';
+      if (state_r = START_STATE or state_r = DATA_STATE) then
+        bus_ale_r <= '1';
+      else
+        bus_ale_r <= '0';
+      end if;
+
+      if (state_r = DATA_STATE) then
+        bus_dq_out_h_r <= dq_out_h_r;
+      else
+        bus_dq_out_h_r <= x"FF";
+      end if;
+
+      if (state_r = DATA_STATE) then
+        bus_dq_out_l_r <= dq_out_l_r;
+      else
+        bus_dq_out_l_r <= x"FF";
+      end if;
+
+      if (state_r = DATA_STATE) then
+        bus_dq_oe_r <= '1';
+      else
+        bus_dq_oe_r <= '0';
+      end if;
+
+      if (state_r = DATA_STATE) then
+        bus_dqs_out_h_r <= '1';
+      else
+        bus_dqs_out_h_r <= '0';
+      end if;
+
+      if (state_r = WAIT_STATE or state_r = START_STATE or
+          state_r = DATA_STATE or state_r = POST_STATE) then
+        bus_dqs_oe_r <= '1';
+      else
+        bus_dqs_oe_r <= '0';
       end if;
     end if;
   end process bus_clock;

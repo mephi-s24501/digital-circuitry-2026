@@ -46,16 +46,16 @@ architecture rtl of PayloadWriter is
   signal state_r : writer_state_t;
 
   -- буфер слова и счётчики принятых байтов
-  signal word_buffer_r                : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal last_written_word_r          : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal word_byte_count_r            : word_byte_count_t := (others => '0');
-  signal transaction_bytes_accepted_count_r : std_logic_vector(bytes_written_o'range) := (others => '0');
+  signal word_buffer_r                : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal last_written_word_r          : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal word_byte_count_r            : word_byte_count_t;
+  signal transaction_bytes_accepted_count_r : std_logic_vector(bytes_written_o'range);
 
   -- сигналы следующего состояния слова
-  signal base_buffer_s     : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal base_count_s      : word_byte_count_t := (others => '0');
-  signal word_buffer_next_s : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal word_count_next_s : word_byte_count_t := (others => '0');
+  signal base_buffer_s     : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal base_count_s      : word_byte_count_t;
+  signal word_buffer_next_s : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal word_count_next_s : word_byte_count_t;
 
   -- признаки запроса выгрузки готовности и записи слова
   signal previous_flush_flag_r  : std_logic;
