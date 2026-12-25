@@ -227,25 +227,36 @@ begin
           state_r = ACTIVE_STATE or
           state_r = HOLD_STATE) then
         bus_cle_r <= '1';
+      else
+        bus_cle_r <= '0';
+      end if;
 
-        if (state_r = ACTIVE_STATE) then
-          bus_we_n_r <= '0';
-        else
-          bus_we_n_r <= '1';
-        end if;
+      if (state_r = ACTIVE_STATE) then
+        bus_we_n_r <= '0';
+      else
+        bus_we_n_r <= '1';
+      end if;
 
+      if ((state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
+          state_r = SETUP_STATE or
+          state_r = ACTIVE_STATE or
+          state_r = HOLD_STATE) then
         if (state_r = LOAD_STATE) then
           bus_dq_out_r <= wr_byte_data_i;
         else
           bus_dq_out_r <= cmd_byte_r;
         end if;
+      else
+        bus_dq_out_r <= (others => '0');
+      end if;
 
+      if ((state_r = LOAD_STATE and wr_byte_fire_cmb_s = '1') or
+          state_r = SETUP_STATE or
+          state_r = ACTIVE_STATE or
+          state_r = HOLD_STATE) then
         bus_dq_oe_r <= '1';
       else
-        bus_cle_r    <= '0';
-        bus_we_n_r   <= '1';
-        bus_dq_out_r <= (others => '0');
-        bus_dq_oe_r  <= '0';
+        bus_dq_oe_r <= '0';
       end if;
     end if;
   end process bus_clock;

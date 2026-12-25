@@ -100,15 +100,21 @@ begin
       ale_sync_r   <= '0';
       wr_sync_r    <= '1';
       dq_oe_sync_r <= '0';
-      dqs_sync_h_r <= '0';
-      dqs_sync_l_r <= '0';
+      dqs_sync_h_r <= '1';
+      dqs_sync_l_r <= '1';
     elsif rising_edge(clk_logic_i) then
       cle_sync_r   <= bus_sync_i.cle;
       ale_sync_r   <= bus_sync_i.ale;
       wr_sync_r    <= bus_sync_i.wr;
       dq_oe_sync_r <= bus_sync_i.dq_oe;
-      dqs_sync_h_r <= bus_sync_i.dqs_out_h;
-      dqs_sync_l_r <= bus_sync_i.dqs_out_l;
+
+      if (mode_ss_i = '0') then
+        dqs_sync_h_r <= '1';
+        dqs_sync_l_r <= '1';
+      else
+        dqs_sync_h_r <= bus_sync_i.dqs_out_h;
+        dqs_sync_l_r <= bus_sync_i.dqs_out_l;
+      end if;
     end if;
   end process sync_ctrl_clock;
 
@@ -147,8 +153,8 @@ begin
   dq_in_l_o <= dq_dataout_l_s;
 
   -- DQS: async удерживается в '1'; sync — DDR-паттерн на clk_logic_90.
-  dqs_datain_h_s <= '1' when mode_ss_i = '0' else dqs_sync_h_r;
-  dqs_datain_l_s <= '1' when mode_ss_i = '0' else dqs_sync_l_r;
+  dqs_datain_h_s <= dqs_sync_h_r;
+  dqs_datain_l_s <= dqs_sync_l_r;
   dqs_oe_s       <= '1' when mode_ss_i = '0' else bus_sync_i.dqs_oe;
 
   dqs_bidir_inst : entity work.ALTDDIO_BIDIR_IP_1

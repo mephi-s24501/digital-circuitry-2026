@@ -166,17 +166,33 @@ begin
       bus_dq_oe_r    <= '0';
     elsif rising_edge(clk_i) then
       if (state_r = DRIVE_STATE) then
-        bus_cle_r      <= cle_i;
-        bus_ale_r      <= ale_i;
-        bus_dq_out_h_r <= byte_r;
-        bus_dq_out_l_r <= byte_r;
-        bus_dq_oe_r    <= '1';
+        bus_cle_r <= cle_i;
       else
-        bus_cle_r      <= '0';
-        bus_ale_r      <= '0';
+        bus_cle_r <= '0';
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_ale_r <= ale_i;
+      else
+        bus_ale_r <= '0';
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_dq_out_h_r <= byte_r;
+      else
         bus_dq_out_h_r <= x"FF";
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_dq_out_l_r <= byte_r;
+      else
         bus_dq_out_l_r <= x"FF";
-        bus_dq_oe_r    <= '0';
+      end if;
+
+      if (state_r = DRIVE_STATE) then
+        bus_dq_oe_r <= '1';
+      else
+        bus_dq_oe_r <= '0';
       end if;
     end if;
   end process bus_clock;
