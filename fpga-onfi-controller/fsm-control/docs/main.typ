@@ -197,6 +197,31 @@ Change Read Column использует страницу, оставленную
 
 Коды в таблице соответствуют #text(font: "Consolas", size: 0.85em)[command\_to\_internal\_id] в #text(font: "Consolas", size: 0.85em)[Onfi\_Pkg.vhd], включая добавленный идентификатор Read Status #text(font: "Consolas", size: 0.85em)[70h]. Page Program завершает последовательность командой NAND #text(font: "Consolas", size: 0.85em)[10h] в той же транзакции. Для Change Write Column `85h` нужна отдельная последовательность открытия программирования, передачи фрагментов и подтверждения. Интерфейс проекта пока задаёт только завершённый Page Program. Поэтому FSM должна распознавать `85h`, проверять параметры и вычитывать всю нагрузку с ошибкой. Для допустимых параметров код ошибки `FSM_ERR_NO_OPEN_PROGRAM_C`. Команда `85h` при этом не отправляется.
 
+#block(width: 100%, breakable: false)[
+  #set par(first-line-indent: 0pt, leading: 0.4em, justify: false)
+  #set text(size: 11pt)
+  #align(center)[*Код `OPCODE` и имя команды в пакете `Onfi_Pkg.vhd`*]
+  #align(center)[
+    #table(
+      columns: (27mm, 75mm),
+      inset: (x: 5pt, y: 3pt),
+      align: (center, left),
+      table.header([*`OPCODE`*], [*Имя команды в VHDL*]),
+      [`00h`], [`ONFI_READ`],
+      [`05h`], [`ONFI_CHANGE_READ_COLUMN`],
+      [`60h`], [`ONFI_BLOCK_ERASE`],
+      [`70h`], [`ONFI_READ_STATUS`],
+      [`80h`], [`ONFI_PAGE_PROGRAM`],
+      [`85h`], [`ONFI_CHANGE_WRITE_COLUMN`],
+      [`90h`], [`ONFI_READ_ID`],
+      [`ECh`], [`ONFI_READ_PARAMETER_PAGE`],
+      [`EEh`], [`ONFI_GET_FEATURES`],
+      [`EFh`], [`ONFI_SET_FEATURES`],
+      [`FFh`], [`ONFI_RESET`],
+    )
+  ]
+]
+
 === Асинхронный и source-synchronous режимы
 
 При общем сбросе FSM и PHY переходят в асинхронный timing mode 0. Готовность NAND в этом режиме подтверждает стартовый Reset, описанный в разделе «Сброс». В рабочем режиме этап обмена обновляет режим по успешному #text(font: "Consolas", size: 0.85em)[HDR\_OUT]: Set Features с #text(font: "Consolas", size: 0.85em)[FA = 01h] и данными #text(font: "Consolas", size: 0.85em)[15h 00h 00h 00h] подтверждает переход в source-synchronous timing mode 5, Reset подтверждает возврат в асинхронный timing mode 0. Таймаут и ошибка контракта включают обычное восстановление. Режим проверяется при выдаче запроса в PHY после завершения предыдущей команды, в том числе для запросов, подготовленных параллельно с переходом.
@@ -566,7 +591,7 @@ table.header(
 [Адрес вне диапазона, недопустимый селектор или адрес не выровнен на начало блока для Erase],
 [#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_LEN\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Bh]],
-[Недопустимая длина, в том числе превышение общего предела или выход за конец страницы],
+[Недопустимая длина запроса],
 [#text(font: "Consolas", size: 0.8em)[FSM\_ERR\_REQUEST\_DATA\_C]],
 [#text(font: "Consolas", size: 0.85em)[8Ch]],
 [Недопустимые байты данных Set Features],

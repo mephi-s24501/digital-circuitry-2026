@@ -119,6 +119,22 @@ Change Read Column использует страницу, оставленную
 
 Коды в таблице соответствуют `command_to_internal_id` в `Onfi_Pkg.vhd`, включая добавленный идентификатор Read Status `70h`. Page Program завершает последовательность командой NAND `10h` в той же транзакции. Для Change Write Column `85h` нужна отдельная последовательность открытия программирования, передачи фрагментов и подтверждения. Интерфейс проекта пока задаёт только завершённый Page Program. Поэтому FSM должна распознавать `85h`, проверять параметры и вычитывать всю нагрузку с ошибкой. Для допустимых параметров код ошибки `FSM_ERR_NO_OPEN_PROGRAM_C`. Команда `85h` при этом не отправляется.
 
+**Код `OPCODE` и имя команды в пакете `Onfi_Pkg.vhd`**
+
+| `OPCODE` | Имя команды в VHDL |
+| :---: | --- |
+| `00h` | `ONFI_READ` |
+| `05h` | `ONFI_CHANGE_READ_COLUMN` |
+| `60h` | `ONFI_BLOCK_ERASE` |
+| `70h` | `ONFI_READ_STATUS` |
+| `80h` | `ONFI_PAGE_PROGRAM` |
+| `85h` | `ONFI_CHANGE_WRITE_COLUMN` |
+| `90h` | `ONFI_READ_ID` |
+| `ECh` | `ONFI_READ_PARAMETER_PAGE` |
+| `EEh` | `ONFI_GET_FEATURES` |
+| `EFh` | `ONFI_SET_FEATURES` |
+| `FFh` | `ONFI_RESET` |
+
 ### Асинхронный и source-synchronous режимы
 
 При общем сбросе FSM и PHY переходят в асинхронный timing mode 0. Готовность NAND в этом режиме подтверждает стартовый Reset, описанный в разделе «Сброс». В рабочем режиме этап обмена обновляет режим по успешному `HDR_OUT`: Set Features с `FA = 01h` и данными `15h 00h 00h 00h` подтверждает переход в source-synchronous timing mode 5, Reset подтверждает возврат в асинхронный timing mode 0. Таймаут и ошибка контракта включают обычное восстановление. Режим проверяется при выдаче запроса в PHY после завершения предыдущей команды, в том числе для запросов, подготовленных параллельно с переходом.
@@ -288,7 +304,7 @@ Block Erase принимает линейный адрес начала блок
 | `FSM_ERR_NO_OPEN_PAGE_C` | `88h` | Для Change Read Column требуется открытая страница после Read |
 | `FSM_ERR_REQUEST_RSV_C` | `89h` | Ненулевое поле `RSV` в запросе |
 | `FSM_ERR_REQUEST_ADDR_C` | `8Ah` | Адрес вне диапазона, недопустимый селектор или адрес не выровнен на начало блока для Erase |
-| `FSM_ERR_REQUEST_LEN_C` | `8Bh` | Недопустимая длина, в том числе превышение общего предела или выход за конец страницы |
+| `FSM_ERR_REQUEST_LEN_C` | `8Bh` | Недопустимая длина запроса |
 | `FSM_ERR_REQUEST_DATA_C` | `8Ch` | Недопустимые байты данных Set Features |
 | `FSM_ERR_REQUEST_DDR_C` | `8Dh` | Нечётный столбец или длина для Read, Page Program или Change Read Column в source-synchronous режиме |
 | `FSM_ERR_REQUEST_OPCODE_C` | `8Eh` | Зарезервирован для протокола; допустимость OPCODE проверяет Slave, FSM этот код не возвращает |
