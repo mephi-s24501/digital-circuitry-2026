@@ -59,7 +59,6 @@ architecture rtl of PayloadReader is
   signal pair_valid_s       : std_logic;
   signal byte_accept_s      : std_logic;
   signal pair_accept_s      : std_logic;
-  signal accept_any_s       : std_logic;
   signal data0_s            : byte_t;
   signal data1_s            : byte_t;
 
@@ -97,7 +96,6 @@ begin
   -- pair_ready имеет приоритет, если вдруг оба ready активны
   pair_accept_s <= pair_valid_s and pair_ready_i;
   byte_accept_s <= byte_valid_s and byte_ready_i and not pair_accept_s;
-  accept_any_s  <= pair_accept_s or byte_accept_s;
 
   -- текущее слово можно заменить следующим после исчерпания байтов
   word_slot_free_s <= '1' when (word_bytes_remaining_count_r = 0) or
