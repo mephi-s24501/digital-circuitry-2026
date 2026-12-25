@@ -1,5 +1,5 @@
-dependency Font_Memory.vhd Font.mif other
-dependency Font_Memory_syn.v Font.mif other
+dependency ip/Font_Memory.vhd Font.mif other
+dependency ip/Font_Memory_syn.v Font.mif other
 
 package=(
     Command_Display_Pkg.vhd
