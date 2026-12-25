@@ -103,7 +103,7 @@ ONFI FSM and Control — модуль управления на основе к�
 ]
 #set par(first-line-indent: (amount: 1.5cm, all: true))
 
-=== Данные записи и условия приёма
+=== Данные записи и условия приёма <request-checks>
 
 *Пакет.* Хост отмечает начало пакета сигналом SOP, конец сигналом EOP. Только для Page Program, Change Write Column и Set Features хост передаёт данные записи после заголовка. `LENGTH` задаёт число байтов, а `words(LENGTH)` определяет число 64-битных слов с округлением вверх.
 
@@ -235,19 +235,17 @@ ONFI FSM and Control — модуль управления на основе к�
   )
 ]
 
-*Смена режима.* FSM обновляет режим после успешного ответа PHY. Для перехода в режим 5 микросхема NAND должна поддерживать NV-DDR 5.
+FSM обновляет режим после успешного ответа PHY.
 
-#fields((0.86fr, 1.31fr, 1.38fr),
-  table.header([*Режим*], [*Когда применяется*], [*Временные ограничения ONFI*]),
-  [0, асинхронный], [После общего сброса или Reset (`FFh`)], [Цикл чтения `tRC` и цикл записи `tWC` не короче 100 нс #link("../../../docs/specifications/onfi_2_0_gold.pdf#page=52")[\[1, с. 47\]].],
-  [5, синхронный (NV‑DDR)], [После Set Features (`EFh`) с адресом `01h` и данными `15h 00h 00h 00h`], [Средний период тактового сигнала `tCK(avg)` не менее 10 нс #link("../../../docs/specifications/onfi_4_0_gold.pdf#page=142")[\[2, с. 136\]].],
+#fields((1fr, 1.65fr),
+  table.header([*Режим проекта*], [*Условие перехода*]),
+  [0, асинхронный], [Общий сброс или Reset (`FFh`) #link("https://raw.githubusercontent.com/mephi-s24501/digital-circuitry-2026/b38544b42c696151c5a8ef93f8b3fdc8ff9c53c7/docs/specifications/onfi_2_0_gold.pdf#page=136")[\[1, с. 131\]]],
+  [5, синхронный], [Set Features (`EFh`), адрес `01h`, данные `15h 00h 00h 00h`],
 )
 
 *Проверка в режиме 5.* Перед выдачей запроса в PHY FSM проверяет чётность `LENGTH` и смещения. Для Read и Page Program смещение задаёт `COLUMN`, для Change Read Column его задаёт `ADDRESS`. При нечётной длине или смещении FSM возвращает `FSM_ERR_REQUEST_DDR_C` без обращения к PHY.
 
 *Маски записи.* В обоих режимах `FIRST_MASK` действует на первый байт данных, а `LAST_MASK` на последний. Нулевой бит маски обнуляет соответствующий бит данных. При `LENGTH = 1` обе маски действуют на один байт.
-
-*Маски ответа.* Значение `FFh` в обеих масках сохраняет все биты данных.
 
 #pagebreak(weak: true)
 == Параметры и преобразование адреса
@@ -282,7 +280,7 @@ ONFI FSM and Control — модуль управления на основе к�
 
 *Кодирование длины.* Коды `LENGTH` от 1 до 1023 равны числу байтов. Код `0` означает 1024 байта для операций с данными и 0 байтов для Reset, Block Erase и ответов без данных. В формулах `LENGTH` обозначает длину в байтах.
 
-*Структура каждой копии Parameter Page* (256 байт) #link("../../../docs/specifications/onfi_2_0_gold.pdf#page=110")[\[1, с. 105\]]
+*Структура каждой копии Parameter Page* (256 байт) #link("https://raw.githubusercontent.com/mephi-s24501/digital-circuitry-2026/b38544b42c696151c5a8ef93f8b3fdc8ff9c53c7/docs/specifications/onfi_2_0_gold.pdf#page=110")[\[1, с. 105\]]
 
 #fields((1.6fr, 1fr),
   table.header([*Байты 0–253*], [*Байты 254–255*]),
@@ -293,29 +291,29 @@ ONFI FSM and Control — модуль управления на основе к�
 
 FSM читает числа с младшего байта и сохраняет размер страницы в байтах, число страниц в блоке, блоков в LUN и адресных циклов COLUMN и ROW. Используется LUN 0.
 
-FSM принимает только степени двойки для размера страницы (512…65536 байтов) и числа страниц в блоке (от 32), даже если ONFI допускает иные значения. Число блоков и число LUN положительны. Для COLUMN и ROW отводится по 1–4 байта. Адрес должен помещаться в заданное число циклов и в 48 бит. При фиксированной геометрии FSM также проверяет размер страницы, число страниц в блоке и вместимость адреса.
+FSM принимает только степени двойки для размера страницы (512…65536 байтов) и числа страниц в блоке (от 32), даже если ONFI допускает иные значения. Число блоков и число LUN положительны. Для COLUMN и ROW отводится по 1–4 байта. Адрес должен помещаться в заданное число циклов. При 48-битной адресации размер основной области LUN не превышает $2^48$ байт. При фиксированной геометрии FSM также проверяет размер страницы, число страниц в блоке и вместимость адреса.
 
 === Преобразование линейного адреса в адрес NAND
 
-Для Read, Page Program и Block Erase поле #text(font: "Consolas", size: 0.85em)[ADDRESS] задаёт байтовое смещение от начала основной области LUN. FSM преобразует его в номер страницы #text(font: "Consolas", size: 0.85em)[ROW] и смещение байта внутри страницы #text(font: "Consolas", size: 0.85em)[COLUMN]:
+FSM делит линейный адрес `ADDRESS` на размер страницы в байтах. Частное задаёт номер страницы `ROW`, остаток задаёт смещение `COLUMN`. Условия допустимости адреса и длины приведены в разделе #ref(<request-checks>, supplement: none).
 
-#block(width: 100%, breakable: true)[
-#set text(size: 8pt)
-```text
-ROW    = ADDRESS div PAGE_DATA_BYTES
-COLUMN = ADDRESS mod PAGE_DATA_BYTES
-```
-]
+#fields((1.36fr, 1.63fr, 1.82fr),
+  table.header([*Команда*], [*Поле `ADDRESS`*], [*Байты `ADDR` в порядке передачи*]),
+  [Read, Page Program], [Смещение от начала основной области LUN], [`COLUMN`, затем `ROW`],
+  [Block Erase], [Адрес начала блока], [Только `ROW` первой страницы блока],
+  [Change Read Column], [Смещение в открытой странице], [Только `COLUMN`],
+  [Read ID, Set Features, Get Features], [Селектор], [Один байт селектора],
+)
 
-Для Read и Page Program FSM записывает в поле #text(font: "Consolas", size: 0.85em)[ADDR] #text(font: "Consolas", size: 0.85em)[COL\_CYCLES] байтов #text(font: "Consolas", size: 0.85em)[COLUMN], затем #text(font: "Consolas", size: 0.85em)[ROW\_CYCLES] байтов #text(font: "Consolas", size: 0.85em)[ROW]. В каждом поле первым идёт младший байт: например, при двух байтах #text(font: "Consolas", size: 0.85em)[COLUMN] и трёх байтах #text(font: "Consolas", size: 0.85em)[ROW] порядок такой: #text(font: "Consolas", size: 0.85em)[COLUMN\[7:0\]], #text(font: "Consolas", size: 0.85em)[COLUMN\[15:8\]], #text(font: "Consolas", size: 0.85em)[ROW\[7:0\]], #text(font: "Consolas", size: 0.85em)[ROW\[15:8\]], #text(font: "Consolas", size: 0.85em)[ROW\[23:16\]]. Первый байт занимает #text(font: "Consolas", size: 0.85em)[\[7:0\]] поля #text(font: "Consolas", size: 0.85em)[ADDR]. Данные Page Program передаются отдельно в #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN].
+Число байтов `COLUMN` и `ROW` задают `COL_CYCLES` и `ROW_CYCLES` соответственно. Каждое поле начинается с младшего байта. Первый байт адреса занимает биты `ADDR[7:0]`.
 
-Block Erase принимает линейный адрес начала блока. FSM вычисляет для него #text(font: "Consolas", size: 0.85em)[ROW] первой страницы блока и передаёт только байты #text(font: "Consolas", size: 0.85em)[ROW], начиная с младшего; #text(font: "Consolas", size: 0.85em)[COLUMN] не передаётся. Для Change Read Column поле #text(font: "Consolas", size: 0.85em)[ADDRESS] уже задаёт смещение в открытой странице: FSM передаёт его как #text(font: "Consolas", size: 0.85em)[COLUMN] без #text(font: "Consolas", size: 0.85em)[ROW]. Адреса Read ID и Features являются селекторами, а не линейными адресами памяти.
+*#link(<page-program>)[Пример Page Program].* При размере страницы 2048 байт адресу `00012345h` соответствуют `COLUMN = 0345h` и `ROW = 000024h`. Данные записи передаются отдельно в `PAYLOAD_IN`.
 
-Пример преобразования и упаковки Page Program приведён в разделе #ref(<page-program>, supplement: none).
-
-Для Read, Page Program и Block Erase FSM допускает только адреса основной области LUN. Для Read и Page Program она проверяет #text(font: "Consolas", size: 0.85em)[1 \<= LENGTH] и #text(font: "Consolas", size: 0.85em)[LENGTH \<= PAGE\_DATA\_BYTES - (ADDRESS mod PAGE\_DATA\_BYTES)]. Для Block Erase FSM проверяет, что #text(font: "Consolas", size: 0.85em)[ADDRESS] кратен #text(font: "Consolas", size: 0.85em)[PAGE\_DATA\_BYTES \* PAGES\_PER\_BLOCK]. Для Change Read Column FSM проверяет #text(font: "Consolas", size: 0.85em)[ADDRESS \< PAGE\_DATA\_BYTES] и #text(font: "Consolas", size: 0.85em)[1 \<= LENGTH \<= PAGE\_DATA\_BYTES - ADDRESS]. Общий предел нагрузки равен #text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G].
-
-При настройке проекта диапазоны #text(font: "Consolas", size: 0.85em)[column] и #text(font: "Consolas", size: 0.85em)[row] должны целиком помещаться в указанные адресные циклы. Линейный адрес занимает 48 бит; допустимый диапазон определяется геометрией NAND, полученной из Parameter Page. Текущая реализация контроллера поддерживает размер основной области LUN не более 2\*\*48 байт.
+#fields((1.5fr, 1fr, 1fr, 1fr, 1fr, 1fr),
+  table.header([*Биты `ADDR`*], [*`[7:0]`*], [*`[15:8]`*], [*`[23:16]`*], [*`[31:24]`*], [*`[39:32]`*]),
+  [Поле], [`COLUMN`], [`COLUMN`], [`ROW`], [`ROW`], [`ROW`],
+  [Значение], [`45h`], [`03h`], [`24h`], [`00h`], [`00h`],
+)
 
 == Интерфейс ONFI PHY
 
@@ -360,6 +358,7 @@ Block Erase принимает линейный адрес начала блок
 ]
 #set par(first-line-indent: (amount: 1.5cm, all: true))
 
+#block(breakable: false)[
 #set par(first-line-indent: 0pt)
 #text(size: 9pt)[
 #table(columns: (1.55fr, 0.65fr, 0.65fr, 0.9fr, 0.9fr, 0.9fr, 1fr, 1.45fr,), inset: 4pt,
@@ -455,9 +454,10 @@ table.header(
 [—],
 )
 ]
+]
 #set par(first-line-indent: (amount: 1.5cm, all: true))
 
-Для многоразрядных COLUMN и ROW младший байт идёт первым. В поле #text(font: "Consolas", size: 0.85em)[ADDR] помещается до восьми адресных байтов, остальные байты поля равны нулю. В #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] идут только данные записи. В последнем слове используются младшие байты, старшие заполняются нулями. PHY сам выдаёт команды и обрабатывает Repeat Bytes. Для Read Parameter Page (`ECh`) FSM задаёт #text(font: "Consolas", size: 0.85em)[COL\_CNT = 0] и #text(font: "Consolas", size: 0.85em)[ROW\_CNT = 0] и оставляет #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] пустым. PHY передаёт команду в NAND, выполняет адресный цикл с байтом #text(font: "Consolas", size: 0.85em)[00h] по рисунку 49 #link("../../../docs/specifications/onfi_2_0_gold.pdf#page=98")[\[1, с. 93\]] и ждёт готовности NAND.
+Для многоразрядных COLUMN и ROW младший байт идёт первым. В поле #text(font: "Consolas", size: 0.85em)[ADDR] помещается до восьми адресных байтов, остальные байты поля равны нулю. В #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] идут только данные записи. В последнем слове используются младшие байты, старшие заполняются нулями. PHY сам выдаёт команды и обрабатывает Repeat Bytes. Для Read Parameter Page (`ECh`) FSM задаёт #text(font: "Consolas", size: 0.85em)[COL\_CNT = 0] и #text(font: "Consolas", size: 0.85em)[ROW\_CNT = 0] и оставляет #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] пустым. PHY передаёт команду в NAND, выполняет адресный цикл с байтом #text(font: "Consolas", size: 0.85em)[00h] по рисунку 49 #link("https://raw.githubusercontent.com/mephi-s24501/digital-circuitry-2026/b38544b42c696151c5a8ef93f8b3fdc8ff9c53c7/docs/specifications/onfi_2_0_gold.pdf#page=98")[\[1, с. 93\]] и ждёт готовности NAND.
 
 === Выходной дескриптор и данные
 
@@ -869,5 +869,4 @@ table.header([FIFO], [Слово], [Содержимое]),
 
 == Список использованных источников
 
-+ #link("../../../docs/specifications/onfi_2_0_gold.pdf")[Open NAND Flash Interface Specification. Rev. 2.0]. [Б. м.] : ONFI Workgroup, 2008. 174 с.
-+ #link("../../../docs/specifications/onfi_4_0_gold.pdf")[Open NAND Flash Interface Specification. Rev. 4.0]. [Б. м.] : ONFI Workgroup, 2014. 315 с.
++ #link("https://raw.githubusercontent.com/mephi-s24501/digital-circuitry-2026/b38544b42c696151c5a8ef93f8b3fdc8ff9c53c7/docs/specifications/onfi_2_0_gold.pdf")[Open NAND Flash Interface Specification. Rev. 2.0]. [Б. м.] : ONFI Workgroup, 2008. 174 с.
