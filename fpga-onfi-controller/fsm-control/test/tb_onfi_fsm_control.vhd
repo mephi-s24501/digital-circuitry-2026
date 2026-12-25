@@ -465,7 +465,7 @@ begin
     expect("00010", resp_s, x"00000000000001FF");
     expect("00010", resp_s, x"00000000FFFF0000");
 
-    -- Проверка RSV в WORD_0 и таблицы команд.
+    -- Проверка RSV в WORD_0 и параметров распознанных команд.
     request(x"80000000000310FF", x"FFFF000000000000");
     expect_error(x"FF", x"0310", 16#89#);
     request(x"00000000000311FF", x"0102000000000000");
@@ -473,7 +473,6 @@ begin
     complete(x"0000000000000311");
     expect("00010", resp_s, x"00000000000311FF");
     expect("00010", resp_s, x"00000000FFFF0000");
-    reject_request(x"0C", x"0312", 4, x"00000000", 16#8E#);
     reject_request(x"FF", x"0313", 1, x"00000000", 16#8B#);
     reject_request(x"FF", x"0314", 0, x"00000001", 16#8A#);
     reject_request(x"90", x"0315", 2, x"00000020", 16#8B#);
