@@ -1,18 +1,18 @@
 # -------------------------------------------------------------------------- #
 #
 # Copyright (C) 2025  Altera Corporation. All rights reserved.
-# Your use of Altera Corporation's design tools, logic functions 
-# and other software and tools, and any partner logic 
-# functions, and any output files from any of the foregoing 
-# (including device programming or simulation files), and any 
-# associated documentation or information are expressly subject 
-# to the terms and conditions of the Altera Program License 
+# Your use of Altera Corporation's design tools, logic functions
+# and other software and tools, and any partner logic
+# functions, and any output files from any of the foregoing
+# (including device programming or simulation files), and any
+# associated documentation or information are expressly subject
+# to the terms and conditions of the Altera Program License
 # Subscription Agreement, the Altera Quartus Prime License Agreement,
 # the Altera IP License Agreement, or other applicable license
 # agreement, including, without limitation, that your use is for
 # the sole purpose of programming logic devices manufactured by
 # Altera and sold by Altera or its authorized distributors.  Please
-# refer to the Altera Software License Subscription Agreements 
+# refer to the Altera Software License Subscription Agreements
 # on the Quartus Prime software download page.
 #
 # -------------------------------------------------------------------------- #
@@ -42,7 +42,7 @@ set_global_assignment -name DEVICE 10CL025YU256C8G
 set_global_assignment -name TOP_LEVEL_ENTITY OnfiPhy
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1STD.0
 set_global_assignment -name PROJECT_CREATION_TIME_DATE "20:24:08  декабря 08, 2026"
-set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
+set_global_assignment -name LAST_QUARTUS_VERSION "20.1.1 Lite Edition"
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
 set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
@@ -87,5 +87,11 @@ set_global_assignment -name VHDL_FILE src/fsm/rb_wait.vhd
 set_global_assignment -name VHDL_FILE src/fsm/phy_fsm.vhd
 set_global_assignment -name VHDL_FILE src/onfi_phy.vhd
 set_global_assignment -name SDC_FILE onfi_phy.sdc
+
+
+set_instance_assignment -name VIRTUAL_PIN ON -to hdr_in_*
+set_instance_assignment -name VIRTUAL_PIN ON -to payload_in_*
+set_instance_assignment -name VIRTUAL_PIN ON -to hdr_out_*
+set_instance_assignment -name VIRTUAL_PIN ON -to rdata_*
 
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
