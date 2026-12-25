@@ -104,35 +104,35 @@ architecture rtl of PhyFsm is
   signal mode_resume_state_r  : fsm_t;
 
   -- захваченный заголовок и параметры текущей транзакции
-  signal raw_header_r               : std_logic_vector(127 downto 0) := (others => '0');
+  signal raw_header_r               : std_logic_vector(127 downto 0);
   signal header_r                   : fsm_header_in_t;
   signal command_r                  : onfi_command_t;
   signal read_operation_flag_r           : std_logic;
   signal repeat_bytes_flag_r             : std_logic;
   signal insert_parameter_address_flag_r : std_logic;
-  signal address_byte_count_r       : address_byte_count_t := (others => '0');
-  signal data_byte_count_r          : data_byte_count_t := (others => '0');
-  signal payload_byte_count_r       : payload_byte_count_t := (others => '0');
+  signal address_byte_count_r       : address_byte_count_t;
+  signal data_byte_count_r          : data_byte_count_t;
+  signal payload_byte_count_r       : payload_byte_count_t;
 
   -- статус завершения и фактическая длина ответа
   signal transaction_status_flag_r  : std_logic;
-  signal response_byte_count_r : data_byte_count_t := (others => '0');
+  signal response_byte_count_r : data_byte_count_t;
 
   -- параметры запроса шинного цикла и байт опкода
   signal cycle_kind_r       : onfi_cycle_t;
-  signal cycle_byte_count_r : data_byte_count_t := (others => '0');
+  signal cycle_byte_count_r : data_byte_count_t;
   signal cycle_repeat_r     : std_logic;
-  signal cmd_shift_sr_r        : std_logic_vector(63 downto 0) := (others => '0');
+  signal cmd_shift_sr_r        : std_logic_vector(63 downto 0);
   signal cmd_valid_flag_r        : std_logic;
-  signal cmd_bytes_left_count_r   : std_logic_vector(3 downto 0) := (others => '0');
+  signal cmd_bytes_left_count_r   : std_logic_vector(3 downto 0);
   signal cmd_fire_s         : std_logic;
   signal cmd_clear_s        : std_logic;
-  signal address_load_data_s : std_logic_vector(63 downto 0) := (others => '0');
+  signal address_load_data_s : std_logic_vector(63 downto 0);
   signal cycle_start_sent_flag_r : std_logic;
 
   -- счётчик межоперационной паузы и запрошенный режим nand
-  signal delay_timer_count_r       : std_logic_vector(6 downto 0) := (others => '0');
-  signal delay_timer_count_value_r : std_logic_vector(6 downto 0) := (others => '0');
+  signal delay_timer_count_r       : std_logic_vector(6 downto 0);
+  signal delay_timer_count_value_r : std_logic_vector(6 downto 0);
   signal mode_request_r : onfi_mode_t;
 
   -- результаты разбора заголовка до фиксации в регистрах
@@ -141,9 +141,9 @@ architecture rtl of PhyFsm is
   signal decoded_read_operation_s           : std_logic;
   signal decoded_repeat_bytes_s             : std_logic;
   signal decoded_insert_parameter_address_s : std_logic;
-  signal decoded_address_byte_count_s       : address_byte_count_t := (others => '0');
-  signal decoded_data_byte_count_s          : data_byte_count_t := (others => '0');
-  signal decoded_payload_byte_count_s       : payload_byte_count_t := (others => '0');
+  signal decoded_address_byte_count_s       : address_byte_count_t;
+  signal decoded_data_byte_count_s          : data_byte_count_t;
+  signal decoded_payload_byte_count_s       : payload_byte_count_t;
   signal reset_to_async_s                    : std_logic;
 
   -- условия выбора этапа транзакции и запуска задержек

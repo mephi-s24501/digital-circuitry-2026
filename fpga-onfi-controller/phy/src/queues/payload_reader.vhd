@@ -43,15 +43,15 @@ architecture rtl of PayloadReader is
   signal state_r : reader_state_t;
 
   -- рабочее слово следующее слово и остатки действительных байтов
-  signal word_shift_sr_r                  : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal word_bytes_remaining_count_r        : word_byte_count_t := (others => '0');
-  signal prefetched_word_r             : std_logic_vector(WIDTH_G - 1 downto 0) := (others => '0');
-  signal prefetched_word_byte_count_r  : word_byte_count_t := (others => '0');
-  signal transaction_bytes_remaining_count_r : std_logic_vector(16 downto 0) := (others => '0');
+  signal word_shift_sr_r                  : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal word_bytes_remaining_count_r        : word_byte_count_t;
+  signal prefetched_word_r             : std_logic_vector(WIDTH_G - 1 downto 0);
+  signal prefetched_word_byte_count_r  : word_byte_count_t;
+  signal transaction_bytes_remaining_count_r : std_logic_vector(16 downto 0);
 
   -- условия чтения очереди и передачи очередного байта/пары
-  signal unbuffered_bytes_s : std_logic_vector(16 downto 0) := (others => '0');
-  signal fifo_word_bytes_s  : word_byte_count_t := (others => '0');
+  signal unbuffered_bytes_s : std_logic_vector(16 downto 0);
+  signal fifo_word_bytes_s  : word_byte_count_t;
   signal word_slot_free_s   : std_logic;
   signal fifo_read_s        : std_logic;
   signal byte_valid_s       : std_logic;

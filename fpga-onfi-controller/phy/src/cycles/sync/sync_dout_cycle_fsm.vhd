@@ -48,18 +48,6 @@ architecture rtl of SyncDoutCycleFsm is
   -- Один такт добавлен на регистрацию шины в bus_clock.
   constant DATA_LEAD_CYCLES_C : positive := 6;
 
-  constant C_BUS_IDLE_C : onfi_bus_sync_t := (
-    cle       => '0',
-    ale       => '0',
-    wr        => '1',
-    dq_out_h  => x"FF",
-    dq_out_l  => x"FF",
-    dq_oe     => '0',
-    dqs_out_h => '0',
-    dqs_out_l => '0',
-    dqs_oe    => '0'
-  );
-
   type fsm_t is (
     IDLE_STATE,
     TURN_STATE,
@@ -71,21 +59,23 @@ architecture rtl of SyncDoutCycleFsm is
   );
   signal state_r : fsm_t;
 
-  signal timer_count_r       : std_logic_vector(7 downto 0) := (others => '0');
+  signal timer_count_r       : std_logic_vector(7 downto 0);
   signal timer_count_value_r : std_logic_vector(7 downto 0);
 
   -- Счётчик удержания CLE/ALE в DATA_DRIVE: сколько NAND-фронтов нужно,
   -- чтобы модель/устройство выдало запрошенное число байт.
-  signal drive_count_r       : std_logic_vector(15 downto 0) := (others => '0');
-  signal drive_count_value_r : std_logic_vector(15 downto 0) := (others => '0');
-  signal drive_cycles_cmb_s  : std_logic_vector(15 downto 0) := (others => '0');
+  signal drive_count_r       : std_logic_vector(15 downto 0);
+  signal drive_count_value_r : std_logic_vector(15 downto 0);
+  signal drive_cycles_cmb_s  : std_logic_vector(15 downto 0);
 
   signal done_flag_r        : std_logic;
   signal error_flag_r       : std_logic;
-  signal bytes_done_count_r  : std_logic_vector(15 downto 0) := (others => '0');
-  signal bytes_left_count_r  : std_logic_vector(15 downto 0) := (others => '0');
-  signal bytes_captured_count_r : std_logic_vector(15 downto 0) := (others => '0');
-  signal bus_r         : onfi_bus_sync_t;
+  signal bytes_done_count_r  : std_logic_vector(15 downto 0);
+  signal bytes_left_count_r  : std_logic_vector(15 downto 0);
+  signal bytes_captured_count_r : std_logic_vector(15 downto 0);
+  signal bus_cle_r     : std_logic;
+  signal bus_ale_r     : std_logic;
+  signal bus_wr_r      : std_logic;
 
   -- Выходной регистр и skid-буфер на один beat (пару или байт).
   signal out_valid_flag_r  : std_logic;
@@ -178,7 +168,15 @@ begin
   data1_o      <= out_data1_r;
   byte_valid_o <= out_valid_flag_r and not out_pair_flag_r;
   pair_valid_o <= out_valid_flag_r and out_pair_flag_r;
-  bus_o        <= bus_r;
+  bus_o.cle       <= bus_cle_r;
+  bus_o.ale       <= bus_ale_r;
+  bus_o.wr        <= bus_wr_r;
+  bus_o.dq_out_h  <= x"FF";
+  bus_o.dq_out_l  <= x"FF";
+  bus_o.dq_oe     <= '0';
+  bus_o.dqs_out_h <= '0';
+  bus_o.dqs_out_l <= '0';
+  bus_o.dqs_oe    <= '0';
 
   -- Процесс 1. Регистр состояния автомата.
   fsm : process (clk_i, rst_ni) is
@@ -417,33 +415,28 @@ begin
   bus_clock : process (clk_i, rst_ni) is
   begin
     if (rst_ni = '0') then
-      bus_r <= C_BUS_IDLE_C;
+      bus_cle_r <= '0';
+      bus_ale_r <= '0';
+      bus_wr_r  <= '1';
     elsif rising_edge(clk_i) then
       if (state_r = DATA_DRIVE_STATE) then
-        bus_r.cle <= '1';
+        bus_cle_r <= '1';
       else
-        bus_r.cle <= '0';
+        bus_cle_r <= '0';
       end if;
 
       if (state_r = DATA_DRIVE_STATE) then
-        bus_r.ale <= '1';
+        bus_ale_r <= '1';
       else
-        bus_r.ale <= '0';
+        bus_ale_r <= '0';
       end if;
 
       if (state_r = TURN_STATE or state_r = DATA_DRIVE_STATE or
           state_r = DATA_TAIL_STATE or state_r = END_STATE) then
-        bus_r.wr <= '0';
+        bus_wr_r <= '0';
       else
-        bus_r.wr <= '1';
+        bus_wr_r <= '1';
       end if;
-
-      --bus_r.dq_out_h  <= x"FF";
-      --bus_r.dq_out_l  <= x"FF";
-      --bus_r.dq_oe     <= '0';
-      --bus_r.dqs_out_h <= '0';
-      --bus_r.dqs_out_l <= '0';
-      --bus_r.dqs_oe    <= '0';
     end if;
   end process bus_clock;
 

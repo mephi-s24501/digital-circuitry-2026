@@ -49,13 +49,13 @@ architecture rtl of OnfiPhy is
 
   signal clk_en_s        : std_logic;
 
-  signal hdr_out_wr_data_s : std_logic_vector(63 downto 0) := (others => '0');
+  signal hdr_out_wr_data_s : std_logic_vector(63 downto 0);
   signal hdr_out_wr_en_s   : std_logic;
-  signal rdata_wr_data_s   : std_logic_vector(63 downto 0) := (others => '0');
+  signal rdata_wr_data_s   : std_logic_vector(63 downto 0);
   signal rdata_wr_en_s     : std_logic;
 
   signal payload_start_s : std_logic;
-  signal payload_count_s : std_logic_vector(16 downto 0) := (others => '0');
+  signal payload_count_s : std_logic_vector(16 downto 0);
   signal reader_data0_s         : byte_t;
   signal reader_data1_s         : byte_t;
   signal reader_byte_valid_s    : std_logic;
@@ -76,7 +76,7 @@ architecture rtl of OnfiPhy is
   signal wr_flush_s      : std_logic;
   signal wr_flush_ack_s  : std_logic;
   signal wr_clear_s      : std_logic;
-  signal wr_bytes_written_s : std_logic_vector(15 downto 0) := (others => '0');
+  signal wr_bytes_written_s : std_logic_vector(15 downto 0);
 
   signal cycle_req_s       : onfi_cycle_req_t;
   signal cycle_req_async_s : onfi_cycle_req_t;

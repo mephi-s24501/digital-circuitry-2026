@@ -41,7 +41,7 @@ architecture rtl of RbWait is
   signal rb_sync_r : std_logic;
   signal armed_flag_r : std_logic;
   signal saw_busy_flag_r : std_logic;
-  signal wait_cycles_left_count_r : integer range 0 to TIMEOUT_CYCLES_G := 0;
+  signal wait_cycles_left_count_r : integer range 0 to TIMEOUT_CYCLES_G;
   signal ready_flag_r : std_logic;
   signal timeout_flag_r : std_logic;
 
