@@ -282,7 +282,7 @@ begin
   hdr_in_rd_en_o  <= '1' when (state_r = ST_IDLE and hdr_in_empty_i = '0') else '0';
   payload_start_o <= '1' when (state_r = ST_START_PAYLOAD) else '0';
   payload_count_o <= payload_byte_count_r;
-  cmd_data_o       <= cmd_shift_sr_r(7 downto 0);
+  cmd_data_o       <= cmd_shift_sr_r(7 downto 0); --проход по байтам
   cmd_data_valid_o <= cmd_valid_flag_r;
   cmd_fire_s       <= cmd_valid_flag_r and cmd_data_ready_i;
   cmd_clear_s      <= '1' when (state_r = ST_DECODE_HEADER or
@@ -548,23 +548,33 @@ begin
   -- передаём опкод и байты адреса из хедера через поток cmd_data
   cmd_stream_clock : process (clk_i, rst_ni) is
   begin
+      -- обнуляем регистры потока при сбросе
     if (rst_ni = '0') then
+      --64-битный сдвиговый регистр в младших 8 битах лежит байт который сейчас выставлен на выходе.
       cmd_shift_sr_r      <= (others => '0');
+      --Признак того, что байт на выходе действителен.
       cmd_valid_flag_r      <= '0';
+      --число байтов которые осталось передать включая текущий.
       cmd_bytes_left_count_r <= (others => '0');
     elsif rising_edge(clk_i) then
+
+      -- загружаем команду или адрес в сдвиговый регистр
       if (cmd_clear_s = '0') then
         if (state_r = ST_FIRST_COMMAND) then
           cmd_shift_sr_r <= x"00000000000000" & header_r.cmd1;
         elsif (second_command_selected_s = '1') then
           cmd_shift_sr_r <= x"00000000000000" & header_r.cmd2;
+        --автомат теперь проходится по адресу в хедере и передает его в цикловой автомат
         elsif (state_r = ST_ADDRESS) then
-          cmd_shift_sr_r <= address_load_data_s;
+          cmd_shift_sr_r <= address_load_data_s; --header_r.addr
+                -- после приёма байта выставляем следующий если он есть
         elsif (cmd_fire_s = '1' and cmd_bytes_left_count_r > 1) then
+          --каждый разкогда цикловой автомат принял байт и остались ещё байты регистр сдвигается на 8 бит
           cmd_shift_sr_r <= (7 downto 0 => '0') & cmd_shift_sr_r(63 downto 8);
         end if;
       end if;
 
+    -- выставляем valid при загрузке и снимаем после приёма последнего байта
       if (cmd_clear_s = '1') then
         cmd_valid_flag_r <= '0';
       elsif (state_r = ST_FIRST_COMMAND or
@@ -575,6 +585,7 @@ begin
         cmd_valid_flag_r <= '0';
       end if;
 
+        -- задаём длину команды или адреса и считаем оставшиеся байты
       if (cmd_clear_s = '1') then
         cmd_bytes_left_count_r <= (others => '0');
       elsif (state_r = ST_FIRST_COMMAND or
