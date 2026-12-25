@@ -1,6 +1,7 @@
 library ieee;
   use ieee.std_logic_1164.all;
   use work.Onfi_Pkg.all;
+  use work.onfi_test_pkg.all;
 library nand_sim;
 
 entity onfi_controller_tb is

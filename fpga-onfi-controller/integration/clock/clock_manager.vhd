@@ -9,9 +9,10 @@ entity clock_manager is
     clk_ref_i  : in std_logic; -- 50 MHz
     rst_ext_ni : in std_logic;
 
-    clk_avalon_o : out std_logic; -- 50 MHz
-    clk_fsm_o    : out std_logic; -- 125 MHz
-    clk_phy_o    : out std_logic; -- 100 MHz
+    clk_avalon_o    : out std_logic; -- 50 MHz
+    clk_fsm_o       : out std_logic; -- 125 MHz
+    clk_phy_o       : out std_logic; -- 100 MHz
+    clk_phy_phase_o : out std_logic; -- 100 MHz, +90° phase
 
     rst_core_no : out std_logic
   );
@@ -35,6 +36,7 @@ begin
       c0     => clk_avalon_o,
       c1     => clk_fsm_o,
       c2     => clk_phy_o,
+      c3     => clk_phy_phase_o,
       locked => pll_locked_s
     );
 

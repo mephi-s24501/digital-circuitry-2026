@@ -23,28 +23,10 @@ package onfi_fsm_pkg is
     validation_error : byte_t;
   end record request_t;
 
-  -- Коды результата в заголовке ответа Master.
-  constant SUCCESS_C       : byte_t := x"00";
-  constant HDR_OUT_TIMEOUT_C : byte_t := x"8F";
-  constant PHY_TIMEOUT_C   : byte_t := x"82";
-  constant NAND_FAIL_C     : byte_t := x"83";
-  constant PHY_CONTRACT_C  : byte_t := x"84";
-  constant NAND_NOT_RDY_C  : byte_t := x"85";
-  constant NEED_RESET_C    : byte_t := x"86";
-  constant NEED_RESTART_C  : byte_t := x"87";
-  constant NO_OPEN_PAGE_C  : byte_t := x"88";
-  constant REQUEST_RSV_C   : byte_t := x"89";
-  constant REQUEST_ADDR_C  : byte_t := x"8A";
-  constant REQUEST_LEN_C   : byte_t := x"8B";
-  constant REQUEST_DATA_C  : byte_t := x"8C";
-  constant REQUEST_DDR_C   : byte_t := x"8D";
-  constant REQUEST_OPCODE_C : byte_t := x"8E";
-  constant NO_OPEN_PROGRAM_C : byte_t := x"90";
-
   -- Начальное значение записи; => связывает имя поля с его значением.
   constant EMPTY_REQUEST_C : request_t := (
     opcode => x"00", command => ONFI_EMPTY, id => x"0000", length => (others => '0'),
-    odd_column => '0', validation_error => SUCCESS_C
+    odd_column => '0', validation_error => FSM_RESULT_SUCCESS_C
   );
 
   -- Здесь объявлены интерфейсы функций; их реализация находится в package body.

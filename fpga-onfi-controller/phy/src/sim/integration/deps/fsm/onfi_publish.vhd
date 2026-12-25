@@ -93,7 +93,7 @@ begin
   resp_rdata_data_o <= result_rd_data_i;
 
   -- Ошибка и внутренняя фаза чтения статуса не публикуют нагрузку ответа.
-  response_length_s <= expected_bytes_i when error_code_i = SUCCESS_C and status_phase_i = '0'
+  response_length_s <= expected_bytes_i when error_code_i = FSM_RESULT_SUCCESS_C and status_phase_i = '0'
     else (others => '0');
 
   -- & соединяет биты: добавленный старший ноль сохраняет перенос при увеличении индекса.
@@ -163,11 +163,11 @@ begin
                                result_request_i.id & result_request_i.opcode;
           publish_error_nr <= '0';
           -- /= означает «не равно». Ошибки и успешные ответы идут в разные FIFO.
-          if error_code_i /= SUCCESS_C then
+          if error_code_i /= FSM_RESULT_SUCCESS_C then
             publish_error_nr <= '1';
-            response_word_1_nr <= x"00000000FFFF" & nand_status_i & x"03";
+            response_word_1_nr <= x"00000000FFFF" & nand_status_i & FSM_RESULT_ERROR_C;
           else
-            response_word_1_nr <= x"00000000FFFF" & nand_status_i & x"00";
+            response_word_1_nr <= x"00000000FFFF" & nand_status_i & FSM_RESULT_SUCCESS_C;
           end if;
           -- Запоминаем банк и размер нагрузки; начинаем с нулевого индекса.
           publish_bank_nr <= result_bank_i;
