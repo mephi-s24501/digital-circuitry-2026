@@ -38,7 +38,6 @@ package onfi_fsm_pkg is
   constant REQUEST_LEN_C   : byte_t := x"8B";
   constant REQUEST_DATA_C  : byte_t := x"8C";
   constant REQUEST_DDR_C   : byte_t := x"8D";
-  constant REQUEST_OPCODE_C : byte_t := x"8E";
   constant NO_OPEN_PROGRAM_C : byte_t := x"90";
 
   -- Начальное значение записи; => связывает имя поля с его значением.

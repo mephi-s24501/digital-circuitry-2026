@@ -89,7 +89,7 @@ Slave передаёт FSM заголовок запроса и данные з�
 
 Хост выставляет SOP на первом слове пакета и EOP на последнем. Он передаёт только известные коды операций из таблицы ниже. Для Page Program, Change Write Column и Set Features хост гарантирует ровно #text(font: "Consolas", size: 0.85em)[words(LENGTH)] слов нагрузки, остальные команды передаются без нагрузки. Slave использует эту гарантию при записи в #text(font: "Consolas", size: 0.85em)[REQ\_HDR] и #text(font: "Consolas", size: 0.85em)[REQ\_WDATA]. Граница записи определяется исходным 10-битным полем #text(font: "Consolas", size: 0.85em)[LENGTH], даже если длина недопустима для команды или больше #text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G].
 
-FSM проверяет нули в #text(font: "Consolas", size: 0.85em)[RSV] слова #text(font: "Consolas", size: 0.85em)[WORD\_0], предел #text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G], адрес, длину и их сочетание для каждой команды. Для Set Features FSM сравнивает четыре младших байта нагрузки после применения масок с последовательностью из таблицы. Старшие байты слова игнорируются. Байты Page Program произвольны. FSM также отклоняет неподдерживаемый код, если он всё же поступит без нагрузки.
+FSM проверяет нули в #text(font: "Consolas", size: 0.85em)[RSV] слова #text(font: "Consolas", size: 0.85em)[WORD\_0], предел #text(font: "Consolas", size: 0.85em)[MAX\_DATA\_BYTES\_G], адрес, длину и их сочетание для каждой команды. Для Set Features FSM сравнивает четыре младших байта нагрузки после применения масок с последовательностью из таблицы. Старшие байты слова игнорируются. Байты Page Program произвольны.
 
 Если заголовок записи отклонён, FSM дочитывает все объявленные слова этой записи в #text(font: "Consolas", size: 0.85em)[REQ\_WDATA] без записи в RAM. Для ошибки в данных Set Features слово уже принято, а при отказе по состоянию или режиму нагрузка уже вычитана. Затем FSM передаёт результат по обычному конвейеру. В #text(font: "Consolas", size: 0.85em)[HDR\_IN] и #text(font: "Consolas", size: 0.85em)[PAYLOAD\_IN] отклонённая команда ничего не записывает.
 
@@ -161,6 +161,8 @@ FSM проверяет нули в #text(font: "Consolas", size: 0.85em)[RSV] с
 )
 ]
 #set par(first-line-indent: (amount: 1.5cm, all: true))
+
+Avalon-ST Slave проверяет `OPCODE` по списку команд из таблицы. Для неизвестного кода Slave выдаёт ошибку `02h` через `ERR_FIFO` и пропускает запись заголовка в `REQ_HDR`. Корректный для этого интерфейса запрос к FSM содержит код, проверенный Slave. При прямой подаче в `REQ_HDR` проверка кода становится обязанностью источника запроса.
 
 Change Read Column использует страницу, оставленную открытой последней успешно выполненной командой Read или Change Read Column. FSM проверяет смещение и длину по геометрии. FSM хранит признак открытой страницы, сбрасывает его при сбросе, после выполнения команды другого типа или при ошибке PHY, требующей восстановления. При отсутствии открытой страницы FSM возвращает #text(font: "Consolas", size: 0.85em)[88h] сразу, сохраняя порядок выполнения запросов.
 
@@ -522,8 +524,6 @@ table.header(
 [Недопустимые байты данных Set Features],
 [#text(font: "Consolas", size: 0.85em)[8Dh]],
 [Нечётный столбец или длина для Read, Page Program или Change Read Column в source-synchronous режиме],
-[#text(font: "Consolas", size: 0.85em)[8Eh]],
-[Неподдерживаемый код операции на входе FSM],
 [#text(font: "Consolas", size: 0.85em)[8Fh]],
 [Истекло ожидание заголовка #text(font: "Consolas", size: 0.85em)[HDR\_OUT] от PHY],
 [#text(font: "Consolas", size: 0.85em)[90h]],
