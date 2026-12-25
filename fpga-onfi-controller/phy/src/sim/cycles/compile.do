@@ -5,7 +5,7 @@
 #   `cd {<path/to/build-sim-dir>}`
 #   `set phy {<path/to/fpga-onfi-controller/phy>}`
 #   `set nand {<path/to/extracted-NAND-model>}`
-#   `do {<path/to/phy_io_tb_compile.do>}`
+#   `do {<path/to/cycles/compile.do>}`
 # Используйте прямые слеши (/) в путях на любой ОС.
 # Каталог сборки должен существовать, быть пустым и находиться вне репозитория.
 # В каталоге phy должны находиться src/ и ip/, а общий Onfi_Pkg.vhd — в родительском каталоге.
@@ -84,18 +84,18 @@ vcom -2008 -work work \
 
 # Test-only FIFO model and wrapper (production FIFO IP is instantiated at top level).
 vcom -2008 -work work \
-    $phy/src/sim/queues/async_fifo.vhd \
-    $phy/src/sim/queues/onfi_fifo_if.vhd
+    $phy/src/sim/common/queues/async_fifo.vhd \
+    $phy/src/sim/common/queues/onfi_fifo_if.vhd
 
 # Test-only PLL/clock generator fixture (production PLL IP stays in ip/ for Quartus editing).
 vcom -2008 -work work \
     $phy/ip/ALTPLL_IP.vhd \
-    $phy/src/sim/clk/onfi_clkgen.vhd
+    $phy/src/sim/common/clk/onfi_clkgen.vhd
 
 # Testbench.
 vcom -2008 -work work \
-    $phy/src/sim/cycle_tester.vhd \
-    $phy/src/sim/tb_onfi_cycles.vhd
+    $phy/src/sim/cycles/cycle_tester.vhd \
+    $phy/src/sim/cycles/tb_onfi_cycles.vhd
 
 # Elaborate design.
 vsim -t 1ps -voptargs=+acc \
