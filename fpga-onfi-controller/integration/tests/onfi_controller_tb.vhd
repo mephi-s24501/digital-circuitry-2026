@@ -12,13 +12,13 @@ architecture behavioral of onfi_controller_tb is
   constant CLK_REF_PERIOD_C : time     := 1 sec / CLK_REF_HZ_C; -- 20 ns
 
   -- Clocks and reset.
-  signal clk_ref_s     : std_logic := '0';
-  signal rst_ext_ns    : std_logic := '0';
-  signal clk_avalon_s  : std_logic;
-  signal clk_logic_s   : std_logic;
-  signal clk_onfi_s    : std_logic;
-  signal clk_onfi_90_s : std_logic;
-  signal rst_core_ns   : std_logic;
+  signal clk_ref_s       : std_logic := '0';
+  signal rst_ext_ns      : std_logic := '0';
+  signal clk_avalon_s    : std_logic;
+  signal clk_fsm_s       : std_logic;
+  signal clk_phy_s       : std_logic;
+  signal clk_phy_phase_s : std_logic;
+  signal rst_core_ns     : std_logic;
 
   signal req_s : avlst_bus_t;
   signal rsp_s : avlst_bus_t;
@@ -43,23 +43,26 @@ begin
 
   u_clock_manager : entity work.clock_manager
     port map (
-      clk_ref_i     => clk_ref_s,
-      rst_ext_ni    => rst_ext_ns,
-      clk_avalon_o  => clk_avalon_s,
-      clk_logic_o   => clk_logic_s,
-      clk_onfi_o    => clk_onfi_s,
-      clk_onfi_90_o => clk_onfi_90_s,
-      rst_core_no   => rst_core_ns
+      clk_ref_i       => clk_ref_s,
+      rst_ext_ni      => rst_ext_ns,
+      clk_avalon_o    => clk_avalon_s,
+      clk_fsm_o       => clk_fsm_s,
+      clk_phy_o       => clk_phy_s,
+      clk_phy_phase_o => clk_phy_phase_s,
+      rst_core_no     => rst_core_ns
     );
 
   u_onfi_controller : entity work.onfi_controller
+    generic map (
+      ENABLE_READ_PARAM_PAGE_G => true
+    )
     port map (
       -- Clocks and reset.
-      rst_ni        => rst_core_ns,
-      clk_avalon_i  => clk_avalon_s,
-      clk_logic_i   => clk_logic_s,
-      clk_onfi_i    => clk_onfi_s,
-      clk_onfi_90_i => clk_onfi_90_s,
+      rst_ni          => rst_core_ns,
+      clk_avalon_i    => clk_avalon_s,
+      clk_fsm_i       => clk_fsm_s,
+      clk_phy_i       => clk_phy_s,
+      clk_phy_phase_i => clk_phy_phase_s,
 
       -- Avalon-ST Slave: Requests.
       avlsts_din_i   => req_s.data,

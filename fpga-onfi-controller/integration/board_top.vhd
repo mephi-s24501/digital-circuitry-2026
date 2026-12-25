@@ -81,6 +81,14 @@ begin
     );
 
   u_onfi_controller : entity work.onfi_controller(rtl)
+    generic map (
+      ENABLE_READ_PARAM_PAGE_G => false,
+      PAGE_DATA_BYTES_G        => 2048,
+      PAGES_PER_BLOCK_G        => 64,
+      BLOCKS_PER_LUN_G         => 1024,
+      COL_CYCLES_G             => 2,
+      ROW_CYCLES_G             => 2
+    )
     port map (
       clk_avalon_i    => clk_avalon_s,
       clk_fsm_i       => clk_fsm_s,

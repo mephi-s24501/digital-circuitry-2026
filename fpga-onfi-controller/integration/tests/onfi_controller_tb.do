@@ -5,7 +5,7 @@ set root [file normalize ../..]
 set fsm $root/fsm-control/rtl
 set phy $root/phy
 set disp $root/command-display
-set nand {D:/models/nand}
+set nand [file normalize [file join $root .. .. nand-model-nda]]
 
 if {![file exists modelsim.ini]} {vmap -c}
 
@@ -91,5 +91,14 @@ add wave -group FSM \
     sim:/onfi_controller_tb/u_onfi_controller/u_fsm/u_publish/publish_state_r
 add wave -group PHY sim:/onfi_controller_tb/u_onfi_controller/u_phy/fsm_inst/state_r
 add wave -group NAND -radix hexadecimal sim:/onfi_controller_tb/nand_*
+
+# temp
+add wave -group NAND sim:/onfi_controller_tb/nand_rb_n_s
+add wave -group PHY \
+    sim:/onfi_controller_tb/u_onfi_controller/u_phy/rb_arm_s \
+    sim:/onfi_controller_tb/u_onfi_controller/u_phy/rb_start_s \
+    sim:/onfi_controller_tb/u_onfi_controller/u_phy/rb_ready_s \
+    sim:/onfi_controller_tb/u_onfi_controller/u_phy/rb_timeout_s \
+    sim:/onfi_controller_tb/u_onfi_controller/u_phy/rb_wait_inst/state_r
 
 run -all

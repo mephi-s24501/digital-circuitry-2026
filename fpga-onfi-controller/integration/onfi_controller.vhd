@@ -3,6 +3,14 @@ library ieee;
   use work.Onfi_Pkg.all;
 
 entity onfi_controller is
+  generic (
+    ENABLE_READ_PARAM_PAGE_G  : boolean := true;
+    PAGE_DATA_BYTES_G         : positive := 16384;
+    PAGES_PER_BLOCK_G         : positive := 512;
+    BLOCKS_PER_LUN_G          : positive := 2192;
+    COL_CYCLES_G              : positive range 1 to 4 := 2;
+    ROW_CYCLES_G              : positive range 1 to 4 := 3
+  );
   port (
     -- Clocks and reset.
     clk_avalon_i    : in std_logic; -- 50 MHz
@@ -229,12 +237,12 @@ begin
 
   u_fsm : entity work.onfi_fsm_control(rtl)
     generic map (
-      ENABLE_READ_PARAM_PAGE_G => false,
-      PAGE_DATA_BYTES_G         => 2048,
-      PAGES_PER_BLOCK_G         => 64,
-      BLOCKS_PER_LUN_G          => 1024,
-      COL_CYCLES_G              => 2,
-      ROW_CYCLES_G              => 3,
+      ENABLE_READ_PARAM_PAGE_G  => ENABLE_READ_PARAM_PAGE_G,
+      PAGE_DATA_BYTES_G         => PAGE_DATA_BYTES_G,
+      PAGES_PER_BLOCK_G         => PAGES_PER_BLOCK_G,
+      BLOCKS_PER_LUN_G          => BLOCKS_PER_LUN_G,
+      COL_CYCLES_G              => COL_CYCLES_G,
+      ROW_CYCLES_G              => ROW_CYCLES_G,
       MAX_DATA_BYTES_G          => MAX_TRANSACTION_DATA_BYTES_C,
       HDR_OUT_WAIT_CYCLES_G     => PHY_HEADER_OUT_WAIT_CYCLES_C,
       RDATA_WAIT_CYCLES_G       => PHY_PAYLOAD_OUT_WAIT_CYCLES_C
