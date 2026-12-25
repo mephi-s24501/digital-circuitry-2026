@@ -105,41 +105,55 @@ ONFI FSM and Control — модуль управления на основе к�
 
 === Данные записи и условия приёма
 
-В очередях Avalon-ST байт с номером #text(font: "Consolas", size: 0.85em)[k] внутри 64-битного слова занимает #text(font: "Consolas", size: 0.85em)[\[8k+7:8k\]]. Полезная нагрузка каждого пакета начинается с младшего байта нового слова. Неиспользуемые старшие байты последнего слова игнорируются при приёме и заполняются нулями при формировании.
+*Пакет.* Хост отмечает начало пакета сигналом SOP, конец сигналом EOP. Только для Page Program, Change Write Column и Set Features хост передаёт данные записи после заголовка. `LENGTH` задаёт число байтов, а `words(LENGTH)` определяет число 64-битных слов с округлением вверх.
 
-Хост выставляет SOP, признак начала пакета, на первом слове и EOP, признак конца пакета, на последнем. Список допустимых кодов и направления передачи данных указаны в следующем подразделе. Для команд с входными данными хост гарантирует ровно `words(LENGTH)` слов нагрузки, остальные команды передаются без нагрузки. Slave использует эту гарантию при записи в `REQ_HDR` и `REQ_WDATA`. Граница записи определяется исходным 10-битным полем `LENGTH`, даже если длина недопустима для команды или больше `MAX_DATA_BYTES_G`.
+Нагрузка начинается с младшего байта нового слова. Байт `k` занимает биты `[8k+7:8k]`, где `k = 0…7`. Неиспользуемые старшие байты FSM игнорирует на входе и обнуляет на выходе.
 
-FSM проверяет нули в `RSV` слова `WORD_0`, предел `MAX_DATA_BYTES_G`, адрес, длину и их сочетание для каждой команды.
+*Заголовок.* Slave проверяет `OPCODE` до передачи заголовка в `REQ_HDR`. FSM декодирует команду из `WORD_0`. При ненулевом `RSV` она фиксирует `FSM_ERR_REQUEST_RSV_C`. Иначе после чтения `WORD_1` FSM вызывает `check_parameters`. Функция возвращает код первой найденной ошибки или признак успеха.
 
-Результаты `check_parameters`:
+#block(breakable: false)[
+  #set par(first-line-indent: 0pt, leading: 0.45em, justify: false)
+  #set text(size: 10pt)
+  #table(
+    columns: (1fr, 59mm),
+    inset: (x: 4pt, y: 3pt),
+    align: left + horizon,
+    table.header([*Условия в порядке проверки*], [*Результат `check_parameters`*]),
+    [`LENGTH > MAX_DATA_BYTES_G` (общий предел)], [`FSM_ERR_REQUEST_LEN_C`],
+    [Адрес не соответствует команде], [`FSM_ERR_REQUEST_ADDR_C`],
+    [Длина недопустима для команды по этому адресу], [`FSM_ERR_REQUEST_LEN_C`],
+    [Change Write Column (`85h`) с допустимыми полями. Интерфейс задаёт только завершённый Page Program.], [`FSM_ERR_NO_OPEN_PROGRAM_C`],
+    [Остальные команды с допустимыми полями], [`FSM_RESULT_SUCCESS_C`],
+  )
+]
 
-#table(columns: (78mm, 1fr), inset: 4pt, [Константа], [Значение проверки], [`FSM_RESULT_SUCCESS_C`], [Параметры допустимы], [`FSM_ERR_REQUEST_ADDR_C`], [Адрес недопустим], [`FSM_ERR_REQUEST_LEN_C`], [Длина недопустима], [`FSM_ERR_NO_OPEN_PROGRAM_C`], [Change Write Column не выполняется как отдельная операция])
+*Адрес и длина.* Логическое устройство NAND (LUN) содержит `lun_pages` страниц по `page_bytes` байт. `ROW` задаёт номер страницы, `COLUMN` указывает смещение байта в ней.
 
-Численные значения приведены в разделе «Ошибки».
+#block(breakable: false)[
+  #set par(first-line-indent: 0pt, leading: 0.45em, justify: false)
+  #set text(size: 10pt)
+  #table(
+    columns: (43mm, 58mm, 1fr),
+    inset: (x: 4pt, y: 3pt),
+    align: left + horizon,
+    table.header([*Команда*], [*Условие для адреса*], [*`LENGTH`, байт*]),
+    [Read, Page Program], [`ROW < lun_pages`], [`1 ≤ LENGTH ≤ page_bytes − COLUMN`],
+    [Change Read Column, Change Write Column], [`ADDRESS < page_bytes`], [`1 ≤ LENGTH ≤ page_bytes − ADDRESS`],
+    [Block Erase], [`ROW < lun_pages`, `ROW` указывает на первую страницу блока, `COLUMN = 0`], [`0`],
+    [Read ID], [`ADDRESS = 00h`], [`2`],
+    [Read ID], [`ADDRESS = 20h`], [`4`],
+    [Read Parameter Page], [`ADDRESS = 0`], [`256` или `768`],
+    [Reset], [`ADDRESS = 0`], [`0`],
+    [Read Status], [`ADDRESS = 0`], [`1`],
+    [Set Features, Get Features], [`ADDRESS = 1`], [`4`],
+  )
+]
 
-Функция `check_parameters` проверяет поля заголовка после проверки `RSV`. Она возвращает первую найденную ошибку. `ROW` — номер страницы в LUN, `COLUMN` — смещение байта внутри страницы, `page_bytes` — размер страницы в байтах, `lun_pages` — число страниц в LUN. Общий предел для всех команд: `LENGTH` не больше `MAX_DATA_BYTES_G`.
+*Приём записи.* При допустимом заголовке FSM переносит данные из `REQ_WDATA` в буфер `write_buffer_r` в ПЛИС. Буфер временно хранит байты перед отправкой в PHY. Если байты Set Features после применения масок не совпадают с образцом из раздела «Команды», FSM фиксирует `FSM_ERR_REQUEST_DATA_C`.
 
-Проверки по командам:
+*Отказ по заголовку записи.* FSM вычитывает из `REQ_WDATA` и отбрасывает ровно `words(LENGTH)` слов по исходной длине, даже если она недопустима. FSM не записывает их в `write_buffer_r` и не передаёт в PHY ни данные, ни дескриптор.
 
-- Read и Page Program: `ROW < lun_pages`, `LENGTH > 0`, `COLUMN + LENGTH ≤ page_bytes`.
-
-- Change Read Column и Change Write Column: `ADDRESS < page_bytes`, `LENGTH > 0`, `ADDRESS + LENGTH ≤ page_bytes`. При корректных полях Change Write Column всё равно отклоняется с кодом `FSM_ERR_NO_OPEN_PROGRAM_C`.
-
-- Block Erase: `ROW < lun_pages`, `COLUMN = 0`, `ROW` указывает на первую страницу блока; `LENGTH = 0`.
-
-- Read ID: адрес `00h` при длине 2 байта или адрес `20h` при длине 4 байта.
-
-- Read Parameter Page: адрес 0, длина 256 или 768 байт.
-
-- Reset: адрес 0, длина 0. Read Status: адрес 0, длина 1 байт.
-
-- Set Features и Get Features: адрес 1, длина 4 байта.
-
-При нарушении общего предела или допустимой длины возвращается `FSM_ERR_REQUEST_LEN_C`, при недопустимом адресе — `FSM_ERR_REQUEST_ADDR_C`. Slave проверяет допустимость `OPCODE` до передачи заголовка FSM.
-
-Для допустимой операции записи FSM переносит данные из `REQ_WDATA` во внутренний буфер записи `write_buffer_r` в ПЛИС. Буфер временно хранит байты перед отправкой в PHY. Внешняя NAND — энергонезависимая флеш-память, куда PHY передаёт эти байты при выполнении команды записи.
-
-Если FSM отклоняет заголовок записи, она вычитывает из `REQ_WDATA` и отбрасывает `words(LENGTH)` слов. Поле `LENGTH` задаёт число байтов, поэтому FSM делит его значение на восемь и округляет результат вверх. Так очередь освобождается от данных отклонённого пакета, а следующий запрос получает свои данные. FSM пропускает запись в `write_buffer_r` и возвращает ошибку, не отправляя дескриптор в `HDR_IN` и данные в `PAYLOAD_IN`.
+*Ответ при отказе.* Заголовок ответа содержит `RESULT = FSM_RESULT_ERROR_C` и код причины в поле `ERROR_CODE` (см. раздел «Ошибки»). Нагрузки в ответе нет.
 
 #pagebreak(weak: true)
 === Команды
