@@ -7,7 +7,8 @@ use work.onfi_test_pages.all;
 
 entity tb_onfi_slave_fsm is
   generic (
-    SCENARIO_G : string := "common"
+    SCENARIO_G : string := "common";
+    MAX_DATA_BYTES_G : positive := 1024
   );
 end entity tb_onfi_slave_fsm;
 
@@ -79,6 +80,7 @@ begin
 
   slave : entity work.avalon_stream_input
     generic map (
+      DATA_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(REQUEST_DATA_FIFO_C),
       HDR_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(REQUEST_HEADER_C),
       ERR_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(SLAVE_ERROR_C)
     )
@@ -91,6 +93,7 @@ begin
       avl_st_end_of_packet_i => in_eop_s,
       avl_st_ready_o => in_ready_s,
       data_fifo_full_i => fifo_full_s(REQUEST_DATA_FIFO_C),
+      data_fifo_wr_usedw_i => fifo_write_counts_s(REQUEST_DATA_FIFO_C)(fifo_address_bits(REQUEST_DATA_FIFO_C) downto 0),
       data_fifo_write_data_o => fifo_in_s(REQUEST_DATA_FIFO_C),
       data_fifo_write_en_o => fifo_write_s(REQUEST_DATA_FIFO_C),
       hdr_fifo_wr_usedw_i => fifo_write_counts_s(REQUEST_HEADER_C)(fifo_address_bits(REQUEST_HEADER_C) downto 0),
@@ -141,7 +144,7 @@ begin
       BLOCKS_PER_LUN_G => 2192,
       COL_CYCLES_G => 2,
       ROW_CYCLES_G => 3,
-      MAX_DATA_BYTES_G => 768,
+      MAX_DATA_BYTES_G => MAX_DATA_BYTES_G,
       HDR_OUT_WAIT_CYCLES_G => 10000,
       RDATA_WAIT_CYCLES_G => 8
     )
@@ -209,12 +212,12 @@ begin
     );
 
   phy : process (fsm_clk_s) is
-    variable payload_v : words_t(0 to 1);
+    variable payload_v : words_t(0 to 127);
     variable payload_count_v : natural := 0;
     variable response_bytes_v : natural;
     variable expected_header_v : word_t;
     variable expected_address_v : word_t;
-    variable expected_payload_v : words_t(0 to 1);
+    variable expected_payload_v : words_t(0 to 127);
     variable expected_words_v : natural;
     variable parameter_mode_v : boolean := false;
     variable parameter_index_v : natural range 0 to 31 := 0;
@@ -263,7 +266,7 @@ begin
             else
               expected_header_v := x"0000000000FF" & hdr_in_s(15 downto 0);
             end if;
-          when x"0010" | x"0020" | x"0041" =>
+          when x"0010" | x"0020" | x"0041" | x"0050" =>
             if hdr_in_s(23 downto 16) = x"70" then
               expected_header_v := x"000002000070" & hdr_in_s(15 downto 0);
               phy_data_s <= x"0000000000000040";
@@ -271,6 +274,13 @@ begin
             elsif hdr_in_s(15 downto 0) = x"0010" then
               expected_header_v := x"00000061D0600010";
               expected_address_v := x"0000000000000040";
+            elsif hdr_in_s(15 downto 0) = x"0050" then
+              expected_header_v := x"0008006510800050";
+              expected_address_v := x"0000000000000400";
+              expected_words_v := 128;
+              for i in expected_payload_v'range loop
+                expected_payload_v(i) := x"FF112233445566" & conv_std_logic_vector(i, 8);
+              end loop;
             elsif hdr_in_s(15 downto 0) = x"0020" then
               expected_header_v := x"00000A6510800020";
               expected_address_v := x"0000000000000012";
@@ -485,6 +495,20 @@ begin
       receive(x"A53C000000000000", '0', '1');
       request(x"FF", x"0002", 0, x"00000000", NO_PAYLOAD_C);
       response(x"FF", x"0002");
+    elsif SCENARIO_G = "max-length" then
+      send(word_0(x"80", x"0050", 0), '1', '0');
+      send(x"FFFF000000000400", '0', '0');
+      for i in 0 to 126 loop
+        send(x"FF112233445566" & conv_std_logic_vector(i, 8), '0', '0');
+      end loop;
+      send(x"FF1122334455667F", '0', '1');
+      response(x"80", x"0050", 0, x"00000000FFFF4000");
+      request(x"85", x"0051", 0, x"00000000", (0 to 127 => x"AAAAAAAAAAAAAAAA"));
+      reject_response(x"85", x"0051", 16#90#);
+      request(x"EF", x"0052", 0, x"00000001", (0 to 127 => x"BBBBBBBBBBBBBBBB"));
+      request(x"80", x"0041", 1, x"00000000", (0 => x"BBBBBBBBBBBBBB5A"));
+      reject_response(x"EF", x"0052", 16#8B#);
+      response(x"80", x"0041", 0, x"00000000FFFF4000");
     elsif SCENARIO_G = "fsm-drain" then
       -- Недопустимый адрес записи: отбросить два слова перед следующим запросом.
       send(word_0(x"80", x"0043", 9), '1', '0');

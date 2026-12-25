@@ -15,7 +15,7 @@ entity onfi_exchange is
     BLOCKS_PER_LUN_G      : positive;
     COL_CYCLES_G          : positive range 1 to 4;
     ROW_CYCLES_G          : positive range 1 to 4;
-    MAX_DATA_BYTES_G      : positive range 768 to 1023 := 1023;
+    MAX_DATA_BYTES_G      : positive range 768 to request_length_t'high := request_length_t'high;
     HDR_OUT_WAIT_CYCLES_G : positive;
     RDATA_WAIT_CYCLES_G   : positive
   );
@@ -40,7 +40,7 @@ entity onfi_exchange is
     startup_done_o      : out std_logic;
     geometry_page_o     : out std_logic_vector(31 downto 0);
     geometry_pages_o    : out std_logic_vector(31 downto 0);
-    geometry_blocks_o   : out std_logic_vector(31 downto 0);
+    geometry_lun_pages_o : out std_logic_vector(32 downto 0);
     geometry_col_o      : out std_logic_vector(3 downto 0);
     geometry_row_o      : out std_logic_vector(3 downto 0);
     request_i           : in  request_t;
@@ -124,7 +124,7 @@ architecture rtl of onfi_exchange is
   signal exchange_bank_r : std_logic;
   signal exchange_bank_nr : std_logic;
   signal result_wr_base_s : std_logic_vector(result_wr_addr_o'range);
-  signal read_byte_offset_s : std_logic_vector(read_index_r'length + 2 downto 0);
+  signal read_bytes_r : std_logic_vector(expected_bytes_r'range) := (others => '0');
 begin
   -- Соседние этапы передают данные на фронте при одновременных valid и ready.
   request_ready_o <= '1' when exchange_state_r = wait_request else '0';
@@ -149,7 +149,8 @@ begin
         valid_o => parameter_valid_s,
         page_bytes_o => geometry_page_o,
         pages_per_block_o => geometry_pages_o,
-        blocks_per_lun_o => geometry_blocks_o,
+        blocks_per_lun_o => open,
+        lun_pages_o => geometry_lun_pages_o,
         column_cycles_o => geometry_col_o,
         row_cycles_o => geometry_row_o
       );
@@ -177,7 +178,7 @@ begin
     parameter_valid_s <= '0';
     geometry_page_o <= conv_std_logic_vector(PAGE_DATA_BYTES_G, geometry_page_o'length);
     geometry_pages_o <= conv_std_logic_vector(PAGES_PER_BLOCK_G, geometry_pages_o'length);
-    geometry_blocks_o <= conv_std_logic_vector(BLOCKS_PER_LUN_G, geometry_blocks_o'length);
+    geometry_lun_pages_o <= FIXED_LUN_PAGES_C(32 downto 0);
     geometry_col_o <= conv_std_logic_vector(COL_CYCLES_G, geometry_col_o'length);
     geometry_row_o <= conv_std_logic_vector(ROW_CYCLES_G, geometry_row_o'length);
   end generate fixed_geometry;
@@ -227,9 +228,16 @@ begin
   result_wr_base_s <= conv_std_logic_vector(DATA_WORDS_C, result_wr_addr_o'length)
     when exchange_bank_r = '1' else (others => '0');
   result_wr_addr_o <= result_wr_base_s + read_index_r;
-  read_byte_offset_s <= read_index_r & "000";
-  result_wr_data_o <= valid_bytes(rdata_data_i, expected_bytes_r - read_byte_offset_s)
-    when expected_bytes_r > read_byte_offset_s else (others => '0');
+  result_wr_data_o <= valid_bytes(rdata_data_i, read_bytes_r);
+
+  read_size : process (clk_i) is
+  begin
+    if rising_edge(clk_i) then
+      if exchange_state_r = read_result_data then
+        read_bytes_r <= expected_bytes_r - (read_index_r & "000");
+      end if;
+    end if;
+  end process read_size;
 
   -- Сброс асинхронный; в обычной работе регистры обновляются на фронте clk_i.
   registers : process (clk_i, rst_ni) is
@@ -318,12 +326,12 @@ begin
           nand_status_nr <= (others => '0');
           error_code_nr <= dispatch_error_s;
           expected_bytes_nr <= (others => '0');
+          if is_read_command(request_i.command) then
+            expected_bytes_nr <= request_i.length(expected_bytes_nr'range);
+          end if;
           if dispatch_error_s /= FSM_RESULT_SUCCESS_C then
             exchange_state_nr <= result_ready;
           else
-            if is_read_command(request_i.command) and request_i.length <= MAX_DATA_BYTES_G then
-              expected_bytes_nr <= request_i.length(expected_bytes_nr'range);
-            end if;
             if payload_words_i = 0 then
               exchange_state_nr <= send_header;
             else

@@ -6,7 +6,7 @@ vmap work work
 set phy $env(PHY_DIR)
 set fsm $env(FSM_DIR)
 set bench $env(BENCH_DIR)
-vcom -2008 -work work $env(FIFO_FILE) $env(MASTER_FILE) $env(SLAVE_FILE)
+vcom -2008 -work work $env(FIFO_FILE) $env(MASTER_FILE) $env(SLAVE_PKG_FILE) $env(SLAVE_FILE)
 set qsf [open "$fsm/onfi_fsm_control.qsf" r]
 while {[gets $qsf line] >= 0} {
     if {[regexp {^-?set_global_assignment -name VHDL_FILE (\S+)} $line -> source]} {
