@@ -42,7 +42,6 @@
 --  v10 :
 --   - В общий пакет перенесены коды поля ERROR_CODE для ответов FSM.
 --   - Константы поля RESULT переименованы с префиксом FSM_RESULT_.
---   - Старые имена RESULT_FSM_* сохранены как псевдонимы.
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -181,8 +180,6 @@ package Onfi_Pkg is
   -- RESULT in WORD1 of normal and FSM error responses.
   constant FSM_RESULT_SUCCESS_C : byte_t := x"00";
   constant FSM_RESULT_ERROR_C   : byte_t := x"03";
-  alias RESULT_FSM_SUCCESS_C : byte_t is FSM_RESULT_SUCCESS_C;
-  alias RESULT_FSM_ERROR_C   : byte_t is FSM_RESULT_ERROR_C;
 
   -- ERROR_CODE in WORD0 of responses produced by FSM.
   constant FSM_ERR_PHY_TIMEOUT_C     : byte_t := x"82";
