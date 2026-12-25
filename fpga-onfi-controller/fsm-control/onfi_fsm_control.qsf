@@ -10,6 +10,10 @@ set_global_assignment -name VHDL_FILE rtl/onfi_parameter_page.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_exchange.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_publish.vhd
 set_global_assignment -name VHDL_FILE rtl/onfi_fsm_control.vhd
+# Профиль для отдельной компиляции; при интеграции generic задаются в подключении.
+set_parameter -name COL_CYCLES_G 2
+set_parameter -name ROW_CYCLES_G 3
+set_parameter -name MAX_DATA_BYTES_G 1023
 set_parameter -name RDATA_WAIT_CYCLES_G 8
 
 # Значение для синтеза модуля; интеграция задаёт предел по PHY и NAND.
@@ -32,4 +36,5 @@ set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_RO
 set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
 set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
 set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top

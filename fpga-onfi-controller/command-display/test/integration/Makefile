@@ -74,9 +74,11 @@ $(BUILD)/Font.mif: $(PROJ_DIR)/Font.mif
 	cp '$<' '$@'
 
 # Compile PHY, NAND model and their libraries with PHY's own script.
-$(STAMP): $(PHY_DEP) $(PHY_COMPILE_DO) $(BUILD)/Font.mif $(NAND_DEPS) $(SOURCES)
+$(STAMP): $(PHY_DEP) $(PHY_COMPILE_DO) $(BUILD)/Font.mif $(NAND_DEPS) \
+          $(PROJ_DIR)/../Onfi_Pkg.vhd $(SOURCES)
 	rm -f $@
 	mkdir -p '$(BUILD)'
+	cp '$(PROJ_DIR)/../Onfi_Pkg.vhd' '$(PHY_SRC)/src/Onfi_Pkg.vhd'
 	cd '$(BUILD)' && rm -rf work nand_sim modelsim.ini
 	cd '$(BUILD)' && $(VSIM) -c -quiet \
 		-do "set phy {$(PHY_SRC)}; set nand {$(NAND_MODEL)}; do {$(PHY_COMPILE_DO)}; quit -f" \

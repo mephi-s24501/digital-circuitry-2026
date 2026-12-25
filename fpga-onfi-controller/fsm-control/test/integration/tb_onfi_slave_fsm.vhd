@@ -18,7 +18,7 @@ architecture sim of tb_onfi_slave_fsm is
   type words_t is array (natural range <>) of word_t;
   type counts_t is array (natural range <>) of std_logic_vector(10 downto 0);
   constant REQUEST_HEADER_C : natural := 0;
-  constant REQUEST_DATA_C   : natural := 1;
+  constant REQUEST_DATA_FIFO_C   : natural := 1;
   constant SLAVE_ERROR_C    : natural := 2;
   constant RESPONSE_HDR_C   : natural := 3;
   constant RESPONSE_DATA_C  : natural := 4;
@@ -29,7 +29,7 @@ architecture sim of tb_onfi_slave_fsm is
 
   function fifo_address_bits(queue_index : natural) return positive is
   begin
-    if queue_index = REQUEST_DATA_C or queue_index = RESPONSE_DATA_C then
+    if queue_index = REQUEST_DATA_FIFO_C or queue_index = RESPONSE_DATA_C then
       return 7;
     end if;
     return 2;
@@ -90,9 +90,9 @@ begin
       avl_st_start_of_packet_i => in_sop_s,
       avl_st_end_of_packet_i => in_eop_s,
       avl_st_ready_o => in_ready_s,
-      data_fifo_full_i => fifo_full_s(REQUEST_DATA_C),
-      data_fifo_write_data_o => fifo_in_s(REQUEST_DATA_C),
-      data_fifo_write_en_o => fifo_write_s(REQUEST_DATA_C),
+      data_fifo_full_i => fifo_full_s(REQUEST_DATA_FIFO_C),
+      data_fifo_write_data_o => fifo_in_s(REQUEST_DATA_FIFO_C),
+      data_fifo_write_en_o => fifo_write_s(REQUEST_DATA_FIFO_C),
       hdr_fifo_wr_usedw_i => fifo_write_counts_s(REQUEST_HEADER_C)(fifo_address_bits(REQUEST_HEADER_C) downto 0),
       hdr_fifo_write_data_o => fifo_in_s(REQUEST_HEADER_C),
       hdr_fifo_write_en_o => fifo_write_s(REQUEST_HEADER_C),
@@ -110,7 +110,7 @@ begin
     signal write_count_s : std_logic_vector(ADDR_WIDTH_C downto 0);
   begin
     write_clk_s <= slave_clk_s when i <= SLAVE_ERROR_C else fsm_clk_s;
-    read_clk_s <= fsm_clk_s when i <= REQUEST_DATA_C else master_clk_s;
+    read_clk_s <= fsm_clk_s when i <= REQUEST_DATA_FIFO_C else master_clk_s;
     fifo_counts_s(i) <= conv_std_logic_vector(unsigned(read_count_s), fifo_counts_s(i)'length);
     fifo_write_counts_s(i) <= conv_std_logic_vector(unsigned(write_count_s), fifo_write_counts_s(i)'length);
     queue : entity work.async_fifo
@@ -151,9 +151,9 @@ begin
       req_hdr_data_i => fifo_out_s(REQUEST_HEADER_C),
       req_hdr_empty_i => fifo_empty_s(REQUEST_HEADER_C),
       req_hdr_rd_en_o => fifo_read_s(REQUEST_HEADER_C),
-      req_wdata_data_i => fifo_out_s(REQUEST_DATA_C),
-      req_wdata_empty_i => fifo_empty_s(REQUEST_DATA_C),
-      req_wdata_rd_en_o => fifo_read_s(REQUEST_DATA_C),
+      req_wdata_data_i => fifo_out_s(REQUEST_DATA_FIFO_C),
+      req_wdata_empty_i => fifo_empty_s(REQUEST_DATA_FIFO_C),
+      req_wdata_rd_en_o => fifo_read_s(REQUEST_DATA_FIFO_C),
       hdr_in_data_o => hdr_in_s,
       hdr_in_full_i => '0',
       hdr_in_wr_en_o => hdr_in_wr_s,
@@ -430,6 +430,10 @@ begin
       request(x"FF", x"0002", 0, x"00000000", NO_PAYLOAD_C);
       response(x"FF", x"0002");
     elsif SCENARIO_G = "opcodes" then
+      -- Неизвестный код отклоняет Slave. Любой дескриптор с этим ID на PHY вызовет отказ стенда.
+      request(x"0C", x"0019", 4, x"00000000", NO_PAYLOAD_C);
+      receive(word_0(x"0C", x"0019", 4, 16#02#), '1', '0');
+      receive(x"FFFF000000000000", '0', '1');
       request(x"60", x"0010", 0, x"00020000", NO_PAYLOAD_C);
       response(x"60", x"0010", 0, x"00000000FFFF4000");
       request(x"EC", x"0011", 256, x"00000000", NO_PAYLOAD_C);

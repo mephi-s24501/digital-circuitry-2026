@@ -7,13 +7,13 @@ library ieee;
 
 -- Drives the PHY-side interface with PhyTester, checks that Command_Display
 -- parses every command read by the PHY in exactly the same way as the
--- HDR_IN/PAYLOAD_IN stream, and captures the rendered I2C frames.
+-- HDR_IN stream, and captures the rendered I2C frames.
 entity Command_Display_Phy_Tester is
   port (
     clk_i  : in std_logic;
     rst_ni : in std_logic;
 
-    hdr_in_wr_data_o     : out std_logic_vector(63 downto 0);
+    hdr_in_wr_data_o     : out header_in_vector_t;
     hdr_in_wr_en_o       : out std_logic;
     hdr_in_full_i        : in  std_logic;
     payload_in_wr_data_o : out std_logic_vector(63 downto 0);
@@ -26,10 +26,8 @@ entity Command_Display_Phy_Tester is
     rdata_rd_en_o        : out std_logic;
     rdata_empty_i        : in  std_logic;
 
-    ph_hdr_in_rd_data_i     : in std_logic_vector(63 downto 0);
-    ph_hdr_in_rd_en_i       : in std_logic;
-    ph_payload_in_rd_data_i : in std_logic_vector(63 downto 0);
-    ph_payload_in_rd_en_i   : in std_logic;
+    ph_hdr_in_rd_data_i : in header_in_vector_t;
+    ph_hdr_in_rd_en_i   : in std_logic;
 
     display_load_i : in std_logic;
     display_cmd_i  : in onfi_command_t;
@@ -99,59 +97,26 @@ begin
     );
 
   monitor : process (clk_i, rst_ni) is
-    type prefix_t is array (0 to 3) of std_logic_vector(63 downto 0);
-
-    function prefix_byte(prefix : prefix_t; index : natural) return byte_t is
-    begin
-      return prefix(index / 8)((index mod 8) * 8 + 7 downto (index mod 8) * 8);
-    end function;
-
-    variable header_v           : fsm_header_in_t               := vector_to_fsm_header_in((others => '0'));
-    variable prefix_v           : prefix_t                      := (others => (others => '0'));
-    variable prefix_cnt_v       : natural range 0 to 4          := 0;
-    variable cmd_v              : onfi_command_t                := ONFI_EMPTY;
-    variable col_cnt_v          : std_logic_vector(3 downto 0)  := (others => '0');
-    variable row_cnt_v          : std_logic_vector(3 downto 0)  := (others => '0');
-    variable col_v              : std_logic_vector(15 downto 0) := (others => '0');
-    variable row_v              : std_logic_vector(15 downto 0) := (others => '0');
-    variable pending_v          : boolean                       := false;
-    variable header_time_v      : time                          := 0 ns;
-    variable prev_payload_v     : std_logic                     := '0';
-    variable prev_hdr_req_v     : std_logic                     := '0';
-    variable prev_payload_req_v : std_logic                     := '0';
+    variable header_v      : fsm_header_in_t               := vector_to_fsm_header_in((others => '0'));
+    variable shifted_v     : std_logic_vector(63 downto 0) := (others => '0');
+    variable cmd_v         : onfi_command_t                := ONFI_EMPTY;
+    variable col_v         : std_logic_vector(15 downto 0) := (others => '0');
+    variable row_v         : std_logic_vector(15 downto 0) := (others => '0');
+    variable pending_v     : boolean                       := false;
+    variable header_time_v : time                          := 0 ns;
+    variable prev_hdr_req_v : std_logic                    := '0';
   begin
     if (rst_ni = '0') then
-      prefix_v       := (others => (others => '0'));
-      prefix_cnt_v   := 0;
       cmd_v          := ONFI_EMPTY;
-      col_cnt_v      := (others => '0');
-      row_cnt_v      := (others => '0');
       col_v          := (others => '0');
       row_v          := (others => '0');
       pending_v      := false;
       header_time_v  := 0 ns;
-      prev_payload_v := '0';
       prev_hdr_req_v := '0';
-      prev_payload_req_v := '0';
     elsif rising_edge(clk_i) then
 
       if (display_load_i = '1') then
         pending_v := false;
-        col_v     := (others => '0');
-        row_v     := (others => '0');
-
-        if (conv_integer(col_cnt_v) > 0) then
-          col_v(7 downto 0) := prefix_byte(prefix_v, 0);
-        end if;
-        if (conv_integer(col_cnt_v) > 1) then
-          col_v(15 downto 8) := prefix_byte(prefix_v, 1);
-        end if;
-        if (conv_integer(row_cnt_v) > 0) then
-          row_v(7 downto 0) := prefix_byte(prefix_v, conv_integer(col_cnt_v));
-        end if;
-        if (conv_integer(row_cnt_v) > 1) then
-          row_v(15 downto 8) := prefix_byte(prefix_v, conv_integer(col_cnt_v) + 1);
-        end if;
 
         assert display_cmd_i = cmd_v
           report "Command_Display command mismatch: expected " &
@@ -180,14 +145,6 @@ begin
         end if;
       end if;
 
-      -- Command_Receiver contract: between npayload_req and next header_req
-      -- must be at least a single cycle.
-      if (ph_hdr_in_rd_en_i = '1' and prev_payload_v = '1') then
-        assert false
-          report "PHY read HDR_IN in the cycle right after PAYLOAD_IN read"
-          severity failure;
-      end if;
-
       if (ph_hdr_in_rd_en_i = '1') then
         assert not pending_v
           report "PHY read a new HDR_IN before Command_Display loaded the previous command"
@@ -197,24 +154,31 @@ begin
       -- FIFO read data appears after the edge on which rd_en was sampled,
       -- and Command_Receiver latches it on the following edge.
       if (prev_hdr_req_v = '1') then
-        header_v     := vector_to_fsm_header_in(ph_hdr_in_rd_data_i);
-        cmd_v        := fsm_header_to_command(header_v);
-        col_cnt_v    := header_v.col_cnt;
-        row_cnt_v    := header_v.row_cnt;
-        prefix_v     := (others => (others => '0'));
-        prefix_cnt_v := 0;
-        pending_v    := true;
+        header_v := vector_to_fsm_header_in(ph_hdr_in_rd_data_i);
+        cmd_v    := fsm_header_to_command(header_v);
+        col_v    := (others => '0');
+        row_v    := (others => '0');
+
+        if (conv_integer(header_v.col_cnt) > 0) then
+          col_v(7 downto 0) := header_v.addr(7 downto 0);
+        end if;
+        if (conv_integer(header_v.col_cnt) > 1) then
+          col_v(15 downto 8) := header_v.addr(15 downto 8);
+        end if;
+        shifted_v := shr(header_v.addr, header_v.col_cnt & "000");
+        if (conv_integer(header_v.row_cnt) > 0) then
+          row_v(7 downto 0) := shifted_v(7 downto 0);
+        end if;
+        shifted_v := shr(header_v.addr, (("0" & header_v.col_cnt) + 1) & "000");
+        if (conv_integer(header_v.row_cnt) > 1) then
+          row_v(15 downto 8) := shifted_v(7 downto 0);
+        end if;
+
+        pending_v     := true;
         header_time_v := now;
 
         report "PHY header read: " & onfi_command_t'image(cmd_v)
           severity note;
-      end if;
-
-      if (prev_payload_req_v = '1') then
-        if (prefix_cnt_v < 4) then
-          prefix_v(prefix_cnt_v) := ph_payload_in_rd_data_i;
-          prefix_cnt_v := prefix_cnt_v + 1;
-        end if;
       end if;
 
       if (pending_v and (now - header_time_v > 1 ms)) then
@@ -224,9 +188,7 @@ begin
         pending_v := false;
       end if;
 
-      prev_payload_v     := ph_payload_in_rd_en_i;
-      prev_hdr_req_v     := ph_hdr_in_rd_en_i;
-      prev_payload_req_v := ph_payload_in_rd_en_i;
+      prev_hdr_req_v := ph_hdr_in_rd_en_i;
     end if;
   end process monitor;
 
