@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="277" viewBox="0 0 900 277" role="img" aria-labelledby="title">
+  <title id="title">Хост обменивается запросами и ответами с контроллером ONFI на ПЛИС. FSM обменивается командами и результатами с PHY, а PHY — с NAND.</title>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto-start-reverse">
+      <path d="M0 0L6 3L0 6Z" fill="#334155"/>
+    </marker>
+  </defs>
+  <rect x="162" y="12" width="584" height="253" rx="12" fill="#f3f6fa" stroke="#64748b" stroke-width="2"/>
+  <g stroke="#334155" stroke-width="2" fill="#fff">
+    <rect x="12" y="101" width="112" height="61" rx="7"/>
+    <rect x="177" y="56" width="130" height="48" rx="7"/>
+    <rect x="177" y="179" width="130" height="48" rx="7"/>
+    <rect x="355" y="101" width="166" height="63" rx="7" fill="#dbeafe" stroke="#1d4ed8"/>
+    <rect x="626" y="101" width="105" height="63" rx="7"/>
+    <rect x="791" y="101" width="98" height="63" rx="7"/>
+  </g>
+  <g fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M124 119H143V80H176"/>
+    <path d="M307 80H438V100"/>
+    <path d="M438 164V203H308"/>
+    <path d="M177 203H143V143H125"/>
+    <path d="M521 116H625"/>
+    <path d="M626 149H522"/>
+    <path d="M731 132H790" marker-start="url(#arrow)"/>
+  </g>
+  <g font-family="DejaVu Sans, Arial, sans-serif" fill="#172334" text-anchor="middle">
+    <text x="454" y="37" font-size="18" font-weight="bold">Контроллер ONFI на ПЛИС</text>
+    <g font-size="16" font-weight="bold">
+      <text x="68" y="138">Хост</text>
+      <text x="242" y="85">Avalon-ST Slave</text>
+      <text x="242" y="208">Avalon-ST Master</text>
+      <text x="438" y="128">ONFI FSM</text>
+      <text x="438" y="150">and Control</text>
+      <text x="678" y="138">ONFI PHY</text>
+      <text x="840" y="127">Память</text>
+      <text x="840" y="149">NAND</text>
+    </g>
+    <g font-size="16">
+      <text x="369" y="72">запрос</text>
+      <text x="369" y="224">ответ</text>
+      <text x="573" y="107">команда</text>
+      <text x="573" y="171">результат</text>
+      <text x="761" y="121">ONFI</text>
+    </g>
+  </g>
+</svg>

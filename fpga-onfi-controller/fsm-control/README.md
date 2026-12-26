@@ -15,6 +15,8 @@
 - [`test/tb_onfi_fsm_large_geometry.vhd`](test/tb_onfi_fsm_large_geometry.vhd) — проверка 48-битной адресации и границ LUN.
 - [`test/integration/`](test/integration/) — сквозные тесты Slave → FIFO → FSM → Master; инструкции по запуску — в [README тестов](test/integration/README.md).
 - [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) — контракт команд, форматы FIFO, правила проверки запросов и обработки ответов PHY.
+- [`docs/SPECIFICATION.pdf`](docs/SPECIFICATION.pdf) — оформленная спецификация. Исходник — [`docs/main.typ`](docs/main.typ).
 - [`onfi_fsm_control.qpf`](onfi_fsm_control.qpf), [`onfi_fsm_control.qsf`](onfi_fsm_control.qsf) — файлы проекта Quartus.
 
-Типы PHY ONFI берутся из общего `Onfi_Pkg.vhd` проекта.
+Типы PHY ONFI берутся из общего `Onfi_Pkg.vhd` проекта. FIFO `HDR_IN` передаёт 128-битный дескриптор с адресом.
+В `PAYLOAD_IN` передаются только данные записи. Очереди запросов от Slave и ответов для Master используют 64-битные слова.

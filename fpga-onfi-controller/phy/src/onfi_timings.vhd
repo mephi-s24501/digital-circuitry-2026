@@ -26,17 +26,15 @@ package onfi_timings is
   constant T_CH_CYCLES_C   : positive := 3;   -- tCH   = 20 нс (30 нс)
   constant T_ITC_CYCLES_C  : positive := 100; -- tITC  = 1 мкс
 
-  -- Source synchronous Mode 0, SDR command/address.
-  constant T_CAD_CYCLES_C        : positive := 5;   -- tCADs = 45 нс (50 нс)
-  constant T_SYNC_HOLD_CYCLES_C  : positive := 1;   -- снятие шины после единственного
-                                                    -- rising clk_onfi, до следующего rising
-  constant T_WPRE_PERIODS_C      : positive := 2;   -- tWPRE >= 1.5 tCK
-  constant T_WPST_PERIODS_C      : positive := 2;   -- tWPST >= 1.5 tCK
+  -- Source synchronous Mode 5 (tCK = 10 нс, 100 МГц), SDR command/address
+  -- и DDR data.
+  constant T_WPRE_PERIODS_C      : positive := 2;   -- tWPRE >= 1.5 tCK (20 нс)
+  constant T_WPST_PERIODS_C      : positive := 2;   -- tWPST >= 1.5 tCK (20 нс)
 
   -- Source synchronous read (tDQSD/tDQSHZ/tCKWR).
-  constant T_DQSD_CYCLES_C        : positive := 2;  -- tDQSD = 20 нс max
-  constant T_DQSHZ_CYCLES_C       : positive := 2;  -- tDQSHZ = 20 нс max
-  constant T_CKWR_PERIODS_C       : positive := 2;  -- ceil((tDQSCK + tCK) / tCK)
+  constant T_DQSD_CYCLES_C        : positive := 2;  -- tDQSD <= 20 нс
+  constant T_DQSHZ_CYCLES_C       : positive := 2;  -- tDQSHZ <= 20 нс
+  constant T_CKWR_PERIODS_C       : positive := 3;  -- ceil((tDQSCK + tCK) / tCK) = 3
 
   -- Change Read/Write Column: tCCS = 400 нс (Parameter Page bytes 139-140,
   -- профиль NAND-модели: tCCS_min = 400 нс).

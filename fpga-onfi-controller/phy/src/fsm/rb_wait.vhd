@@ -1,7 +1,5 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.all;
 
 use work.onfi_timings.all;
 
@@ -24,92 +22,168 @@ end entity;
 
 architecture rtl of RbWait is
 
-  type fsm_t is (IDLE, WAIT_BUSY, WAIT_READY);
-  signal state_s : fsm_t;
+  function min_natural(a, b : natural) return natural is
+  begin
+    if (a < b) then
+      return a;
+    else
+      return b;
+    end if;
+  end function min_natural;
 
-  signal rb_meta_s : std_logic;
-  signal rb_sync_s : std_logic;
-  signal armed_s : std_logic;
-  signal saw_busy_s : std_logic;
-  signal count_s : std_logic_vector(21 downto 0) := (others => '0');
-  signal ready_pulse_cmb_s   : std_logic;
+  constant C_BUSY_WAIT_CYCLES_C : positive :=
+    min_natural(RB_BUSY_START_CYCLES_C, TIMEOUT_CYCLES_G);
+
+  type fsm_t is (ST_IDLE, ST_WAIT_BUSY, ST_WAIT_READY);
+  signal state_r : fsm_t;
+
+  signal rb_meta_r : std_logic;
+  signal rb_sync_r : std_logic;
+  signal armed_flag_r : std_logic;
+  signal saw_busy_flag_r : std_logic;
+  signal wait_cycles_left_count_r : integer range 0 to TIMEOUT_CYCLES_G;
+  signal ready_flag_r : std_logic;
+  signal timeout_flag_r : std_logic;
+
+  signal rb_busy_cmb_s : std_logic;
+  signal rb_ready_cmb_s : std_logic;
+  signal busy_seen_cmb_s : std_logic;
+  signal ready_pulse_cmb_s : std_logic;
   signal timeout_pulse_cmb_s : std_logic;
 
 begin
 
-  busy_o <= '0' when state_s = IDLE else '1';
+  -- Комбинационные условия R/B#.
+  rb_busy_cmb_s  <= '1' when (rb_sync_r = '0') else '0';
+  rb_ready_cmb_s <= '1' when (rb_sync_r = '1') else '0';
+  busy_seen_cmb_s <= '1' when
+    (saw_busy_flag_r = '1' or rb_busy_cmb_s = '1') else '0';
 
-  ready_pulse_cmb_s <= '1' when (state_s = WAIT_READY and rb_sync_s = '1')
-                       else '0';
+  ready_pulse_cmb_s <= '1' when
+    (state_r = ST_WAIT_READY and rb_ready_cmb_s = '1') else '0';
+
+  -- Таймаут срабатывает на такте, который дочитывает последний цикл ожидания.
   timeout_pulse_cmb_s <= '1' when
-      (state_s = WAIT_BUSY and rb_sync_s /= '0' and
-       (count_s = RB_BUSY_START_CYCLES_C - 1 or
-        count_s = TIMEOUT_CYCLES_G - 1)) or
-      (state_s = WAIT_READY and rb_sync_s /= '1' and
-       count_s = TIMEOUT_CYCLES_G - 1)
+    (wait_cycles_left_count_r = 1 and
+     ((state_r = ST_WAIT_BUSY and rb_busy_cmb_s = '0') or
+      (state_r = ST_WAIT_READY and rb_ready_cmb_s = '0')))
     else '0';
 
-  rb_clock : process (clk_i, rst_ni)
+  -- Выходы.
+  busy_o    <= '0' when (state_r = ST_IDLE) else '1';
+  ready_o   <= ready_flag_r;
+  timeout_o <= timeout_flag_r;
+
+  -- Процесс 1. Регистр состояния автомата.
+  rb_wait_fsm : process (clk_i, rst_ni) is
   begin
-    if rst_ni = '0' then
-      rb_meta_s <= '1';
-      rb_sync_s <= '1';
-      armed_s <= '0';
-      saw_busy_s <= '0';
-      state_s <= IDLE;
-      count_s <= (others => '0');
-      ready_o <= '0';
-      timeout_o <= '0';
+    if (rst_ni = '0') then
+      state_r <= ST_IDLE;
     elsif rising_edge(clk_i) then
-      rb_meta_s <= to_X01(rb_n_i);
-      rb_sync_s <= rb_meta_s;
-
-      ready_o   <= ready_pulse_cmb_s;
-      timeout_o <= timeout_pulse_cmb_s;
-
-      -- Arm до начала команды: запоминаем, что R/B# уходил в busy.
-      if arm_i = '1' then
-        armed_s <= '1';
-        saw_busy_s <= '0';
-      elsif armed_s = '1' and rb_sync_s = '0' then
-        saw_busy_s <= '1';
-      end if;
-
-      case state_s is
-        when IDLE =>
-          if start_i = '1' then
-            count_s <= (others => '0');
-            if saw_busy_s = '1' or rb_sync_s = '0' then
-              state_s <= WAIT_READY;
+      case state_r is
+        when ST_IDLE =>
+          if (start_i = '1') then
+            if (busy_seen_cmb_s = '1') then
+              state_r <= ST_WAIT_READY;
             else
-              state_s <= WAIT_BUSY;
+              state_r <= ST_WAIT_BUSY;
             end if;
           end if;
 
-        when WAIT_BUSY =>
-          if rb_sync_s = '0' then
-            count_s <= (others => '0');
-            state_s <= WAIT_READY;
-          elsif count_s = RB_BUSY_START_CYCLES_C - 1 or
-                count_s = TIMEOUT_CYCLES_G - 1 then
-            armed_s <= '0';
-            state_s <= IDLE;
-          else
-            count_s <= count_s + 1;
+        when ST_WAIT_BUSY =>
+          if (rb_busy_cmb_s = '1') then
+            state_r <= ST_WAIT_READY;
+          elsif (timeout_pulse_cmb_s = '1') then
+            state_r <= ST_IDLE;
           end if;
 
-        when WAIT_READY =>
-          if rb_sync_s = '1' then
-            armed_s <= '0';
-            state_s <= IDLE;
-          elsif count_s = TIMEOUT_CYCLES_G - 1 then
-            armed_s <= '0';
-            state_s <= IDLE;
-          else
-            count_s <= count_s + 1;
+        when ST_WAIT_READY =>
+          if (ready_pulse_cmb_s = '1' or timeout_pulse_cmb_s = '1') then
+            state_r <= ST_IDLE;
           end if;
       end case;
     end if;
-  end process rb_clock;
+  end process rb_wait_fsm;
+
+  -- Процесс 2. Синхронизация R/B#.
+  rb_sync_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      rb_meta_r <= '1';
+      rb_sync_r <= '1';
+    elsif rising_edge(clk_i) then
+      -- R/B# — открытый коллектор: всё, что не притянуто к '0',
+      -- считаем высоким уровнем готовности (включая слабую '1' в симуляции).
+      if (rb_n_i = '0') then
+        rb_meta_r <= '0';
+      else
+        rb_meta_r <= '1';
+      end if;
+      rb_sync_r <= rb_meta_r;
+    end if;
+  end process rb_sync_clock;
+
+  -- Процесс 3. Флаг армирования ожидания.
+  armed_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      armed_flag_r <= '0';
+    elsif rising_edge(clk_i) then
+      if (ready_pulse_cmb_s = '1' or timeout_pulse_cmb_s = '1') then
+        armed_flag_r <= '0';
+      elsif (arm_i = '1') then
+        armed_flag_r <= '1';
+      end if;
+    end if;
+  end process armed_clock;
+
+  -- Процесс 4. Флаг обнаружения busy после армирования.
+  saw_busy_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      saw_busy_flag_r <= '0';
+    elsif rising_edge(clk_i) then
+      if (arm_i = '1') then
+        saw_busy_flag_r <= '0';
+      elsif (armed_flag_r = '1' and rb_busy_cmb_s = '1') then
+        saw_busy_flag_r <= '1';
+      end if;
+    end if;
+  end process saw_busy_clock;
+
+  -- Процесс 5. Счётчик оставшихся циклов ожидания.
+  wait_cycles_left_clock : process (clk_i, rst_ni) is
+    variable wait_cycles_load_v : integer range 1 to TIMEOUT_CYCLES_G;
+  begin
+    if (rst_ni = '0') then
+      wait_cycles_left_count_r <= 0;
+    elsif rising_edge(clk_i) then
+      if (state_r = ST_IDLE and busy_seen_cmb_s = '0') then
+        wait_cycles_load_v := C_BUSY_WAIT_CYCLES_C;
+      else
+        wait_cycles_load_v := TIMEOUT_CYCLES_G;
+      end if;
+
+      if ((state_r = ST_IDLE and start_i = '1') or
+          (state_r = ST_WAIT_BUSY and rb_busy_cmb_s = '1')) then
+        wait_cycles_left_count_r <= wait_cycles_load_v;
+      elsif (state_r /= ST_IDLE and ready_pulse_cmb_s = '0' and
+             wait_cycles_left_count_r /= 0) then
+        wait_cycles_left_count_r <= wait_cycles_left_count_r - 1;
+      end if;
+    end if;
+  end process wait_cycles_left_clock;
+
+  -- Процесс 6. Однотактовые импульсы готовности и таймаута.
+  outputs_clock : process (clk_i, rst_ni) is
+  begin
+    if (rst_ni = '0') then
+      ready_flag_r   <= '0';
+      timeout_flag_r <= '0';
+    elsif rising_edge(clk_i) then
+      ready_flag_r   <= ready_pulse_cmb_s;
+      timeout_flag_r <= timeout_pulse_cmb_s;
+    end if;
+  end process outputs_clock;
 
 end architecture;
