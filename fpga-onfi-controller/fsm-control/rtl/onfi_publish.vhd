@@ -12,7 +12,7 @@ use work.onfi_fsm_pkg.all;
 entity onfi_publish is
   generic (
     -- Параметр блока: максимальная длина данных ответа в байтах.
-    MAX_DATA_BYTES_G     : positive range 768 to 1023 := 1023
+    MAX_DATA_BYTES_G     : positive range 768 to request_length_t'high := request_length_t'high
   );
   port (
     -- Тактовый сигнал и асинхронный сброс: rst_ni = '0' сбрасывает регистры.
@@ -93,7 +93,7 @@ begin
   resp_rdata_data_o <= result_rd_data_i;
 
   -- Ошибка и внутренняя фаза чтения статуса не публикуют нагрузку ответа.
-  response_length_s <= expected_bytes_i when error_code_i = SUCCESS_C and status_phase_i = '0'
+  response_length_s <= expected_bytes_i when error_code_i = FSM_RESULT_SUCCESS_C and status_phase_i = '0'
     else (others => '0');
 
   -- & соединяет биты: добавленный старший ноль сохраняет перенос при увеличении индекса.
@@ -159,15 +159,15 @@ begin
         if result_valid_i = '1' then
           -- & объединяет поля в одно 64-битное слово: слева старшие биты.
           response_word_0_nr <= (63 downto 42 => '0') & error_code_i &
-                               response_length_s &
+                               response_length_s(avlst_length_t'range) &
                                result_request_i.id & result_request_i.opcode;
           publish_error_nr <= '0';
           -- /= означает «не равно». Ошибки и успешные ответы идут в разные FIFO.
-          if error_code_i /= SUCCESS_C then
+          if error_code_i /= FSM_RESULT_SUCCESS_C then
             publish_error_nr <= '1';
-            response_word_1_nr <= x"00000000FFFF" & nand_status_i & x"03";
+            response_word_1_nr <= x"00000000FFFF" & nand_status_i & FSM_RESULT_ERROR_C;
           else
-            response_word_1_nr <= x"00000000FFFF" & nand_status_i & x"00";
+            response_word_1_nr <= x"00000000FFFF" & nand_status_i & FSM_RESULT_SUCCESS_C;
           end if;
           -- Запоминаем банк и размер нагрузки; начинаем с нулевого индекса.
           publish_bank_nr <= result_bank_i;

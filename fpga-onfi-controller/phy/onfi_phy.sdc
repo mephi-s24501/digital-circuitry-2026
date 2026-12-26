@@ -1,11 +1,9 @@
-create_clock -name board_clk -period 20.000 [get_ports {clk_50m_i}]
-derive_pll_clocks
+# Основной такт PHY 100 МГц.
+create_clock -name clk_logic -period 10.000 [get_ports {clk_logic_i}]
+
+# Тот же 100 МГц со сдвигом +90° (2.5 нс) для DQS.
+create_clock -name clk_logic_90 -period 10.000 -waveform {2.500 7.500} \
+    [get_ports {clk_logic_90_i}]
+
 derive_clock_uncertainty
-
-# Only the FIFOs and reset-release synchronizer cross from the board-side domain.
-# Keep the three PLL outputs timed together.
-set_clock_groups -asynchronous -group [get_clocks board_clk] \
-    -group [remove_from_collection [all_clocks] [get_clocks board_clk]]
-
-set_max_skew 4.0 -from [get_registers {*|wr_gray_r[*]}] -to [get_registers {*|wr_gray_rd_sync1_r[*]}]
-set_max_skew 4.0 -from [get_registers {*|rd_gray_r[*]}] -to [get_registers {*|rd_gray_wr_sync1_r[*]}]
+set_false_path -from [get_ports {rst_ni}]

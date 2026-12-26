@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="383" viewBox="0 0 900 383" role="img" aria-labelledby="title">
+  <title id="title">FSM принимает заголовок и данные записи от Slave, обменивается с PHY и передаёт ответ Master.</title>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path d="M0 0L6 3L0 6Z" fill="#334155"/>
+    </marker>
+  </defs>
+  <rect x="327" y="12" width="239" height="359" rx="12" fill="#f3f6fa" stroke="#64748b" stroke-width="2"/>
+  <g stroke="#334155" stroke-width="2" fill="#fff">
+    <rect x="8" y="64" width="142" height="55" rx="7"/>
+    <rect x="8" y="281" width="142" height="55" rx="7"/>
+    <rect x="342" y="64" width="209" height="55" rx="7" fill="#dbeafe" stroke="#1d4ed8"/>
+    <rect x="342" y="166" width="209" height="60" rx="7" fill="#dbeafe" stroke="#1d4ed8"/>
+    <rect x="342" y="281" width="209" height="55" rx="7" fill="#dbeafe" stroke="#1d4ed8"/>
+    <rect x="794" y="166" width="98" height="60" rx="7"/>
+  </g>
+  <g fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M150 91H341"/>
+    <path d="M446 119V165"/>
+    <path d="M446 226V280"/>
+    <path d="M342 308H151"/>
+    <path d="M551 182H793"/>
+    <path d="M794 209H552"/>
+  </g>
+  <g font-family="DejaVu Sans, Arial, sans-serif" fill="#172334" text-anchor="middle">
+    <g font-size="17" font-weight="bold">
+      <text x="446" y="39">ONFI FSM and Control</text>
+      <text x="79" y="98">Avalon-ST Slave</text>
+      <text x="79" y="315">Avalon-ST Master</text>
+      <text x="446" y="97">Приём и проверка</text>
+      <text x="446" y="202">Обмен с PHY</text>
+      <text x="446" y="314">Публикация ответа</text>
+      <text x="843" y="202">ONFI PHY</text>
+    </g>
+    <g font-size="16">
+      <text x="245" y="80">Заголовок и данные</text>
+      <text x="245" y="115" font-size="15">REQ_HDR, REQ_WDATA</text>
+      <text x="243" y="296">Результат или ошибка</text>
+      <text x="243" y="332">RESP_HDR</text>
+      <text x="243" y="353" font-size="15">RESP_RDATA, RESP_ERR</text>
+      <text x="672" y="147">Команда и данные записи</text>
+      <text x="672" y="168">HDR_IN, PAYLOAD_IN</text>
+      <text x="672" y="235">HDR_OUT, RDATA</text>
+      <text x="672" y="256">Завершение и данные чтения</text>
+    </g>
+  </g>
+</svg>

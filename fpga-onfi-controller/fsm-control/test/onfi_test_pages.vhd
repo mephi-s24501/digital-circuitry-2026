@@ -71,6 +71,9 @@ package onfi_test_pages is
     30 => x"0000000000000000",
     31 => x"5190000000000000"
   );
+  constant PAGE_COL3_ROW4_C : words_t;
+  constant PAGE_COL4_ROW4_C : words_t;
+  constant PAGE_COL5_ROW4_C : words_t;
   constant PAGE_2_C : words_t := (
     0 => x"0000000049464E4F",
     1 => x"0000000000000000",
@@ -140,3 +143,19 @@ package onfi_test_pages is
     31 => x"7A16000000000000"
   );
 end package;
+
+library ieee;
+use ieee.std_logic_1164.all;
+
+package body onfi_test_pages is
+  function with_cycles(col_row : std_logic_vector(7 downto 0); crc : std_logic_vector(15 downto 0)) return words_t is
+    variable result_v : words_t := PAGE_1_C;
+  begin
+    result_v(12)(47 downto 40) := col_row;
+    result_v(31)(63 downto 48) := crc;
+    return result_v;
+  end function;
+  constant PAGE_COL3_ROW4_C : words_t := with_cycles(x"34", x"6E05");
+  constant PAGE_COL4_ROW4_C : words_t := with_cycles(x"44", x"BA20");
+  constant PAGE_COL5_ROW4_C : words_t := with_cycles(x"54", x"90F7");
+end package body onfi_test_pages;

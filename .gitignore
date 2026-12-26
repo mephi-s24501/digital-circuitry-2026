@@ -46,6 +46,7 @@ work/
 transcript
 *.sdo
 *.vcd
+*.vstf
 *.vwf
 *.wlf
 

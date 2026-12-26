@@ -1,12 +1,16 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
 use work.Onfi_Pkg.all;
 use work.onfi_test_pages.all;
 
 entity tb_onfi_fsm_large_geometry is
   generic (
-    FULL_RANGE_G : boolean := false
+    COL_CYCLES_TEST_G : positive range 2 to 4 := 2;
+    ROW_CYCLES_TEST_G : positive range 1 to 4 := 3;
+    FULL_RANGE_G : boolean := false;
+    READ_PARAMETER_PAGE_G : boolean := true
   );
 end entity;
 
@@ -34,7 +38,7 @@ architecture sim of tb_onfi_fsm_large_geometry is
   signal completion_rd_s : std_logic;
   signal rdata_rd_s : std_logic;
   signal payload_s : word_t;
-  signal hdr_s : word_t;
+  signal hdr_s : header_in_vector_t;
   signal resp_s : word_t;
   signal resp_data_s : word_t;
   signal err_s : word_t;
@@ -70,10 +74,12 @@ begin
 
   dut : entity work.onfi_fsm_control
     generic map (
-      PAGE_DATA_BYTES_G => 2048,
-      PAGES_PER_BLOCK_G => 64,
-      BLOCKS_PER_LUN_G => 1024,
-      ROW_CYCLES_G => 3,
+      ENABLE_READ_PARAM_PAGE_G => READ_PARAMETER_PAGE_G,
+      PAGE_DATA_BYTES_G => 16384,
+      PAGES_PER_BLOCK_G => 512,
+      BLOCKS_PER_LUN_G => 2192,
+      COL_CYCLES_G => COL_CYCLES_TEST_G,
+      ROW_CYCLES_G => ROW_CYCLES_TEST_G,
       MAX_DATA_BYTES_G => 1023,
       HDR_OUT_WAIT_CYCLES_G => 32,
       RDATA_WAIT_CYCLES_G => 4
@@ -171,10 +177,31 @@ begin
         report "Expected " & to_hstring(value) & ", got " & to_hstring(data) severity failure;
     end procedure;
 
+    procedure expect_header(low_word : word_t; address : word_t := (others => '0')) is
+    begin
+      wait until rising_edge(clk_s) and writes_s /= "00000";
+      assert writes_s = "01000" severity failure;
+      assert hdr_s = ("0000000" & address & low_word(56 downto 0))
+        report "Unexpected PHY header " & to_hstring(hdr_s) severity failure;
+    end procedure;
+
+    procedure expect_wide_header(cmd1, cmd2 : byte_t; cmd2_en : std_logic;
+                                 col, row : natural; address : word_t) is
+      variable hdr_v : fsm_header_in_t;
+    begin
+      wait until rising_edge(clk_s) and writes_s /= "00000";
+      assert writes_s = "01000" report "Expected PHY header" severity failure;
+      hdr_v := vector_to_fsm_header_in(hdr_s);
+      assert hdr_v.cmd1 = cmd1 and hdr_v.cmd2 = cmd2 and hdr_v.cmd2_en = cmd2_en and
+             hdr_v.col_cnt = conv_std_logic_vector(col, 4) and
+             hdr_v.row_cnt = conv_std_logic_vector(row, 4) and hdr_v.addr = address
+        report "Incorrect wide PHY address descriptor" severity failure;
+    end procedure;
+
     procedure program_done(id : std_logic_vector(15 downto 0)) is
     begin
       complete(x"000000000000" & id);
-      expect("01000", hdr_s, x"000002000070" & id);
+      expect_header(x"000002000070" & id);
       rdata_s <= x"0000000000000040";
       rdata_empty_s <= '0';
       quiet;
@@ -191,7 +218,7 @@ begin
       address : std_logic_vector(47 downto 0)
     ) is
     begin
-      request((63 downto 34 => '0') & std_logic_vector(to_unsigned(length, 10)) & id & opcode,
+      request((63 downto 34 => '0') & conv_std_logic_vector(length, 10) & id & opcode,
               x"FFFF" & address);
     end procedure;
 
@@ -201,7 +228,7 @@ begin
       code : natural
     ) is
     begin
-      expect("00001", err_s, (63 downto 42 => '0') & std_logic_vector(to_unsigned(code, 8)) &
+      expect("00001", err_s, (63 downto 42 => '0') & conv_std_logic_vector(code, 8) &
                              (33 downto 24 => '0') & id & opcode);
       expect("00001", err_s, x"00000000FFFF0003");
     end procedure;
@@ -225,7 +252,7 @@ begin
       response : word_t
     ) is
     begin
-      complete((63 downto 33 => '0') & std_logic_vector(to_unsigned(length, 16)) & '0' & id);
+      complete((63 downto 33 => '0') & conv_std_logic_vector(length, 16) & '0' & id);
       pop(rdata_s, rdata_empty_s, rdata_rd_s, value);
       expect("00100", resp_data_s, value);
       expect("00010", resp_s, response);
@@ -234,46 +261,80 @@ begin
   begin
     quiet(2);
     rst_n_s <= '1';
-    expect("01000", hdr_s, x"0000000000FF0000");
+    expect_header(x"0000000000FF0000");
     complete(x"0000000000000000");
-    expect("01000", hdr_s, x"0006000000EC0000");
-    complete(x"0000000006000000");
-    for i in 0 to 95 loop
-      if FULL_RANGE_G then
-        pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_3_C(i mod 32));
-      else
-        pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_1_C(i mod 32));
-      end if;
-    end loop;
+    if READ_PARAMETER_PAGE_G then
+      expect_header(x"0006000000EC0000");
+      complete(x"0000000006000000");
+      for i in 0 to 95 loop
+        if COL_CYCLES_TEST_G = 3 then
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_COL3_ROW4_C(i mod 32));
+        elsif COL_CYCLES_TEST_G = 4 then
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_COL4_ROW4_C(i mod 32));
+        elsif FULL_RANGE_G then
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_3_C(i mod 32));
+        else
+          pop(rdata_s, rdata_empty_s, rdata_rd_s, PAGE_1_C(i mod 32));
+        end if;
+      end loop;
+    else
+      -- Даже после интервала ожидания HDR_OUT нет стартовой команды ECh.
+      quiet(40);
+    end if;
 
-    if FULL_RANGE_G then
+    if COL_CYCLES_TEST_G > 2 then
+      -- ROW = 040000h, COLUMN = 1234h. Extra column bytes must be zero.
+      command(x"00", x"4001", 1, x"000100001234");
+      if COL_CYCLES_TEST_G = 3 then
+        expect_wide_header(x"00", x"30", '1', 3, 4, x"0000040000001234");
+      else
+        expect_wide_header(x"00", x"30", '1', 4, 4, x"0004000000001234");
+      end if;
+      successful_read(x"4001", 1, x"00000000000000A1", x"0000000001400100");
+      command(x"05", x"4003", 1, x"000000001234");
+      expect_wide_header(x"05", x"E0", '1', COL_CYCLES_TEST_G, 0, x"0000000000001234");
+      successful_read(x"4003", 1, x"00000000000000A2", x"0000000001400305");
+      command(x"80", x"4002", 1, x"000100001234");
+      pop(wdata_s, wdata_empty_s, wdata_rd_s, x"000000000000005A");
+      expect("10000", payload_s, x"000000000000005A");
+      if COL_CYCLES_TEST_G = 3 then
+        expect_wide_header(x"80", x"10", '1', 3, 4, x"0000040000001234");
+      else
+        expect_wide_header(x"80", x"10", '1', 4, 4, x"0004000000001234");
+      end if;
+      program_done(x"4002");
+      command(x"60", x"4004", 0, x"000100000000");
+      expect_wide_header(x"60", x"D0", '1', 0, 4, x"0000000000040000");
+      complete(x"0000000000004004");
+      expect_header(x"0000020000704004");
+      complete(x"0000000000024004");
+      pop(rdata_s, rdata_empty_s, rdata_rd_s, x"0000000000000040");
+      expect("00010", resp_s, x"0000000000400460");
+      expect("00010", resp_s, x"00000000FFFF4000");
+    elsif FULL_RANGE_G and READ_PARAMETER_PAGE_G then
       -- При максимально представимой геометрии проверяем 48-й бит адреса и верхнюю границу.
       command(x"00", x"2001", 1, x"800000000000");
-      expect("10000", payload_s, x"0000800000000000");
-      expect("01000", hdr_s, x"0000028530002001");
+      expect_header(x"0000028530002001", x"0000800000000000");
       successful_read(x"2001", 1, x"00000000000000A1", x"0000000001200100");
       command(x"00", x"2002", 1, x"FFFFFFFFFFFF");
-      expect("10000", payload_s, x"0000FFFFFFFFFFFF");
-      expect("01000", hdr_s, x"0000028530002002");
+      expect_header(x"0000028530002002", x"0000FFFFFFFFFFFF");
       successful_read(x"2002", 1, x"00000000000000A2", x"0000000001200200");
       command(x"00", x"2003", 2, x"FFFFFFFFFFFF");
       expect_error(x"00", x"2003", 16#8B#);
     else
       -- 4 ГиБ: ROW = 040000h, COLUMN = 0000h.
       command(x"00", x"1001", 1, x"000100000000");
-      expect("10000", payload_s, x"0000000400000000");
-      expect("01000", hdr_s, x"0000026530001001");
+      expect_header(x"0000026530001001", x"0000000400000000");
       successful_read(x"1001", 1, x"00000000000000A1", x"0000000001100100");
 
       -- Последний байт LUN; проверяем адрес в PHY и чтение и запись.
       command(x"00", x"1002", 1, x"000447FFFFFF");
-      expect("10000", payload_s, x"000000111FFF3FFF");
-      expect("01000", hdr_s, x"0000026530001002");
+      expect_header(x"0000026530001002", x"000000111FFF3FFF");
       successful_read(x"1002", 1, x"000000000000005A", x"0000000001100200");
       command(x"80", x"1003", 1, x"000447FFFFFF");
       pop(wdata_s, wdata_empty_s, wdata_rd_s, x"AAAAAAAAAAAAAA5A");
-      expect("10000", payload_s, x"00005A111FFF3FFF");
-      expect("01000", hdr_s, x"0000026510801003");
+      expect("10000", payload_s, x"000000000000005A");
+      expect_header(x"0000026510801003", x"000000111FFF3FFF");
       program_done(x"1003");
 
       -- Первый адрес за пределом LUN отклоняется для чтения и записи.
@@ -286,14 +347,13 @@ begin
       -- 1023 байта точно заканчиваются на последнем байте последней страницы.
       command(x"80", x"1007", 1023, x"000447FFFC01");
       for i in 0 to 127 loop
-        pop(wdata_s, wdata_empty_s, wdata_rd_s, std_logic_vector(to_unsigned(i, 8)) & x"11223344556677");
+        pop(wdata_s, wdata_empty_s, wdata_rd_s, conv_std_logic_vector(i, 8) & x"11223344556677");
       end loop;
-      expect("10000", payload_s, x"556677111FFF3C01");
       for i in 0 to 126 loop
-        expect("10000", payload_s, x"556677" & std_logic_vector(to_unsigned(i, 8)) & x"11223344");
+        expect("10000", payload_s, conv_std_logic_vector(i, 8) & x"11223344556677");
       end loop;
-      expect("10000", payload_s, x"0000000011223344");
-      expect("01000", hdr_s, x"0007FE6510801007");
+      expect("10000", payload_s, x"0011223344556677");
+      expect_header(x"0007FE6510801007", x"000000111FFF3C01");
       program_done(x"1007");
 
       -- Сдвиг на один байт пересекает страницу; вся нагрузка отбрасывается.
@@ -303,17 +363,15 @@ begin
       end loop;
       expect_error(x"80", x"1008", 16#8B#);
       command(x"00", x"1009", 1, x"000100000000");
-      expect("10000", payload_s, x"0000000400000000");
-      expect("01000", hdr_s, x"0000026530001009");
+      expect_header(x"0000026530001009", x"0000000400000000");
       successful_read(x"1009", 1, x"00000000000000BB", x"0000000001100900");
 
       -- Последний блок выровнен; соседний адрес не подходит для Erase.
       reject_request(x"60", x"100A", 0, x"000447800001", 16#8A#);
       command(x"60", x"100B", 0, x"000447800000");
-      expect("10000", payload_s, x"0000000000111E00");
-      expect("01000", hdr_s, x"00000061D060100B");
+      expect_header(x"00000061D060100B", x"0000000000111E00");
       complete(x"000000000000100B");
-      expect("01000", hdr_s, x"000002000070100B");
+      expect_header(x"000002000070100B");
       complete(x"000000000002100B");
       pop(rdata_s, rdata_empty_s, rdata_rd_s, x"0000000000000040");
       expect("00010", resp_s, x"0000000000100B60");
@@ -321,7 +379,8 @@ begin
 
     end if;
 
-    report "PASS: 48-bit NAND address and large geometry" severity note;
+    report "PASS: 48-bit NAND address and large geometry, READ_PARAMETER_PAGE_G = " &
+           boolean'image(READ_PARAMETER_PAGE_G) severity note;
     std.env.finish;
   end process stimulus;
 end architecture sim;

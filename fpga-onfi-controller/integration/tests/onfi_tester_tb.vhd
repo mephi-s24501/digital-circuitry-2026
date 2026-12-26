@@ -2,6 +2,7 @@ library ieee;
   use ieee.std_logic_1164.all;
   use ieee.numeric_std.all;
   use work.Onfi_Pkg.all;
+  use work.onfi_test_pkg.all;
 
 -- Standalone Avalon-ST peer for the 29-request integration tester.
 entity onfi_tester_tb is
@@ -57,6 +58,7 @@ architecture behavioral of onfi_tester_tb is
   signal rst_ns  : std_logic := '0';
   signal req_s   : avlst_bus_t;
   signal rsp_s   : avlst_bus_t;
+  signal test_id_s : std_logic_vector(7 downto 0) := (others => '0');
 
   -- data_NB.hex starts at N mod 256 and increments by one per byte.
   -- Masked read endpoints below are fixed golden values for these files.
@@ -227,6 +229,7 @@ begin
 
     procedure accept_request(constant id : positive) is
     begin
+      test_id_s <= std_logic_vector(to_unsigned(id, test_id_s'length));
       expect_word(REQUESTS_C(id).word0, '1', '0');
 
       case id is
@@ -244,6 +247,7 @@ begin
       variable word0_v : avlst_word_t := REQUESTS_C(id).word0;
       variable word1_v : avlst_word_t := x"00000000FFFFE000";
     begin
+      test_id_s <= std_logic_vector(to_unsigned(id, test_id_s'length));
       case id is
         when 2 | 3 | 6 | 9 | 12 | 13 | 15 | 17 | 19 | 21 | 23 | 25 =>
           word0_v(33 downto 24) := (others => '0');

@@ -1,11 +1,14 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
+use work.Onfi_Pkg.header_in_vector_t;
 use work.onfi_test_pages.all;
 
 entity tb_onfi_slave_fsm is
   generic (
-    SCENARIO_G : string := "common"
+    SCENARIO_G : string := "common";
+    MAX_DATA_BYTES_G : positive := 1024
   );
 end entity tb_onfi_slave_fsm;
 
@@ -16,7 +19,7 @@ architecture sim of tb_onfi_slave_fsm is
   type words_t is array (natural range <>) of word_t;
   type counts_t is array (natural range <>) of std_logic_vector(10 downto 0);
   constant REQUEST_HEADER_C : natural := 0;
-  constant REQUEST_DATA_C   : natural := 1;
+  constant REQUEST_DATA_FIFO_C   : natural := 1;
   constant SLAVE_ERROR_C    : natural := 2;
   constant RESPONSE_HDR_C   : natural := 3;
   constant RESPONSE_DATA_C  : natural := 4;
@@ -27,7 +30,7 @@ architecture sim of tb_onfi_slave_fsm is
 
   function fifo_address_bits(queue_index : natural) return positive is
   begin
-    if queue_index = REQUEST_DATA_C or queue_index = RESPONSE_DATA_C then
+    if queue_index = REQUEST_DATA_FIFO_C or queue_index = RESPONSE_DATA_C then
       return 7;
     end if;
     return 2;
@@ -55,10 +58,8 @@ architecture sim of tb_onfi_slave_fsm is
   signal fifo_empty_s : std_logic_vector(0 to 5);
   signal fifo_counts_s : counts_t(0 to 5);
   signal fifo_write_counts_s : counts_t(0 to 5);
-  signal hdr_two_slots_s : std_logic;
-  signal err_two_slots_s : std_logic;
 
-  signal hdr_in_s : word_t;
+  signal hdr_in_s : header_in_vector_t;
   signal hdr_in_wr_s : std_logic;
   signal payload_s : word_t;
   signal payload_wr_s : std_logic;
@@ -76,10 +77,13 @@ begin
   fsm_clk_s <= not fsm_clk_s after CLOCK_PERIOD_C / 2;
   master_clk_s <= not master_clk_s after 9 ns;
   phy_data_empty_s <= '1' when phy_data_count_s = 0 else '0';
-  hdr_two_slots_s <= '1' when unsigned(fifo_write_counts_s(REQUEST_HEADER_C)) <= 2 and fifo_full_s(REQUEST_HEADER_C) = '0' else '0';
-  err_two_slots_s <= '1' when unsigned(fifo_write_counts_s(SLAVE_ERROR_C)) <= 2 and fifo_full_s(SLAVE_ERROR_C) = '0' else '0';
 
   slave : entity work.avalon_stream_input
+    generic map (
+      DATA_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(REQUEST_DATA_FIFO_C),
+      HDR_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(REQUEST_HEADER_C),
+      ERR_FIFO_ADDRESS_WIDTH_G => fifo_address_bits(SLAVE_ERROR_C)
+    )
     port map (
       sys_clock_i => slave_clk_s,
       sys_reset_ni => rst_n_s,
@@ -88,13 +92,14 @@ begin
       avl_st_start_of_packet_i => in_sop_s,
       avl_st_end_of_packet_i => in_eop_s,
       avl_st_ready_o => in_ready_s,
-      data_fifo_full_i => fifo_full_s(REQUEST_DATA_C),
-      data_fifo_write_data_o => fifo_in_s(REQUEST_DATA_C),
-      data_fifo_write_en_o => fifo_write_s(REQUEST_DATA_C),
-      hdr_fifo_two_slots_i => hdr_two_slots_s,
+      data_fifo_full_i => fifo_full_s(REQUEST_DATA_FIFO_C),
+      data_fifo_wr_usedw_i => fifo_write_counts_s(REQUEST_DATA_FIFO_C)(fifo_address_bits(REQUEST_DATA_FIFO_C) downto 0),
+      data_fifo_write_data_o => fifo_in_s(REQUEST_DATA_FIFO_C),
+      data_fifo_write_en_o => fifo_write_s(REQUEST_DATA_FIFO_C),
+      hdr_fifo_wr_usedw_i => fifo_write_counts_s(REQUEST_HEADER_C)(fifo_address_bits(REQUEST_HEADER_C) downto 0),
       hdr_fifo_write_data_o => fifo_in_s(REQUEST_HEADER_C),
       hdr_fifo_write_en_o => fifo_write_s(REQUEST_HEADER_C),
-      err_fifo_two_slots_i => err_two_slots_s,
+      err_fifo_wr_usedw_i => fifo_write_counts_s(SLAVE_ERROR_C)(fifo_address_bits(SLAVE_ERROR_C) downto 0),
       err_fifo_write_data_o => fifo_in_s(SLAVE_ERROR_C),
       err_fifo_write_en_o => fifo_write_s(SLAVE_ERROR_C)
     );
@@ -108,9 +113,9 @@ begin
     signal write_count_s : std_logic_vector(ADDR_WIDTH_C downto 0);
   begin
     write_clk_s <= slave_clk_s when i <= SLAVE_ERROR_C else fsm_clk_s;
-    read_clk_s <= fsm_clk_s when i <= REQUEST_DATA_C else master_clk_s;
-    fifo_counts_s(i) <= std_logic_vector(resize(unsigned(read_count_s), fifo_counts_s(i)'length));
-    fifo_write_counts_s(i) <= std_logic_vector(resize(unsigned(write_count_s), fifo_write_counts_s(i)'length));
+    read_clk_s <= fsm_clk_s when i <= REQUEST_DATA_FIFO_C else master_clk_s;
+    fifo_counts_s(i) <= conv_std_logic_vector(unsigned(read_count_s), fifo_counts_s(i)'length);
+    fifo_write_counts_s(i) <= conv_std_logic_vector(unsigned(write_count_s), fifo_write_counts_s(i)'length);
     queue : entity work.async_fifo
       generic map (
         DATA_WIDTH_G => 64,
@@ -133,7 +138,13 @@ begin
 
   dut : entity work.onfi_fsm_control
     generic map (
-      MAX_DATA_BYTES_G => 768,
+      ENABLE_READ_PARAM_PAGE_G => true,
+      PAGE_DATA_BYTES_G => 16384,
+      PAGES_PER_BLOCK_G => 512,
+      BLOCKS_PER_LUN_G => 2192,
+      COL_CYCLES_G => 2,
+      ROW_CYCLES_G => 3,
+      MAX_DATA_BYTES_G => MAX_DATA_BYTES_G,
       HDR_OUT_WAIT_CYCLES_G => 10000,
       RDATA_WAIT_CYCLES_G => 8
     )
@@ -143,9 +154,9 @@ begin
       req_hdr_data_i => fifo_out_s(REQUEST_HEADER_C),
       req_hdr_empty_i => fifo_empty_s(REQUEST_HEADER_C),
       req_hdr_rd_en_o => fifo_read_s(REQUEST_HEADER_C),
-      req_wdata_data_i => fifo_out_s(REQUEST_DATA_C),
-      req_wdata_empty_i => fifo_empty_s(REQUEST_DATA_C),
-      req_wdata_rd_en_o => fifo_read_s(REQUEST_DATA_C),
+      req_wdata_data_i => fifo_out_s(REQUEST_DATA_FIFO_C),
+      req_wdata_empty_i => fifo_empty_s(REQUEST_DATA_FIFO_C),
+      req_wdata_rd_en_o => fifo_read_s(REQUEST_DATA_FIFO_C),
       hdr_in_data_o => hdr_in_s,
       hdr_in_full_i => '0',
       hdr_in_wr_en_o => hdr_in_wr_s,
@@ -201,11 +212,12 @@ begin
     );
 
   phy : process (fsm_clk_s) is
-    variable payload_v : words_t(0 to 1);
+    variable payload_v : words_t(0 to 127);
     variable payload_count_v : natural := 0;
     variable response_bytes_v : natural;
     variable expected_header_v : word_t;
-    variable expected_payload_v : words_t(0 to 1);
+    variable expected_address_v : word_t;
+    variable expected_payload_v : words_t(0 to 127);
     variable expected_words_v : natural;
     variable parameter_mode_v : boolean := false;
     variable parameter_index_v : natural range 0 to 31 := 0;
@@ -236,14 +248,14 @@ begin
       if hdr_in_wr_s = '1' then
         assert hdr_out_empty_s = '1' and phy_data_count_s = 0 severity failure;
         expected_words_v := 0;
+        expected_address_v := (others => '0');
         response_bytes_v := 0;
         parameter_mode_v := false;
         phy_data_s <= x"0807060504030201";
         case hdr_in_s(15 downto 0) is
           when x"0001" | x"0014" =>
             expected_header_v := x"000008653000" & hdr_in_s(15 downto 0);
-            expected_payload_v(0) := x"0000000000000012";
-            expected_words_v := 1;
+            expected_address_v := x"0000000000000012";
             response_bytes_v := 4;
           when x"0000" | x"0002" =>
             if hdr_in_s(23 downto 16) = x"EC" then
@@ -254,22 +266,30 @@ begin
             else
               expected_header_v := x"0000000000FF" & hdr_in_s(15 downto 0);
             end if;
-          when x"0010" | x"0020" | x"0041" =>
+          when x"0010" | x"0020" | x"0041" | x"0050" =>
             if hdr_in_s(23 downto 16) = x"70" then
               expected_header_v := x"000002000070" & hdr_in_s(15 downto 0);
               phy_data_s <= x"0000000000000040";
               response_bytes_v := 1;
             elsif hdr_in_s(15 downto 0) = x"0010" then
               expected_header_v := x"00000061D0600010";
-              expected_payload_v(0) := x"0000000000000040";
-              expected_words_v := 1;
+              expected_address_v := x"0000000000000040";
+            elsif hdr_in_s(15 downto 0) = x"0050" then
+              expected_header_v := x"0008006510800050";
+              expected_address_v := x"0000000000000400";
+              expected_words_v := 128;
+              for i in expected_payload_v'range loop
+                expected_payload_v(i) := x"FF112233445566" & conv_std_logic_vector(i, 8);
+              end loop;
             elsif hdr_in_s(15 downto 0) = x"0020" then
               expected_header_v := x"00000A6510800020";
-              expected_payload_v := (x"0302010000000012", x"0000000000000004");
-              expected_words_v := 2;
+              expected_address_v := x"0000000000000012";
+              expected_payload_v(0) := x"0000000004030201";
+              expected_words_v := 1;
             else
               expected_header_v := x"0000026510800041";
-              expected_payload_v(0) := x"00005A0000000000";
+              expected_address_v := x"0000000000000000";
+              expected_payload_v(0) := x"000000000000005A";
               expected_words_v := 1;
             end if;
           when x"0011" =>
@@ -277,23 +297,21 @@ begin
             response_bytes_v := 256;
           when x"0012" =>
             expected_header_v := x"0000080200EF0012";
-            expected_payload_v(0) := x"0000000000001001";
+            expected_address_v := x"0000000000000001";
+            expected_payload_v(0) := x"0000000000000015";
             expected_words_v := 1;
           when x"0013" =>
             expected_header_v := x"0000080200EE0013";
-            expected_payload_v(0) := x"0000000000000001";
-            expected_words_v := 1;
-            phy_data_s <= x"0000000000000010";
+            expected_address_v := x"0000000000000001";
+            phy_data_s <= x"0000000000000015";
             response_bytes_v := 4;
           when x"0015" =>
             expected_header_v := x"00000805E0050015";
-            expected_payload_v(0) := x"0000000000000020";
-            expected_words_v := 1;
+            expected_address_v := x"0000000000000020";
             response_bytes_v := 4;
           when x"0016" =>
             expected_header_v := x"0000080200900016";
-            expected_payload_v(0) := x"0000000000000020";
-            expected_words_v := 1;
+            expected_address_v := x"0000000000000020";
             phy_data_s <= x"0000000049464E4F";
             response_bytes_v := 4;
           when x"0018" =>
@@ -307,18 +325,22 @@ begin
               response_bytes_v := 1;
             elsif hdr_in_s(15 downto 0) = x"0021" then
               expected_header_v := x"0000026510800021";
-              expected_payload_v(0) := x"0000300000000000";
+              expected_address_v := x"0000000000000000";
+              expected_payload_v(0) := x"0000000000000030";
               expected_words_v := 1;
             else
               expected_header_v := x"0000126510800022";
-              expected_payload_v := (x"03027F0000000000", x"0000000807060504");
+              expected_address_v := x"0000000000000000";
+              expected_payload_v(0) := x"080706050403027F";
+              expected_payload_v(1) := x"0000000000000000";
               expected_words_v := 2;
             end if;
           when others =>
             assert false report "Rejected packet reached PHY: " & to_hstring(hdr_in_s) severity failure;
         end case;
 
-        assert hdr_in_s = expected_header_v report "PHY header mismatch: " & to_hstring(hdr_in_s) severity failure;
+        assert hdr_in_s = ("0000000" & expected_address_v & expected_header_v(56 downto 0))
+          report "PHY header mismatch: " & to_hstring(hdr_in_s) severity failure;
         assert payload_count_v = expected_words_v report "PHY payload length mismatch" severity failure;
         for i in 1 to expected_words_v loop
           assert payload_v(i - 1) = expected_payload_v(i - 1)
@@ -326,7 +348,7 @@ begin
         end loop;
 
         payload_count_v := 0;
-        hdr_out_s <= (63 downto 33 => '0') & std_logic_vector(to_unsigned(response_bytes_v, 16)) &
+        hdr_out_s <= (63 downto 33 => '0') & conv_std_logic_vector(response_bytes_v, 16) &
                      '0' & hdr_in_s(15 downto 0);
         hdr_out_empty_s <= '0';
         phy_data_count_s <= (response_bytes_v + 7) / 8;
@@ -343,8 +365,8 @@ begin
   stimulus : process is
     function word_0(opcode : byte_t; id : id_t; length : natural; code : natural := 0) return word_t is
     begin
-      return (63 downto 42 => '0') & std_logic_vector(to_unsigned(code, 8)) &
-             std_logic_vector(to_unsigned(length, 10)) & id & opcode;
+      return (63 downto 42 => '0') & conv_std_logic_vector(code, 8) &
+             conv_std_logic_vector(length, 10) & id & opcode;
     end function word_0;
 
     procedure send(data : word_t; sop : std_logic; eop : std_logic) is
@@ -418,6 +440,10 @@ begin
       request(x"FF", x"0002", 0, x"00000000", NO_PAYLOAD_C);
       response(x"FF", x"0002");
     elsif SCENARIO_G = "opcodes" then
+      -- Неизвестный код отклоняет Slave. Любой дескриптор с этим ID на PHY вызовет отказ стенда.
+      request(x"0C", x"0019", 4, x"00000000", NO_PAYLOAD_C);
+      receive(word_0(x"0C", x"0019", 4, 16#02#), '1', '0');
+      receive(x"FFFF000000000000", '0', '1');
       request(x"60", x"0010", 0, x"00020000", NO_PAYLOAD_C);
       response(x"60", x"0010", 0, x"00000000FFFF4000");
       request(x"EC", x"0011", 256, x"00000000", NO_PAYLOAD_C);
@@ -426,11 +452,11 @@ begin
         receive(x"0807060504030201", '0', '0');
       end loop;
       receive(x"0807060504030201", '0', '1');
-      request(x"EF", x"0012", 4, x"00000001", (0 => x"0000000000000010"));
+      request(x"EF", x"0012", 4, x"00000001", (0 => x"0000000000000015"));
       response(x"EF", x"0012");
       request(x"EE", x"0013", 4, x"00000001", NO_PAYLOAD_C);
       response(x"EE", x"0013", 4);
-      receive(x"0000000000000010", '0', '1');
+      receive(x"0000000000000015", '0', '1');
       request(x"00", x"0014", 4, x"00000012", NO_PAYLOAD_C);
       response(x"00", x"0014", 4);
       receive(x"0000000004030201", '0', '1');
@@ -469,6 +495,20 @@ begin
       receive(x"A53C000000000000", '0', '1');
       request(x"FF", x"0002", 0, x"00000000", NO_PAYLOAD_C);
       response(x"FF", x"0002");
+    elsif SCENARIO_G = "max-length" then
+      send(word_0(x"80", x"0050", 0), '1', '0');
+      send(x"FFFF000000000400", '0', '0');
+      for i in 0 to 126 loop
+        send(x"FF112233445566" & conv_std_logic_vector(i, 8), '0', '0');
+      end loop;
+      send(x"FF1122334455667F", '0', '1');
+      response(x"80", x"0050", 0, x"00000000FFFF4000");
+      request(x"85", x"0051", 0, x"00000000", (0 to 127 => x"AAAAAAAAAAAAAAAA"));
+      reject_response(x"85", x"0051", 16#90#);
+      request(x"EF", x"0052", 0, x"00000001", (0 to 127 => x"BBBBBBBBBBBBBBBB"));
+      request(x"80", x"0041", 1, x"00000000", (0 => x"BBBBBBBBBBBBBB5A"));
+      reject_response(x"EF", x"0052", 16#8B#);
+      response(x"80", x"0041", 0, x"00000000FFFF4000");
     elsif SCENARIO_G = "fsm-drain" then
       -- Недопустимый адрес записи: отбросить два слова перед следующим запросом.
       send(word_0(x"80", x"0043", 9), '1', '0');

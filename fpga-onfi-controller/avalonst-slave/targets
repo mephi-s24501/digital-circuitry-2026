@@ -2,6 +2,7 @@ allow_no_qsf
 
 rtl=(
   AvalonStreamInput.vhd
+  AvalonStreamInput_Pkg.vhd
 )
 
 bench=(
