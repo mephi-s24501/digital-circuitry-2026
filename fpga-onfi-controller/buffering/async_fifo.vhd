@@ -27,7 +27,7 @@ architecture rtl of async_fifo is
   type memory_t is array (0 to 2 ** ADDRESS_WIDTH_G - 1) of
     std_logic_vector(DATA_WIDTH_G - 1 downto 0);
 
-  -- Содержимое RAM после сброса скрыто до первого принятого чтения.
+  -- Содержимое RAM не очищается при сбросе.
   signal memory_r : memory_t;
 
   -- Сторона записи: wr_clk.
@@ -51,7 +51,6 @@ architecture rtl of async_fifo is
   signal rd_empty_next_s : std_logic;
   signal rd_accept_s : std_logic;
   signal memory_read_r : std_logic_vector(DATA_WIDTH_G - 1 downto 0);
-  signal read_data_valid_r : std_logic;
 
   -- Вспомогательные функции.
   function gray_to_binary(value : std_logic_vector) return std_logic_vector is
@@ -78,7 +77,7 @@ begin
   rd_empty_next_s <= '1' when rd_gray_next_s = wr_gray_rd_sync2_r else '0';
 
   rd_empty_o <= rd_empty_r;
-  read_data_o <= memory_read_r when read_data_valid_r = '1' else (others => '0');
+  read_data_o <= memory_read_r;
 
   read_pointer_to_write : process(wr_clk_i, nrst_i)
   begin
@@ -137,19 +136,15 @@ begin
       rd_gray_r <= (others => '0');
       rd_empty_r <= '1';
       rd_usedw_o <= (others => '0');
-      read_data_valid_r <= '0';
     elsif rising_edge(rd_clk_i) then
       rd_bin_r <= rd_bin_next_s;
       rd_gray_r <= rd_gray_next_s;
       rd_empty_r <= rd_empty_next_s;
       rd_usedw_o <= gray_to_binary(wr_gray_rd_sync2_r) - rd_bin_next_s;
-      if rd_accept_s = '1' then
-        read_data_valid_r <= '1';
-      end if;
     end if;
   end process read_control;
 
-  memory_read : process(rd_clk_i)
+  memory_read : process(rd_clk_i, nrst_i)
   begin
     if rising_edge(rd_clk_i) then
       -- Принятое чтение выставляет текущее слово после фронта.
@@ -157,6 +152,11 @@ begin
         memory_read_r <= memory_r(CONV_INTEGER(rd_bin_r(ADDRESS_WIDTH_G - 1 downto 0)));
       end if;
     end if;
+    -- pragma translate_off
+    if nrst_i = '0' then
+      memory_read_r <= (others => '0');
+    end if;
+    -- pragma translate_on
   end process memory_read;
 
 end architecture;
