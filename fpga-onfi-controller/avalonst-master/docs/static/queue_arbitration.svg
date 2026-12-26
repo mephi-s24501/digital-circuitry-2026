@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="417" viewBox="0 0 1000 417">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#263849"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="998" height="415" fill="#fff"/>
+  <g stroke="#415568" stroke-width="2" fill="#edf3f8">
+    <rect x="12" y="18" width="239" height="72" rx="5"/>
+    <rect x="12" y="110" width="239" height="72" rx="5"/>
+    <rect x="12" y="202" width="239" height="72" rx="5"/>
+    <rect x="12" y="324" width="239" height="72" rx="5"/>
+    <rect x="309" y="110" width="160" height="72" rx="5"/>
+    <rect x="520" y="110" width="186" height="72" rx="5"/>
+    <rect x="309" y="324" width="397" height="72" rx="5"/>
+    <rect x="753" y="216" width="233" height="72" rx="5"/>
+    <rect x="753" y="324" width="233" height="72" rx="5"/>
+  </g>
+  <g stroke="#263849" stroke-width="2.4" fill="none" marker-end="url(#arrow)">
+    <path d="M251 54H280V127H309"/>
+    <path d="M251 146H309"/>
+    <path d="M251 238H280V165H309"/>
+    <path d="M469 146H520"/>
+    <path d="M251 360H309"/>
+    <path d="M706 146H739V237H753"/>
+    <path d="M706 360H728V267H753"/>
+    <path d="M869 288V324"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="21" fill="#152536" text-anchor="middle">
+    <text x="132" y="46"><tspan x="132">Заголовки успешных</tspan><tspan x="132" dy="25">ответов</tspan></text>
+    <text x="132" y="138"><tspan x="132">Заголовки ошибок</tspan><tspan x="132" dy="25">входного модуля</tspan></text>
+    <text x="132" y="230"><tspan x="132">Заголовки ошибок</tspan><tspan x="132" dy="25">автомата ONFI</tspan></text>
+    <text x="132" y="367">Очередь данных</text>
+    <text x="389" y="138"><tspan x="389">Выбор</tspan><tspan x="389" dy="25">очереди</tspan></text>
+    <text x="613" y="138"><tspan x="613">Чтение</tspan><tspan x="613" dy="25">заголовка</tspan></text>
+    <text x="507" y="367">Чтение данных и применение масок</text>
+    <text x="869" y="259">Выходной регистр</text>
+    <text x="869" y="367">Выход Avalon-ST</text>
+  </g>
+</svg>
