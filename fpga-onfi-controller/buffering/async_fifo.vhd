@@ -29,6 +29,8 @@ architecture rtl of async_fifo is
 
   -- Содержимое RAM не очищается при сбросе.
   signal memory_r : memory_t;
+  attribute ramstyle : string;
+  attribute ramstyle of memory_r : signal is "M9K";
 
   -- Сторона записи: wr_clk.
   signal wr_bin_r : pointer_t;
@@ -146,17 +148,16 @@ begin
 
   memory_read : process(rd_clk_i, nrst_i)
   begin
-    if rising_edge(rd_clk_i) then
+    if nrst_i = '0' then
+    -- pragma translate_off
+      memory_read_r <= (others => '0');
+    -- pragma translate_on
+    elsif rising_edge(rd_clk_i) then
       -- Принятое чтение выставляет текущее слово после фронта.
       if rd_accept_s = '1' then
         memory_read_r <= memory_r(CONV_INTEGER(rd_bin_r(ADDRESS_WIDTH_G - 1 downto 0)));
       end if;
     end if;
-    -- pragma translate_off
-    if nrst_i = '0' then
-      memory_read_r <= (others => '0');
-    end if;
-    -- pragma translate_on
   end process memory_read;
 
 end architecture;
