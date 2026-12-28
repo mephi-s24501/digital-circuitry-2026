@@ -291,9 +291,30 @@ begin
                     dirty_s = '1' and framebuf_busy_i = '0' and window_ready_s = '1';
   tx_done_s      <= tx_state_s = TX_STOP and i2c_idle_s = '1';
 
+  -- process is
+  --   variable addr_v : std_logic_vector(rd_addr_s'range);
+  -- begin
+  --
+  --   addr_v := glyph_addr(tx_idx_comb_s, draw_ptr_comb_s);
+  --   wait for 17 ns;
+  --   rd_addr_s <= addr_v;
+  --
+  -- end process;
+  --
+  -- process is
+  --   variable byte_v : std_logic_vector(i2c_data_wr_s'range);
+  -- begin
+  --
+  --   byte_v := tx_byte(tx_kind_comb_s, tx_idx_comb_s, glyph_comb_s);
+  --   wait for 17 ns;
+  --   i2c_data_wr_s  <= byte_v;
+  --
+  -- end process;
+
+  -- Multi-cycle processing: set *_comb_s in clocked process,
+  -- use function results much later
   i2c_data_wr_s  <= tx_byte(tx_kind_comb_s, tx_idx_comb_s, glyph_comb_s);
   rd_addr_s      <= glyph_addr(tx_idx_comb_s, draw_ptr_comb_s);
-
 
   u_i2c : entity work.i2c_master_flow_mmode(behavior)
     generic map (
