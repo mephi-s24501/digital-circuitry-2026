@@ -100,7 +100,7 @@ architecture rtl of Display_Driver is
   signal tx_start_s     : std_logic;
   signal tx_kind_s      : tx_kind_t;
   signal tx_len_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0);
-  signal tx_idx_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+  signal tx_idx_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0); -- one-based index
   signal tx_retry_s     : std_logic;
   signal init_done_s    : std_logic;
   signal window_ready_s : std_logic;
@@ -394,7 +394,7 @@ begin
           end if;
 
         when TX_ACTIVE =>
-          if (ack_rise_s = '1' and tx_idx_s = tx_len_s - 1) then
+          if (ack_rise_s = '1' and tx_idx_s = tx_len_s) then
             tx_state_s <= TX_STOP;
           end if;
 
@@ -440,8 +440,8 @@ begin
       end if;
 
       if (tx_start_s = '1') then
-        tx_idx_s <= (others => '0');
-      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s - 1) then
+        tx_idx_s <= conv_std_logic_vector(1, tx_idx_s'length);
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s) then
         tx_idx_s <= tx_idx_s + 1;
       end if;
 
@@ -455,9 +455,9 @@ begin
         tx_kind_comb_s <= tx_kind_s;
         tx_idx_comb_s  <= (others => '0');
         glyph_comb_s   <= glyph_s;
-      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s - 1) then
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s) then
         tx_kind_comb_s <= tx_kind_s;
-        tx_idx_comb_s  <= tx_idx_s + 1;
+        tx_idx_comb_s  <= tx_idx_s;
         glyph_comb_s   <= glyph_s;
       end if;
 
@@ -467,8 +467,8 @@ begin
       if (tx_start_s = '1' and tx_kind_s = TX_KIND_DATA) then
         draw_ptr_comb_s <= draw_ptr_s;
       elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and
-             tx_idx_s /= tx_len_s - 1 and
-             tx_kind_s = TX_KIND_DATA and tx_idx_s + 1 < DATA_LEN_C - 1) then
+             tx_idx_s /= tx_len_s and
+             tx_kind_s = TX_KIND_DATA and tx_idx_s < DATA_LEN_C - 1) then
         draw_ptr_comb_s <= draw_ptr_s;
       end if;
     end if;
