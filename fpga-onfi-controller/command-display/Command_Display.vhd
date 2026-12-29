@@ -5,7 +5,7 @@ library ieee;
 
 entity Command_Display is
   generic (
-    INPUT_CLOCK_HZ_G       : positive := 50_000_000;
+    INPUT_CLOCK_HZ_G       : positive := 100_000_000;
     I2C_CLOCK_HZ_G         : positive := 300_000;
     DEBOUNCE_WAIT_CYCLES_G : natural  := 0 -- leave default for 1 ms
   );

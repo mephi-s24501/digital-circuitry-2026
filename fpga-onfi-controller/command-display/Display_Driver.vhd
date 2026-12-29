@@ -100,7 +100,7 @@ architecture rtl of Display_Driver is
   signal tx_start_s     : std_logic;
   signal tx_kind_s      : tx_kind_t;
   signal tx_len_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0);
-  signal tx_idx_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+  signal tx_idx_s       : std_logic_vector(TX_IDX_W_C - 1 downto 0); -- one-based index
   signal tx_retry_s     : std_logic;
   signal init_done_s    : std_logic;
   signal window_ready_s : std_logic;
@@ -125,6 +125,11 @@ architecture rtl of Display_Driver is
   signal dirty_s     : std_logic;
   signal dirty_clr_s : std_logic;
   signal framebuf_busy_d_s    : std_logic;
+
+  signal tx_kind_comb_s  : tx_kind_t;
+  signal tx_idx_comb_s   : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+  signal glyph_comb_s    : glyph_t;
+  signal draw_ptr_comb_s : std_logic_vector(FB_PTR_W_C - 1 downto 0);
 
   signal glyph_s   : glyph_t;
   signal rd_addr_s : std_logic_vector(7 downto 0);
@@ -151,6 +156,116 @@ architecture rtl of Display_Driver is
     end if;
   end function next_page_ptr;
 
+  -- One GDDRAM byte: bit b is display row 8*page+b of column col.  Rows
+  -- 0..1 of a text row come from the latched page, rows 2..3 from its
+  -- predecessor; the glyph for the cell has already been fetched from RAM.
+  function data_byte(
+    idx   : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+    glyph : glyph_t
+  ) return std_logic_vector is
+    variable page_v : natural range 0 to GDDRAM_PAGES_C - 1;
+    variable col_v  : natural range 0 to GDDRAM_COLS_C - 1;
+    variable dx_v   : integer range -X_MARGIN_C to GDDRAM_COLS_C - X_MARGIN_C - 1;
+    variable gx_v   : natural range 0 to CELL_W_C - 1;
+    variable gy_v   : natural range 0 to CELL_H_C - 1;
+    variable byte_v : std_logic_vector(7 downto 0) := (others => '0');
+  begin
+    page_v := conv_integer(idx) / GDDRAM_COLS_C;
+    col_v  := conv_integer(idx) mod GDDRAM_COLS_C;
+    dx_v   := col_v - X_MARGIN_C;
+
+    if (dx_v >= 0 and dx_v < DISPLAY_COLS_C * CELL_W_C) then
+      gx_v := dx_v mod CELL_W_C;
+
+      if (gx_v < GLYPH_WIDTH_C) then
+        for b in 0 to 7 loop
+          gy_v := (page_v mod PAGES_PER_ROW_C) * GDDRAM_PAGE_H_C + b;
+          if (gy_v < GLYPH_HEIGHT_C) then
+            byte_v(b) := glyph(gy_v * GLYPH_WIDTH_C +
+                               GLYPH_WIDTH_C - 1 - gx_v);
+          end if;
+        end loop;
+      end if;
+    end if;
+
+    return byte_v;
+  end function data_byte;
+
+  -- RAM address of the glyph that owns byte idx.  The selected page fills
+  -- the lower two text rows and its predecessor the upper two, so older
+  -- commands scroll in at the top.  Bytes that fall outside the text area
+  -- map to address 0 and are discarded by data_byte.
+  function glyph_addr(
+    idx     : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+    fb_view : std_logic_vector(FB_PTR_W_C - 1 downto 0)
+  ) return std_logic_vector is
+    variable page_v : natural range 0 to GDDRAM_PAGES_C - 1;
+    variable col_v  : natural range 0 to GDDRAM_COLS_C - 1;
+    variable dx_v   : integer range -X_MARGIN_C to GDDRAM_COLS_C - X_MARGIN_C - 1;
+    variable ch_v   : natural range 0 to DISPLAY_COLS_C - 1;
+    variable gx_v   : natural range 0 to CELL_W_C - 1;
+    variable row_v  : natural range 0 to GDDRAM_PAGES_C / PAGES_PER_ROW_C - 1;
+    variable sel_v  : std_logic_vector(FB_PTR_W_C - 1 downto 0);
+    variable addr_v : natural := 0;
+  begin
+    -- tx_idx_comb_s is set without this guard,
+    -- so have to guard here
+    if conv_integer(idx) >= DATA_LEN_C - 1 then
+      return conv_std_logic_vector(0, 8);
+    end if;
+
+    page_v := conv_integer(idx) / GDDRAM_COLS_C;
+    col_v  := conv_integer(idx) mod GDDRAM_COLS_C;
+    dx_v   := col_v - X_MARGIN_C;
+
+    if (dx_v >= 0 and dx_v < DISPLAY_COLS_C * CELL_W_C) then
+      ch_v := dx_v / CELL_W_C;
+      gx_v := dx_v mod CELL_W_C;
+
+      if (gx_v < GLYPH_WIDTH_C) then
+        row_v := page_v / PAGES_PER_ROW_C;
+        if (row_v < DISPLAY_ROWS_C) then
+          sel_v := prev_page_ptr(fb_view);
+        else
+          sel_v := fb_view;
+        end if;
+
+        addr_v := conv_integer(sel_v) * DISPLAY_PAGE_LEN_C +
+                  (row_v mod 2) * DISPLAY_COLS_C + ch_v;
+      end if;
+    end if;
+
+    return conv_std_logic_vector(addr_v, 8);
+  end function glyph_addr;
+
+  function tx_byte(
+    kind  : tx_kind_t;
+    idx   : std_logic_vector(TX_IDX_W_C - 1 downto 0);
+    glyph : glyph_t
+  ) return std_logic_vector is
+    variable idx_v : natural range 0 to DATA_LEN_C - 1;
+  begin
+    if (kind = TX_KIND_SETUP) then
+      idx_v := conv_integer(idx);
+      if (idx_v < INIT_CMDS_C'length) then
+        return INIT_CMDS_C(idx_v);
+      else
+        return x"00";
+      end if;
+    elsif (kind = TX_KIND_WINDOW) then
+      idx_v := conv_integer(idx);
+      if (idx_v < WINDOW_CMDS_C'length) then
+        return WINDOW_CMDS_C(idx_v);
+      else
+        return x"00";
+      end if;
+    elsif (idx = 0) then
+      return x"40"; -- data control byte
+    else
+      return data_byte(idx - 1, glyph);
+    end if;
+  end function tx_byte;
+
 begin
 
   assert I2C_CLOCK_HZ_G <= 400_000
@@ -176,6 +291,30 @@ begin
                     dirty_s = '1' and framebuf_busy_i = '0' and window_ready_s = '1';
   tx_done_s      <= tx_state_s = TX_STOP and i2c_idle_s = '1';
 
+  -- process is
+  --   variable addr_v : std_logic_vector(rd_addr_s'range);
+  -- begin
+  --
+  --   addr_v := glyph_addr(tx_idx_comb_s, draw_ptr_comb_s);
+  --   wait for 17 ns;
+  --   rd_addr_s <= addr_v;
+  --
+  -- end process;
+  --
+  -- process is
+  --   variable byte_v : std_logic_vector(i2c_data_wr_s'range);
+  -- begin
+  --
+  --   byte_v := tx_byte(tx_kind_comb_s, tx_idx_comb_s, glyph_comb_s);
+  --   wait for 17 ns;
+  --   i2c_data_wr_s  <= byte_v;
+  --
+  -- end process;
+
+  -- Multi-cycle processing: set *_comb_s in clocked process,
+  -- use function results much later
+  i2c_data_wr_s  <= tx_byte(tx_kind_comb_s, tx_idx_comb_s, glyph_comb_s);
+  rd_addr_s      <= glyph_addr(tx_idx_comb_s, draw_ptr_comb_s);
 
   u_i2c : entity work.i2c_master_flow_mmode(behavior)
     generic map (
@@ -276,7 +415,7 @@ begin
           end if;
 
         when TX_ACTIVE =>
-          if (ack_rise_s = '1' and tx_idx_s = tx_len_s - 1) then
+          if (ack_rise_s = '1' and tx_idx_s = tx_len_s) then
             tx_state_s <= TX_STOP;
           end if;
 
@@ -294,119 +433,18 @@ begin
   -- ena, which makes the master generate STOP.
   tx_clock : process (clk_i, rst_ni) is
 
-    -- One GDDRAM byte: bit b is display row 8*page+b of column col.  Rows
-    -- 0..1 of a text row come from the latched page, rows 2..3 from its
-    -- predecessor; the glyph for the cell has already been fetched from RAM.
-    function data_byte(
-      idx   : std_logic_vector(TX_IDX_W_C - 1 downto 0);
-      glyph : glyph_t
-    ) return std_logic_vector is
-      variable page_v : natural range 0 to GDDRAM_PAGES_C - 1;
-      variable col_v  : natural range 0 to GDDRAM_COLS_C - 1;
-      variable dx_v   : integer range -X_MARGIN_C to GDDRAM_COLS_C - X_MARGIN_C - 1;
-      variable gx_v   : natural range 0 to CELL_W_C - 1;
-      variable gy_v   : natural range 0 to CELL_H_C - 1;
-      variable byte_v : std_logic_vector(7 downto 0) := (others => '0');
-    begin
-      page_v := conv_integer(idx) / GDDRAM_COLS_C;
-      col_v  := conv_integer(idx) mod GDDRAM_COLS_C;
-      dx_v   := col_v - X_MARGIN_C;
-
-      if (dx_v >= 0 and dx_v < DISPLAY_COLS_C * CELL_W_C) then
-        gx_v := dx_v mod CELL_W_C;
-
-        if (gx_v < GLYPH_WIDTH_C) then
-          for b in 0 to 7 loop
-            gy_v := (page_v mod PAGES_PER_ROW_C) * GDDRAM_PAGE_H_C + b;
-            if (gy_v < GLYPH_HEIGHT_C) then
-              byte_v(b) := glyph(gy_v * GLYPH_WIDTH_C +
-                                 GLYPH_WIDTH_C - 1 - gx_v);
-            end if;
-          end loop;
-        end if;
-      end if;
-
-      return byte_v;
-    end function data_byte;
-
-    -- RAM address of the glyph that owns byte idx.  The selected page fills
-    -- the lower two text rows and its predecessor the upper two, so older
-    -- commands scroll in at the top.  Bytes that fall outside the text area
-    -- map to address 0 and are discarded by data_byte.
-    function glyph_addr(
-      idx     : std_logic_vector(TX_IDX_W_C - 1 downto 0);
-      fb_view : std_logic_vector(FB_PTR_W_C - 1 downto 0)
-    ) return std_logic_vector is
-      variable page_v : natural range 0 to GDDRAM_PAGES_C - 1;
-      variable col_v  : natural range 0 to GDDRAM_COLS_C - 1;
-      variable dx_v   : integer range -X_MARGIN_C to GDDRAM_COLS_C - X_MARGIN_C - 1;
-      variable ch_v   : natural range 0 to DISPLAY_COLS_C - 1;
-      variable gx_v   : natural range 0 to CELL_W_C - 1;
-      variable row_v  : natural range 0 to GDDRAM_PAGES_C / PAGES_PER_ROW_C - 1;
-      variable sel_v  : std_logic_vector(FB_PTR_W_C - 1 downto 0);
-      variable addr_v : natural := 0;
-    begin
-      page_v := conv_integer(idx) / GDDRAM_COLS_C;
-      col_v  := conv_integer(idx) mod GDDRAM_COLS_C;
-      dx_v   := col_v - X_MARGIN_C;
-
-      if (dx_v >= 0 and dx_v < DISPLAY_COLS_C * CELL_W_C) then
-        ch_v := dx_v / CELL_W_C;
-        gx_v := dx_v mod CELL_W_C;
-
-        if (gx_v < GLYPH_WIDTH_C) then
-          row_v := page_v / PAGES_PER_ROW_C;
-          if (row_v < DISPLAY_ROWS_C) then
-            sel_v := prev_page_ptr(fb_view);
-          else
-            sel_v := fb_view;
-          end if;
-
-          addr_v := conv_integer(sel_v) * DISPLAY_PAGE_LEN_C +
-                    (row_v mod 2) * DISPLAY_COLS_C + ch_v;
-        end if;
-      end if;
-
-      return conv_std_logic_vector(addr_v, 8);
-    end function glyph_addr;
-
-    function tx_byte(
-      kind  : tx_kind_t;
-      idx   : std_logic_vector(TX_IDX_W_C - 1 downto 0);
-      glyph : glyph_t
-    ) return std_logic_vector is
-      variable idx_v : natural range 0 to DATA_LEN_C - 1;
-    begin
-      if (kind = TX_KIND_SETUP) then
-        idx_v := conv_integer(idx);
-        if (idx_v < INIT_CMDS_C'length) then
-          return INIT_CMDS_C(idx_v);
-        else
-          return x"00";
-        end if;
-      elsif (kind = TX_KIND_WINDOW) then
-        idx_v := conv_integer(idx);
-        if (idx_v < WINDOW_CMDS_C'length) then
-          return WINDOW_CMDS_C(idx_v);
-        else
-          return x"00";
-        end if;
-      elsif (idx = 0) then
-        return x"40"; -- data control byte
-      else
-        return data_byte(idx - 1, glyph);
-      end if;
-    end function tx_byte;
-
   begin
     if (rst_ni = '0') then
       tx_idx_s      <= (others => '0');
       i2c_ena_s     <= '0';
-      i2c_data_wr_s <= (others => '0');
       i2c_ack_d_s   <= '0';
       ack_skip_s    <= '0';
       glyph_s       <= (others => '0');
-      rd_addr_s     <= (others => '0');
+
+      tx_kind_comb_s  <= TX_KIND_SETUP;
+      tx_idx_comb_s   <= (others => '0');
+      glyph_comb_s    <= (others => '0');
+      draw_ptr_comb_s <= (others => '0');
     elsif rising_edge(clk_i) then
       i2c_ack_d_s <= i2c_ack_s;
       glyph_s     <= framebuf_data_i(GLYPH_BITS_C - 1 downto 0);
@@ -423,8 +461,8 @@ begin
       end if;
 
       if (tx_start_s = '1') then
-        tx_idx_s <= (others => '0');
-      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s - 1) then
+        tx_idx_s <= conv_std_logic_vector(1, tx_idx_s'length);
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s) then
         tx_idx_s <= tx_idx_s + 1;
       end if;
 
@@ -435,23 +473,24 @@ begin
       end if;
 
       if (tx_start_s = '1') then
-        i2c_data_wr_s <= tx_byte(tx_kind_s,
-                                 conv_std_logic_vector(0, TX_IDX_W_C),
-                                 glyph_s);
-      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s - 1) then
-        i2c_data_wr_s <= tx_byte(tx_kind_s, tx_idx_s + 1, glyph_s);
+        tx_kind_comb_s <= tx_kind_s;
+        tx_idx_comb_s  <= (others => '0');
+        glyph_comb_s   <= glyph_s;
+      elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and tx_idx_s /= tx_len_s) then
+        tx_kind_comb_s <= tx_kind_s;
+        tx_idx_comb_s  <= tx_idx_s;
+        glyph_comb_s   <= glyph_s;
       end if;
 
       -- Fetch the glyph for the byte after the one just presented; the RAM
       -- latency is far shorter than the ACK interval.  The first data glyph
       -- is fetched while the control byte goes out.
       if (tx_start_s = '1' and tx_kind_s = TX_KIND_DATA) then
-        rd_addr_s <= glyph_addr(conv_std_logic_vector(0, TX_IDX_W_C),
-                                draw_ptr_s);
+        draw_ptr_comb_s <= draw_ptr_s;
       elsif (tx_state_s = TX_ACTIVE and ack_rise_s = '1' and
-             tx_idx_s /= tx_len_s - 1 and
-             tx_kind_s = TX_KIND_DATA and tx_idx_s + 1 < DATA_LEN_C - 1) then
-        rd_addr_s <= glyph_addr(tx_idx_s + 1, draw_ptr_s);
+             tx_idx_s /= tx_len_s and
+             tx_kind_s = TX_KIND_DATA and tx_idx_s < DATA_LEN_C - 1) then
+        draw_ptr_comb_s <= draw_ptr_s;
       end if;
     end if;
   end process tx_clock;
